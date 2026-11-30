@@ -8,7 +8,7 @@ on:
 permissions: {}
 jobs:
   analyze:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -21,6 +21,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install SQLCipher headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev pkg-config
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
           languages: go

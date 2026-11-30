@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions: {}
 env:
+  CGO_ENABLED: '1'
   GOTELEMETRY: off
   GOTOOLCHAIN: local
 concurrency:
@@ -17,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -30,6 +31,30 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install SQLCipher on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev pkg-config sqlite3
+      - name: Install SQLCipher on macOS
+        if: runner.os == 'macOS'
+        run: brew install sqlcipher pkgconf
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          cache: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlcipher mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3
+      - name: Use UCRT64 compiler and SQLCipher library
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          Join-Path $env:MSYS2_LOCATION 'ucrt64/bin' >> $env:GITHUB_PATH
+          'CC=gcc' >> $env:GITHUB_ENV
       - name: Formatting
         shell: bash
         run: |
@@ -57,7 +82,7 @@ jobs:
           retention-days: 7
   security:
     name: Go vulnerability scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -69,6 +94,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Install SQLCipher headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev pkg-config
       - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 ./...
   gate:
     name: CI passed

@@ -1,0 +1,71 @@
+package state
+
+import (
+	"bytes"
+	"crypto/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestEncryptedAccountsSurviveReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	key := randomKey(t)
+	db, err := Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Account{ID: "99d8c703-53c8-4b67-84e4-b514d2816adc", Login: "sensitive-account-metadata", GitHubID: 42}
+	if err := db.AddAccount(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddAccount(Account{ID: want.ID, Login: "changed", GitHubID: 43}); err == nil {
+		t.Fatal("account ID was mutable")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.HasPrefix(contents, []byte("SQLite format 3")) || bytes.Contains(contents, []byte(want.Login)) {
+		t.Fatal("database contains plaintext")
+	}
+	if other, err := Open(path, randomKey(t)); err == nil {
+		other.Close()
+		t.Fatal("wrong key opened the database")
+	}
+	if plain, err := exec.LookPath("sqlite3"); err == nil {
+		if err := exec.Command(plain, "-readonly", path, "select * from accounts").Run(); err == nil {
+			t.Fatal("plain SQLite opened the database")
+		}
+	}
+	db, err = Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	accounts, err := db.Accounts()
+	if err != nil || len(accounts) != 1 || accounts[0] != want {
+		t.Fatalf("reopened accounts = %v, %v", accounts, err)
+	}
+	if err := db.RemoveAccount(want.ID); err != nil {
+		t.Fatal(err)
+	}
+	accounts, err = db.Accounts()
+	if err != nil || len(accounts) != 0 {
+		t.Fatalf("removed account still listed: %v, %v", accounts, err)
+	}
+}
+
+func randomKey(t *testing.T) []byte {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
