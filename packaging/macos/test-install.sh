@@ -39,6 +39,7 @@ test -s "$app/Contents/Resources/SQLCipher-LICENSE.md"
 test "$("$cli" version)" = "$version"
 "$cli" doctor
 for binary in "$cli" "$app/Contents/MacOS/ghrunner-desktop"; do
+    test "$(vtool -show-build "$binary" | awk '/minos/ {print $2}')" = 26.0
     if otool -L "$binary" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
         echo 'Unexpected runtime library load path' >&2
         exit 1

@@ -121,11 +121,16 @@ jobs:
         run: |
           mkdir -p dist
           suffix=""
+          linker_flags="-X $VERSION_SYMBOL=$APP_VERSION"
+          smoke_linker_flags=""
           if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
-          if [ "$RUNNER_OS" = macOS ]; then export MACOSX_DEPLOYMENT_TARGET=26.0; fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            smoke_linker_flags="-extldflags=-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+            linker_flags="$linker_flags $smoke_linker_flags"
+          fi
           go vet -tags desktop,production ./desktop
-          go build -tags desktop,production -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o "dist/ghrunner-desktop$suffix" ./desktop
-          go build -tags desktop,production,desktopsmoke -trimpath -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
+          go build -tags desktop,production -trimpath -ldflags "$linker_flags" -o "dist/ghrunner-desktop$suffix" ./desktop
+          go build -tags desktop,production,desktopsmoke -trimpath -ldflags "$smoke_linker_flags" -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
           test "$(./dist/ghrunner-desktop"$suffix" --version)" = "$APP_VERSION"
       - name: Linux Secret Service and desktop integration
         if: runner.os == 'Linux'
