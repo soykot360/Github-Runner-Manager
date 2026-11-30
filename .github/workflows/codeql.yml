@@ -4,6 +4,7 @@ on:
     branches: [production, "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
     branches: [production]
+  workflow_dispatch:
   schedule:
     - cron: '23 4 * * 1'
 permissions: {}
@@ -26,10 +27,10 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.language == 'go'
         with:
           go-version-file: go.mod
@@ -37,7 +38,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.language == 'go'
         with:
-          node-version: '24.22.3'
+          node-version: '26.13.1'
           package-manager-cache: false
       - name: Install native headers
         if: matrix.language == 'go'
@@ -50,13 +51,13 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.mode }}
       - name: Build Go application for analysis
         if: matrix.language == 'go'
         run: go build -mod=readonly -tags desktop,production ./...
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: ${{ matrix.category }}

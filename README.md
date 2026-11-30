@@ -37,7 +37,7 @@ and size before returning the path. Run it with an existing directory.
 
 ## Build the desktop preview
 
-Use Node.js 24.22.3 and the CLI build prerequisites above. On Linux also install
+Use Node.js 26.13.1 and the CLI build prerequisites above. On Linux also install
 `libgtk-4-dev` and `libwebkitgtk-6.0-dev`. On Windows the desktop preview uses
 the Microsoft Edge WebView2 runtime.
 
@@ -77,6 +77,7 @@ Run `ghrunner database check` or choose **Check local database** under **Account
 to verify SQLCipher page authentication and the SQLite structure.
 
 See the [desktop and CLI guide](docs/usage.md), [administrator guide](docs/administration.md),
-[developer guide](docs/development.md), [threat model](docs/threat-model.md),
+[developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
+[threat model](docs/threat-model.md),
 [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained
 by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

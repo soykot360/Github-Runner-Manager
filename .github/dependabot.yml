@@ -1,31 +1,69 @@
 version: 2
 updates:
+  # The default branch is production. Omitting target-branch also applies
+  # the security-update grouping and labels to default-branch security PRs.
   - package-ecosystem: gomod
     directory: "/"
     schedule:
-      interval: daily
-    open-pull-requests-limit: 3
+      interval: cron
+      cronjob: "17 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, go]
+    allow:
+      - dependency-type: all
     groups:
-      compatible-updates:
+      native-security-go:
+        patterns: ["github.com/wailsapp/*", "github.com/gofrs/flock", "github.com/*/go-keyring", "github.com/danieljoos/*", "github.com/godbus/*", "github.com/go-ole/*", "github.com/ebitengine/purego", "golang.org/x/crypto", "golang.org/x/sys", "golang.org/x/term"]
+        update-types: [minor, patch]
+      cli-flags:
+        patterns: ["github.com/spf13/pflag"]
+        update-types: [minor, patch]
+      compatible-go:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      go-security-fixes:
+        applies-to: security-updates
         patterns: ["*"]
         update-types: [minor, patch]
     commit-message:
       prefix: fix
+      include: scope
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: daily
-    open-pull-requests-limit: 3
+      interval: cron
+      cronjob: "37 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, github_actions]
+    groups:
+      routine-build-actions:
+        patterns: ["actions/setup-*", "actions/upload-artifact", "actions/download-artifact"]
+        update-types: [minor, patch]
     commit-message:
       prefix: ci
+      include: scope
   - package-ecosystem: npm
     directory: "/desktop/ui"
     schedule:
-      interval: daily
-    open-pull-requests-limit: 3
+      interval: cron
+      cronjob: "57 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, javascript]
     groups:
-      compatible-updates:
+      native-frontend:
+        patterns: ["@wailsio/*", "@ibm/plex-*"]
+        update-types: [minor, patch]
+      compatible-frontend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      frontend-security-fixes:
+        applies-to: security-updates
         patterns: ["*"]
         update-types: [minor, patch]
     commit-message:
       prefix: fix
+      prefix-development: chore
+      include: scope
