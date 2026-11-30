@@ -178,6 +178,21 @@ jobs:
             rmSync(parent, { recursive: true, force: true });
           }
           JS
+      - name: Verify and collect dependency notices
+        shell: bash
+        env:
+          GOFLAGS: -tags=desktop,production
+        run: |
+          notices="$(mktemp -d)"
+          trap 'rm -rf -- "$notices"' EXIT
+          cp LICENSE THIRD_PARTY_NOTICES.md "$notices/"
+          go run github.com/google/go-licenses/v2@v2.0.1 check ./cmd/ghrunner ./desktop --allowed_licenses Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT
+          go run github.com/google/go-licenses/v2@v2.0.1 report ./cmd/ghrunner ./desktop > "$notices/go-inventory.csv"
+          go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/ghrunner ./desktop --save_path "$notices/go"
+          wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+          wails_dir="$(go list -m -f '{{.Dir}}' github.com/wailsapp/wails/v3)"
+          node .github/scripts/collect-npm-licenses.mjs desktop/ui "$notices/npm" "$wails_version" "$wails_dir/LICENSE"
+          tar -C "$notices" -czf dist/third-party-notices.tar.gz .
       - name: Build and test Ubuntu preview packages
         if: runner.os == 'Linux'
         run: |

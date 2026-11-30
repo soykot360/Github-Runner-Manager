@@ -4,7 +4,7 @@ umask 022
 
 repository=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 dist=$(realpath "$1")
-[[ -x "$dist/ghrunner" && -x "$dist/ghrunner-desktop" ]]
+[[ -x "$dist/ghrunner" && -x "$dist/ghrunner-desktop" && -f "$dist/third-party-notices.tar.gz" ]]
 version=$("$dist/ghrunner" version)
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
     echo "Expected a development preview version from the CLI" >&2
@@ -22,6 +22,7 @@ make_package() {
     stage="$work/$name"
     install -Dm755 "$dist/$executable" "$stage/usr/bin/$executable"
     install -Dm644 "$repository/LICENSE" "$stage/usr/share/doc/$name/copyright"
+    install -Dm644 "$dist/third-party-notices.tar.gz" "$stage/usr/share/doc/$name/third-party-notices.tar.gz"
     if [[ "$name" = ghrunner-desktop ]]; then
         install -Dm644 "$repository/packaging/ubuntu/io.github.soykot360.GitHubRunnerManager.desktop" \
             "$stage/usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop"
@@ -42,9 +43,16 @@ Homepage: https://github.com/soykot360/Github-Runner-Manager
 Description: $description
  Development preview for account discovery and verified runner staging.
 CONTROL
-    dpkg-deb --root-owner-group --build "$stage" "$work/${name}_${version}_${architecture}.deb"
+    local artifact="${name}_${version}_${architecture}"
+    dpkg-deb --root-owner-group --build "$stage" "$work/$artifact.deb"
+    mkdir -p "$work/$artifact"
+    install -m755 "$dist/$executable" "$work/$artifact/"
+    install -m644 "$repository/LICENSE" "$dist/third-party-notices.tar.gz" "$work/$artifact/"
+    printf 'Ubuntu 26.04 %s native runtime dependencies:\n%s, ca-certificates\n\nAccount commands require Secret Service in the user session.\n' \
+        "$architecture" "${dependencies#shlibs:Depends=}" > "$work/$artifact/INSTALL.txt"
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -czf "$work/$artifact.tar.gz" "$artifact"
 }
 
 make_package ghrunner-cli ghrunner 'GitHub Runner Manager command-line interface'
 make_package ghrunner-desktop ghrunner-desktop 'GitHub Runner Manager desktop application'
-mv -- "$work/"*.deb "$dist/"
+mv -- "$work/"*.deb "$work/"*.tar.gz "$dist/"

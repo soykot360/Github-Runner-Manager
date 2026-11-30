@@ -25,8 +25,20 @@ cleanup() {
     rm -rf -- "$state"
 }
 trap cleanup EXIT
+for component in cli desktop; do
+    name="ghrunner-${component}_${version}_${architecture}"
+    tar -xf "$output/$name.tar.gz" -C "$state"
+    test -s "$state/$name/INSTALL.txt"
+    test -s "$state/$name/third-party-notices.tar.gz"
+done
+test "$("$state/ghrunner-cli_${version}_${architecture}/ghrunner" version)" = "$version"
+test -x "$state/ghrunner-desktop_${version}_${architecture}/ghrunner-desktop"
 sudo apt-get -y install --no-install-recommends "$cli" "$desktop"
 desktop-file-validate /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
+for name in ghrunner-cli ghrunner-desktop; do
+    tar -xOf "/usr/share/doc/$name/third-party-notices.tar.gz" ./THIRD_PARTY_NOTICES.md > "$state/$name-notices.md"
+    test -s "$state/$name-notices.md"
+done
 
 export RUNNER_CLI_PACKAGE="$cli" RUNNER_DESKTOP_PACKAGE="$desktop"
 

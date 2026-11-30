@@ -63,6 +63,10 @@ selected token's permissions and the target's plan.
 
 ## Preview build evidence
 
+See [Ubuntu preview installation](docs/installation.md) for native packages and
+publisher verification. [Third-party notices](THIRD_PARTY_NOTICES.md) describe
+the dependency license inventory included with the builds.
+
 The [CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml)
 uploads the development CLI and desktop binaries with SHA-256 checksums, build
 information and CycloneDX SBOMs. Repository push runs attest the files after CI
