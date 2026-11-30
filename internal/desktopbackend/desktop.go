@@ -111,6 +111,16 @@ func (c *Console) Groups(ctx context.Context, id, scope, target string) ([]githu
 	return client.RunnerGroups(ctx, scope, target)
 }
 
+func (c *Console) InspectRunner(ctx context.Context, id, scope, target, runnerID string) (githubapi.Runner, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client, err := profileClient(ctx, id)
+	if err != nil {
+		return githubapi.Runner{}, err
+	}
+	return client.InspectRunner(ctx, scope, target, runnerID)
+}
+
 type Download struct {
 	Path    string `json:"path"`
 	Version string `json:"version"`

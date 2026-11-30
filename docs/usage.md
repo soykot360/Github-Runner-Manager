@@ -12,6 +12,13 @@ where applicable and exit with code 0. An error is reported on standard error
 with exit code 1. Run `ghrunner --help` or `ghrunner completion --help` for
 command details and completion setup.
 
+Select a runner by name in **Runners** to open its GitHub details. The CLI
+equivalent is `ghrunner --account ID runner inspect repo OWNER/REPO RUNNER_ID`.
+Use the numeric ID from the runner list. The details show GitHub status,
+activity, and label types. GitHub also supplies the runner version and whether
+it is ephemeral when those fields are available. Organization and enterprise
+scopes require a token with access to the selected target.
+
 Use **Runner packages** to download or prepare the verified upstream archive.
 The CLI equivalents are `ghrunner runner package download DIRECTORY` and
 `ghrunner runner package stage DIRECTORY`. Registration and management of the

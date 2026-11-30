@@ -11,7 +11,7 @@ import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './style.css';
 import { api } from './backend';
-import type { Account, InventoryItem, InventoryView, View } from './backend';
+import type { Account, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
 
 const items = [
   { id: 'accounts', title: 'Accounts', icon: UserMultiple },
@@ -329,6 +329,7 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
+  const [runnerID, setRunnerID] = useState('');
 
   useEffect(() => {
     if (requiresTarget && !query.target) return;
@@ -359,7 +360,10 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
       {requiresTarget && (
         <form className="runner-form" onSubmit={(event) => {
           event.preventDefault();
-          if (target.trim()) setQuery({ scope, target: target.trim(), request: query.request + 1 });
+          if (target.trim()) {
+            setRunnerID('');
+            setQuery({ scope, target: target.trim(), request: query.request + 1 });
+          }
         }}>
           <Select id="scope" labelText="Scope" value={scope} onChange={(event) => {
             setScope(event.target.value);
@@ -395,7 +399,11 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
                     </TableRow></TableHead>
                     <TableBody>
                       {visible.map((record) => <TableRow key={record.id}>
-                        {record.cells.map((cell) => <TableCell key={cell.id}>{cell.value}</TableCell>)}
+                        {record.cells.map((cell) => <TableCell key={cell.id}>
+                          {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
+                            ? <Button kind="ghost" size="sm" onClick={() => setRunnerID(record.id)}>{cell.value}</Button>
+                            : cell.value}
+                        </TableCell>)}
                       </TableRow>)}
                     </TableBody>
                   </Table>
@@ -405,7 +413,42 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
           )}
         </>
       )}
+      {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
+        runnerID={runnerID} onClose={() => setRunnerID('')} />}
     </section>
+  );
+}
+
+function RunnerInspection({profile, scope, target, runnerID, onClose}: {
+  profile: string; scope: string; target: string; runnerID: string; onClose: () => void;
+}) {
+  const [details, setDetails] = useState<RunnerDetails>();
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api.inspectRunner(profile, scope, target, runnerID).then(
+      (result) => { if (active) setDetails(result); },
+      (failure: unknown) => { if (active) setError(message(failure)); },
+    );
+    return () => { active = false; };
+  }, [profile, scope, target, runnerID]);
+
+  return (
+    <Modal open passiveModal modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
+      <ErrorNotice error={error} />
+      {!details && !error && <InlineLoading description="Retrieving runner details…" />}
+      {details && <dl>
+        <dt>Runner ID</dt><dd>{runnerID}</dd>
+        <dt>Operating system</dt><dd>{details.os || 'Unknown'}</dd>
+        <dt>GitHub status</dt><dd>{details.status}</dd>
+        <dt>Activity</dt><dd>{details.busy ? 'Busy' : details.status === 'online' ? 'Idle' : 'Unavailable'}</dd>
+        {details.version && <><dt>Runner version</dt><dd>{details.version}</dd></>}
+        {details.ephemeral !== undefined && <><dt>Ephemeral</dt><dd>{details.ephemeral ? 'Yes' : 'No'}</dd></>}
+        <dt>Labels</dt><dd>{details.labels.length ? details.labels.map((label) =>
+          `${label.name} (${label.type})`).join(', ') : 'None'}</dd>
+      </dl>}
+    </Modal>
   );
 }
 
