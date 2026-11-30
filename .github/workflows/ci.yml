@@ -151,6 +151,12 @@ jobs:
             rmSync(parent, { recursive: true, force: true });
           }
           JS
+      - name: Build and test Ubuntu preview packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y dpkg-dev desktop-file-utils xdotool
+          bash packaging/ubuntu/build.sh dist
+          bash packaging/ubuntu/test-install.sh dist "0.1.0-dev.${GITHUB_RUN_NUMBER}"
       - name: Generate preview checksums and SBOMs
         shell: bash
         run: |
