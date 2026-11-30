@@ -323,12 +323,12 @@ function Packages() {
   const [error, setError] = useState('');
   const [download, setDownload] = useState<{path: string; version: string}>();
 
-  async function fetchArchive() {
+  async function fetchArchive(stage: boolean) {
     setLoading(true);
     setError('');
     setDownload(undefined);
     try {
-      const result = await api.download();
+      const result = await (stage ? api.stage() : api.download());
       if (result.path) setDownload(result);
     } catch (failure) {
       setError(message(failure));
@@ -340,7 +340,11 @@ function Packages() {
   return (
     <>
       <p className="description">Download the official runner package for this machine. The download is checked against its pinned size and SHA-256 digest.</p>
-      <Button disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive()}>Choose download directory</Button>
+      <div className="toolbar">
+        <Button disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive(false)}>Download archive</Button>
+        <Button disabled={loading} kind="secondary" onClick={() => void fetchArchive(true)}>Prepare directory</Button>
+      </div>
+      <p className="description">Preparing a directory extracts the executable files and skips the bundled Node tool symlinks.</p>
       {loading && <InlineLoading description="Preparing runner archive…" />}
       <ErrorNotice error={error} />
       {download && <p role="status" className="feedback">Verified runner {download.version}<br /><code>{download.path}</code></p>}

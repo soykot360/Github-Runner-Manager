@@ -48,3 +48,8 @@ go build -tags desktop,production -o dist/ghrunner-desktop ./desktop
 
 Use a `.exe` output name on Windows. Open the desktop program as your normal
 user. It shares account profiles with the CLI and uses embedded assets.
+
+`ghrunner runner package stage DIRECTORY` prepares the verified runner files in a
+separate subdirectory. Staging keeps the official runner executables and skips
+the bundled Node command symlinks. The equivalent desktop command is **Prepare
+directory** under **Runner packages**.

@@ -69,23 +69,30 @@ func command() *cobra.Command {
 func runnerCommand() *cobra.Command {
 	runner := &cobra.Command{Use: "runner", Short: "Manage runner packages"}
 	pkg := &cobra.Command{Use: "package", Short: "Work with official GitHub Actions runner packages"}
-	pkg.AddCommand(&cobra.Command{
-		Use:   "download DIRECTORY",
-		Short: "Download and verify the pinned runner archive for this platform",
+	pkg.AddCommand(
+		packageCommand("download", "Download and verify the pinned runner archive for this platform", runnerpkg.Download),
+		packageCommand("stage", "Prepare a private directory from the verified runner archive", runnerpkg.Stage),
+	)
+	runner.AddCommand(pkg)
+	return runner
+}
+
+func packageCommand(name, short string, action func(context.Context, string, string, string) (string, error)) *cobra.Command {
+	return &cobra.Command{
+		Use:   name + " DIRECTORY",
+		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if args[0] == "" {
 				return errors.New("an existing destination directory is required")
 			}
-			path, err := runnerpkg.Download(cmd.Context(), args[0], runtime.GOOS, runtime.GOARCH)
+			path, err := action(cmd.Context(), args[0], runtime.GOOS, runtime.GOARCH)
 			if err != nil {
 				return err
 			}
 			return output(cmd, map[string]string{"path": path, "runner_version": runnerpkg.Version})
 		},
-	})
-	runner.AddCommand(pkg)
-	return runner
+	}
 }
 
 func doctor(cmd *cobra.Command, _ []string) error {

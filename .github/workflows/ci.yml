@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-26]
+        os: [ubuntu-26.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -125,6 +125,29 @@ jobs:
           go build -trimpath -ldflags "-X main.version=0.1.0-dev.${GITHUB_RUN_NUMBER}" -o "dist/ghrunner$suffix" ./cmd/ghrunner
           "./dist/ghrunner$suffix" version
           "./dist/ghrunner$suffix" doctor
+      - name: Verify staged official runner
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { mkdtempSync, rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join, resolve } from 'node:path';
+          const suffix = process.platform === 'win32' ? '.exe' : '';
+          const parent = mkdtempSync(join(tmpdir(), 'official-runner-'));
+          try {
+            const result = JSON.parse(execFileSync(resolve('dist', 'ghrunner' + suffix),
+              ['runner', 'package', 'stage', parent], { encoding: 'utf8', timeout: 320_000 }));
+            const listener = join(result.path, 'bin', 'Runner.Listener' + suffix);
+            const version = execFileSync(listener, ['--version'],
+              { cwd: result.path, encoding: 'utf8', timeout: 30_000 }).trim();
+            assert.equal(version, result.runner_version);
+            console.log('Staged official Runner.Listener ' + version);
+          } finally {
+            rmSync(parent, { recursive: true, force: true });
+          }
+          JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: preview-binaries-${{ matrix.os }}

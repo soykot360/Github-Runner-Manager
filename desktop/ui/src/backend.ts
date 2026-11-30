@@ -25,5 +25,6 @@ export const api = {
   verify: (id: string) => Call.ByName(service + '.VerifyAccount', id) as Promise<{login: string; id: number}>,
   inventory: (id: string, view: InventoryView, scope: string, target: string) =>
     Call.ByName(service + '.Inventory', id, view, scope, target) as Promise<InventoryItem[]>,
+  stage: () => Call.ByName(service + '.StageRunner') as Promise<{path: string; version: string}>,
   download: () => Call.ByName(service + '.DownloadRunner') as Promise<{path: string; version: string}>,
 };

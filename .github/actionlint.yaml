@@ -1,0 +1,4 @@
+# Extend the labels recognized by actionlint 1.7.12. Ubuntu 26.04 is GitHub-hosted.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

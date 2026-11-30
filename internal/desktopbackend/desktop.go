@@ -76,11 +76,19 @@ type Download struct {
 }
 
 func (c *Console) DownloadRunner(ctx context.Context) (Download, error) {
+	return c.runnerPackage(ctx, runnerpkg.Download)
+}
+
+func (c *Console) StageRunner(ctx context.Context) (Download, error) {
+	return c.runnerPackage(ctx, runnerpkg.Stage)
+}
+
+func (c *Console) runnerPackage(ctx context.Context, action func(context.Context, string, string, string) (string, error)) (Download, error) {
 	parent, err := c.chooseDirectory()
 	if err != nil || parent == "" {
 		return Download{}, err
 	}
-	path, err := runnerpkg.Download(ctx, parent, runtime.GOOS, runtime.GOARCH)
+	path, err := action(ctx, parent, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return Download{}, err
 	}
