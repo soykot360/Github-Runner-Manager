@@ -1,1 +1,75 @@
-# Github-Runner-Manager
+# GitHub Runner Manager
+
+[![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
+
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It currently supports GitHub Cloud account profiles and discovery.
+
+## Build and test
+
+The CLI requires Go 1.27.4, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` on Ubuntu 24.04, `sqlcipher` and `pkgconf` from Homebrew on macOS, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows.
+
+```sh
+go build -o ghrunner ./cmd/ghrunner
+go test ./...
+```
+
+On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory on your PATH.
+
+## Connect a GitHub Cloud account
+
+```sh
+./ghrunner account add
+./ghrunner account list
+./ghrunner --account ID repos
+./ghrunner --account ID orgs
+./ghrunner --account ID runners repo OWNER/REPO
+```
+
+Use the profile ID from `account add` or `account list`. `account add` and `account rotate ID` accept a masked token prompt, or a single line through redirected standard input with `--token-stdin`. `account remove ID` removes the local profile and stored token. Revoke tokens in GitHub when they should cease to work there.
+
+Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. Unattended service vault support and key recovery are pending.
+
+The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is omitted. See `ghrunner --help`, `ghrunner doctor`, [architecture and platform evidence](docs/architecture.md), and the [security policy](SECURITY.md).
+
+Use `ghrunner runner package download DIRECTORY` to download the pinned upstream
+runner archive for the current OS and architecture. The command verifies SHA-256
+and size before returning the path. Run it with an existing directory.
+
+## Build the desktop preview
+
+Use Node.js 24.22.3 and the CLI build prerequisites above. On Linux also install
+`libgtk-4-dev` and `libwebkitgtk-6.0-dev`. On Windows the desktop preview uses
+the Microsoft Edge WebView2 runtime.
+
+```sh
+npm --prefix desktop/ui ci --ignore-scripts
+npm --prefix desktop/ui run typecheck
+npm --prefix desktop/ui run build
+go build -tags desktop,production -o dist/ghrunner-desktop ./desktop
+```
+
+Use a `.exe` output name on Windows. Open the desktop program as your normal
+user. It shares account profiles with the CLI and uses embedded assets.
+
+`ghrunner runner package stage DIRECTORY` prepares the verified runner files in a
+separate subdirectory. Staging keeps the official runner executables and skips
+the bundled Node command symlinks. The equivalent desktop command is **Prepare
+directory** under **Runner packages**.
+
+List runner groups with `ghrunner --account ID groups list org ORGANIZATION` or
+`ghrunner --account ID groups list enterprise ENTERPRISE`. In the desktop preview
+use **Runner groups**. GitHub makes these views available according to the
+selected token's permissions and the target's plan.
+
+## Preview build evidence
+
+The [CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml)
+uploads the development CLI and desktop binaries with SHA-256 checksums, build
+information and CycloneDX SBOMs. Repository push runs attest the files after CI
+passes. The binaries require the corresponding native runtime libraries
+described above.
+
+Run `ghrunner database check` or choose **Check local database** under **Accounts**
+to verify SQLCipher page authentication and the SQLite structure.
+
+See the [desktop and CLI guide](docs/usage.md), [developer guide](docs/development.md), [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+)
+
+func backupCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "backup", Short: "Back up and restore local account profiles"}
+	cmd.AddCommand(backupFileCommand(false), backupFileCommand(true))
+	return cmd
+}
+
+func backupFileCommand(restore bool) *cobra.Command {
+	var fromStdin bool
+	name, description := "create", "Save an encrypted backup of profile metadata"
+	if restore {
+		name, description = "restore", "Merge profiles from an encrypted backup"
+	}
+	cmd := &cobra.Command{
+		Use:   name + " FILE",
+		Short: description,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			passphrase, err := readBackupPassphrase(cmd, fromStdin, !restore)
+			if err != nil {
+				return err
+			}
+			defer clear(passphrase)
+			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
+				if restore {
+					count, err := p.Restore(cmd.Context(), args[0], passphrase)
+					if err != nil {
+						return err
+					}
+					return output(cmd, map[string]int{"restored_profiles": count})
+				}
+				if err := p.Backup(cmd.Context(), args[0], passphrase); err != nil {
+					return err
+				}
+				return output(cmd, map[string]string{"backup": args[0]})
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&fromStdin, "passphrase-stdin", false, "Read one passphrase from redirected input")
+	return cmd
+}
+
+func readBackupPassphrase(cmd *cobra.Command, fromStdin, confirm bool) ([]byte, error) {
+	in := cmd.InOrStdin()
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		prompt := func(label string) ([]byte, error) {
+			fmt.Fprint(cmd.ErrOrStderr(), label)
+			value, err := term.ReadPassword(int(f.Fd()))
+			fmt.Fprintln(cmd.ErrOrStderr())
+			return value, err
+		}
+		first, err := prompt("Backup passphrase: ")
+		if err != nil || !confirm {
+			return first, err
+		}
+		second, err := prompt("Confirm backup passphrase: ")
+		defer clear(second)
+		if err != nil || !bytes.Equal(first, second) {
+			clear(first)
+			return nil, errors.New("backup passphrases did not match")
+		}
+		return first, nil
+	}
+	if !fromStdin {
+		return nil, errors.New("use a terminal or pass --passphrase-stdin with redirected input")
+	}
+	const max = 1024
+	data, err := io.ReadAll(io.LimitReader(in, max+3))
+	line := bytes.TrimSuffix(bytes.TrimSuffix(data, []byte("\n")), []byte("\r"))
+	if err != nil || len(line) > max || bytes.ContainsAny(line, "\r\n") {
+		clear(data)
+		return nil, errors.New("expected one backup passphrase")
+	}
+	return line, nil
+}
