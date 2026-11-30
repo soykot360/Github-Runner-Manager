@@ -68,6 +68,27 @@ from the parent directory. A verified update can replace the app bundle or
 the whole CLI directory. Removing those files preserves your local profiles
 and Keychain entries.
 
-Native installer instructions and signing details for Windows will accompany
-verified Windows packages. See the [release policy](release-policy.md) for
-supply-chain verification requirements.
+## Windows x64
+
+Use the `preview-binaries-windows-2025` CI bundle when it contains the x64
+installer and portable archive. Verify the installer or archive with the
+GitHub attestation command above. In PowerShell use
+`Get-FileHash -Algorithm SHA256 -LiteralPath <file>` to compare its digest
+with `SHA256SUMS`.
+
+The preview installer uses the current Windows user's Programs folder and
+adds a Start menu shortcut. The portable archive contains both executables
+and their runtime libraries. Keep the DLLs beside the executables. If the
+Desktop runtime is missing, install Microsoft Edge WebView2 from Microsoft's
+distribution site. Open PowerShell in the application directory and run
+`.\ghrunner.exe version` to check the CLI.
+
+The installer and executables ship without a trusted Authenticode signature.
+SmartScreen and Smart App Control may warn or block them. Keep Windows
+protections enabled and follow your device's software policy.
+[Microsoft SmartScreen documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+
+Close the Desktop application before installing a newly verified build over
+the current one. To uninstall, use Windows Installed Apps or remove the
+extracted portable directory. Profiles remain in local app data and
+Credential Manager. Windows ARM64 packages require separate verification.

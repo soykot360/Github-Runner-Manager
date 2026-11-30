@@ -26,7 +26,8 @@ The Ubuntu packages use the distribution-provided SQLCipher, GTK, and WebKitGTK
 libraries. Ubuntu provides their notices in the respective packages. On macOS
 the preview packages statically link SQLCipher Community Edition with the
 operating system's CommonCrypto provider. The packages include the SQLCipher
-and SQLite notices and a CycloneDX inventory of the native library. On Windows
-the preview uses SQLCipher provided by MSYS2.
+and SQLite notices and a CycloneDX inventory of the native library. Windows
+x64 packages supply the linked MSYS2 runtime DLLs and their licenses. The
+per-user installer also reproduces the NSIS license.
 The official GitHub Actions runner is downloaded separately from GitHub under
 its own license. Its files and bundled notices belong to that distribution.

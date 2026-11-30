@@ -78,7 +78,7 @@ jobs:
           msystem: UCRT64
           path-type: inherit
           cache: false
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlcipher mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlcipher mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3 mingw-w64-ucrt-x86_64-nsis
       - name: Use UCRT64 compiler and SQLCipher library
         if: runner.os == 'Windows' && matrix.arch == 'amd64'
         shell: pwsh
@@ -222,6 +222,14 @@ jobs:
         run: |
           bash packaging/macos/build.sh dist
           bash packaging/macos/test-install.sh dist "$APP_VERSION"
+      - name: Build and test Windows x64 preview packages
+        if: runner.os == 'Windows' && matrix.arch == 'amd64'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          ./packaging/windows/build.ps1 -Dist dist -MSYS2 $env:MSYS2_LOCATION
+          ./packaging/windows/test-install.ps1 -Dist dist -Version $env:APP_VERSION
       - name: Generate preview checksums and SBOMs
         shell: bash
         run: |

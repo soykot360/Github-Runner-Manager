@@ -1,0 +1,88 @@
+param(
+    [Parameter(Mandatory)][string]$Dist,
+    [Parameter(Mandatory)][string]$Version
+)
+$ErrorActionPreference = 'Stop'
+$installer = Join-Path $Dist "ghrunner-desktop_${Version}_windows_amd64.exe"
+$archive = Join-Path $Dist "ghrunner-portable_${Version}_windows_amd64.zip"
+$installed = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/GitHub Runner Manager'
+$registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitHubRunnerManager'
+$scratch = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+$savedPath = $env:PATH
+$savedLocalAppData = $env:LOCALAPPDATA
+
+function Check-Programs([string]$Directory) {
+    $cli = Join-Path $Directory ghrunner.exe
+    $desktop = Join-Path $Directory ghrunner-desktop.exe
+    $cliVersion = & $cli version
+    if ($LASTEXITCODE -ne 0 -or $cliVersion -ne $Version) { throw 'Unexpected CLI version' }
+    $desktopVersion = & $desktop --version
+    if ($LASTEXITCODE -ne 0 -or $desktopVersion -ne $Version) { throw 'Unexpected Desktop version' }
+}
+
+function Invoke-Silent([string]$Executable) {
+    $process = Start-Process -FilePath $Executable -ArgumentList '/S' -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "$Executable failed with exit code $($process.ExitCode)" }
+}
+
+function Test-Database {
+    $result = & (Join-Path $installed ghrunner.exe) database check | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $result.integrity -ne 'ok') { throw 'Installed CLI database check failed' }
+}
+
+if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $archive -PathType Leaf)) {
+    throw 'Expected Windows preview installer and archive'
+}
+if ((Test-Path -LiteralPath $installed) -or (Test-Path -LiteralPath $registry)) {
+    throw 'Run package tests on a disposable Windows host without an existing installation'
+}
+New-Item -ItemType Directory -Path $scratch | Out-Null
+try {
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    $env:LOCALAPPDATA = Join-Path $scratch 'state'
+    Expand-Archive -LiteralPath $archive -DestinationPath $scratch
+    Check-Programs (Join-Path $scratch 'GitHub Runner Manager')
+    Invoke-Silent $installer
+    Check-Programs $installed
+    if ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -ne $Version) { throw 'Unexpected installed version' }
+    Test-Database
+
+    $desktop = Start-Process -FilePath (Join-Path $installed ghrunner-desktop.exe) -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
+            throw 'Installed Desktop window did not open'
+        }
+    } finally {
+        if (!$desktop.HasExited) {
+            $desktop.Kill()
+            $desktop.WaitForExit()
+        }
+    }
+
+    Invoke-Silent $installer
+    Test-Database
+    $keep = Join-Path $installed 'user-file.txt'
+    Set-Content -LiteralPath $keep -Value 'keep'
+    Invoke-Silent (Join-Path $installed uninstall.exe)
+    if ((Test-Path -LiteralPath (Join-Path $installed ghrunner-desktop.exe)) -or
+        (Test-Path -LiteralPath (Join-Path $installed ghrunner.exe)) -or
+        (Test-Path -LiteralPath $registry) -or !(Test-Path -LiteralPath $keep)) {
+        throw 'Uninstall failed to preserve only user-owned contents'
+    }
+} finally {
+    $env:PATH = $savedPath
+    $env:LOCALAPPDATA = $savedLocalAppData
+    $uninstaller = Join-Path $installed uninstall.exe
+    if (Test-Path -LiteralPath $uninstaller) { Invoke-Silent $uninstaller }
+    $keep = Join-Path $installed 'user-file.txt'
+    if (Test-Path -LiteralPath $keep) { Remove-Item -LiteralPath $keep }
+    if ((Test-Path -LiteralPath $installed) -and !(Get-ChildItem -Force -LiteralPath $installed)) {
+        Remove-Item -LiteralPath $installed
+    }
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}
