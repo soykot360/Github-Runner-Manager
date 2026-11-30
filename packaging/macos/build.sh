@@ -2,15 +2,16 @@
 set -euo pipefail
 umask 022
 
+repository=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 dist=$(cd -- "$1" && pwd)
 version=$("$dist/ghrunner" version)
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
-    echo "Expected a development preview version from the CLI" >&2
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(dev|alpha|beta|rc)\.[1-9][0-9]*)?$ ]]; then
+    echo "Expected a valid version from the CLI" >&2
     exit 1
 fi
 test "$("$dist/ghrunner-desktop" --version)" = "$version"
 architecture=$(go env GOARCH)
-build_number=${version##*.}
+build_number=${GITHUB_RUN_NUMBER:-1}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -32,8 +33,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>io.github.soykot360.GitHubRunnerManager</string>
     <key>CFBundleName</key><string>GitHub Runner Manager</string>
     <key>CFBundleExecutable</key><string>ghrunner-desktop</string>
+    <key>CFBundleIconFile</key><string>icon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>${version%-dev.*}</string>
+    <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
     <key>CFBundleVersion</key><string>$build_number</string>
     <key>RunnerManagerVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
@@ -43,6 +45,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist"
 bundle_notices "$app/Contents/Resources"
+install -m644 "$repository/desktop/branding/icon.icns" "$app/Contents/Resources/icon.icns"
 codesign --force --sign - --timestamp=none "$app"
 
 cli="$work/ghrunner-cli"

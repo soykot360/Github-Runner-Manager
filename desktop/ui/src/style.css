@@ -32,6 +32,16 @@ code {
   font-weight: 600;
 }
 
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+
+.topbar .cds--btn--ghost {
+  color: #f4f4f4;
+}
+
 .release-channel {
   color: #c6c6c6;
   font-weight: 400;

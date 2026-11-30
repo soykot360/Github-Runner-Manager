@@ -15,6 +15,9 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
 )
 
+//go:embed branding/icon-256.png
+var icon []byte
+
 //go:embed ui/dist
 var frontend embed.FS
 
@@ -35,6 +38,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	}
 	app := application.New(application.Options{
 		Name: "GitHub Runner Manager",
+		Icon: icon,
 		Assets: application.AssetOptions{
 			Handler:    application.BundledAssetFileServer(assets),
 			Middleware: middleware,
@@ -43,6 +47,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	})
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GitHub Runner Manager",
+		Linux: application.LinuxWindow{Icon: icon},
 		URL:   "/",
 		Width: 1120, Height: 760, MinWidth: 760, MinHeight: 520,
 	})

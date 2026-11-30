@@ -1,10 +1,11 @@
 param(
     [Parameter(Mandatory)][string]$Dist,
-    [Parameter(Mandatory)][string]$Version
+    [Parameter(Mandatory)][string]$Version,
+    [ValidateSet("amd64", "arm64")][string]$Arch = "amd64"
 )
 $ErrorActionPreference = 'Stop'
 $installer = Join-Path $Dist "ghrunner-desktop_${Version}_windows_amd64.exe"
-$archive = Join-Path $Dist "ghrunner-portable_${Version}_windows_amd64.zip"
+$archive = Join-Path $Dist "ghrunner-portable_${Version}_windows_${Arch}.zip"
 $installed = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/GitHub Runner Manager'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitHubRunnerManager'
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
@@ -25,10 +26,51 @@ function Invoke-Silent([string]$Executable) {
     if ($process.ExitCode -ne 0) { throw "$Executable failed with exit code $($process.ExitCode)" }
 }
 
+function Test-DesktopWindow([string]$Directory) {
+    $desktop = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
+            throw 'Installed Desktop window did not open'
+        }
+    } finally {
+        if (!$desktop.HasExited) {
+            $desktop.Kill()
+            $desktop.WaitForExit()
+        }
+    }
+
+}
+
 function Test-Database {
     $result = & (Join-Path $installed ghrunner.exe) database check | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $result.integrity -ne 'ok') { throw 'Installed CLI database check failed' }
 }
+
+$cliArchive = Join-Path $Dist "ghrunner-cli_${Version}_windows_${Arch}.zip"
+$portableTest = Join-Path $scratch 'portable'
+try {
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    $env:LOCALAPPDATA = Join-Path $scratch 'portable-state'
+    Expand-Archive -LiteralPath $cliArchive -DestinationPath (Join-Path $scratch 'cli')
+    $cli = Join-Path $scratch 'cli/ghrunner.exe'
+    if ((& $cli version) -ne $Version -or $LASTEXITCODE -ne 0) { throw 'Unexpected portable CLI version' }
+    $checked = & $cli database check | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $checked.integrity -ne 'ok') { throw 'Portable CLI database check failed' }
+    Expand-Archive -LiteralPath $archive -DestinationPath $portableTest
+    $portableApp = Join-Path $portableTest 'GitHub Runner Manager'
+    Check-Programs $portableApp
+    if ($Arch -eq 'arm64') { Test-DesktopWindow $portableApp }
+} finally {
+    $env:PATH = $savedPath
+    $env:LOCALAPPDATA = $savedLocalAppData
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+if ($Arch -ne 'amd64') { return }
 
 if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $archive -PathType Leaf)) {
     throw 'Expected Windows preview installer and archive'
@@ -47,22 +89,7 @@ try {
     if ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -ne $Version) { throw 'Unexpected installed version' }
     Test-Database
 
-    $desktop = Start-Process -FilePath (Join-Path $installed ghrunner-desktop.exe) -PassThru
-    try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        do {
-            Start-Sleep -Milliseconds 250
-            $desktop.Refresh()
-        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
-        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
-            throw 'Installed Desktop window did not open'
-        }
-    } finally {
-        if (!$desktop.HasExited) {
-            $desktop.Kill()
-            $desktop.WaitForExit()
-        }
-    }
+    Test-DesktopWindow $installed
 
     Invoke-Silent $installer
     Test-Database

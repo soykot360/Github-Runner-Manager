@@ -6,11 +6,12 @@ repository=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 dist=$(realpath "$1")
 [[ -x "$dist/ghrunner" && -x "$dist/ghrunner-desktop" && -f "$dist/third-party-notices.tar.gz" ]]
 version=$("$dist/ghrunner" version)
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
-    echo "Expected a development preview version from the CLI" >&2
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(dev|alpha|beta|rc)\.[1-9][0-9]*)?$ ]]; then
+    echo "Expected a valid version from the CLI" >&2
     exit 1
 fi
 test "$("$dist/ghrunner-desktop" --version)" = "$version"
+package_version=${version/-/\~}
 architecture=$(dpkg --print-architecture)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -25,6 +26,7 @@ make_package() {
     install -Dm644 "$repository/LICENSE" "$stage/usr/share/doc/$name/copyright"
     install -Dm644 "$dist/third-party-notices.tar.gz" "$stage/usr/share/doc/$name/third-party-notices.tar.gz"
     if [[ "$name" = ghrunner-desktop ]]; then
+        install -Dm644 "$repository/desktop/branding/icon-256.png"             "$stage/usr/share/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png"
         install -Dm644 "$repository/packaging/ubuntu/io.github.soykot360.GitHubRunnerManager.desktop" \
             "$stage/usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop"
     fi
@@ -33,7 +35,7 @@ make_package() {
     mkdir -p "$stage/DEBIAN"
     cat > "$stage/DEBIAN/control" <<CONTROL
 Package: $name
-Version: $version
+Version: $package_version
 Section: utils
 Priority: optional
 Architecture: $architecture

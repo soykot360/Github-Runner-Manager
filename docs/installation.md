@@ -1,94 +1,82 @@
-# Install the development preview
+# Install the preview
 
-## Ubuntu 26.04
+Download standalone packages from [GitHub Releases](https://github.com/soykot360/Github-Runner-Manager/releases).
+The preview supports GitHub Cloud discovery and verified runner package
+staging. Runner registration, execution, removal and privileged services
+remain outside its supported capabilities.
 
-The Ubuntu packages install the Desktop and CLI separately. Find a successful
-`production` push run with **Attest preview artifacts** in the
-[CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml).
-The bundles expire after seven days. Choose `preview-binaries-ubuntu-26.04`
-for Ubuntu 26.04 x64 or `preview-binaries-ubuntu-26.04-arm` for Ubuntu 26.04 ARM64
-when the matching bundle includes the packages.
+## Verify downloads
 
-Download into a new empty directory with GitHub CLI. Set `RUN_ID` to that
-verified production run and `PLATFORM` to its matching bundle label.
+Use the release's `release-manifest.json`, `manifest.cosign.bundle.json`,
+`release-signatures.sigstore.json`, `build-provenance.sigstore.json`, and
+`SHA256SUMS`. The manifest records the source commit and every packaged
+payload's size and SHA-256 digest.
 
-```bash
+```sh
 repo=soykot360/Github-Runner-Manager
-gh run download "$RUN_ID" --repo "$repo" --name "preview-binaries-$PLATFORM"
-sha=$(gh run view "$RUN_ID" --repo "$repo" --json headSha --jq .headSha)
-sha256sum --check SHA256SUMS
-for package in ./*.deb; do
-    gh attestation verify "$package" --repo "$repo" \
-        --signer-workflow "$repo/.github/workflows/ci.yml" \
-        --source-ref refs/heads/production --source-digest "$sha" \
-        --deny-self-hosted-runners
-done
+tag=v0.1.0-alpha.1
+gh release verify "$tag" --repo "$repo"
+cosign verify-blob --bundle manifest.cosign.bundle.json \
+  --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com release-manifest.json
+commit=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+gh attestation verify release-manifest.json --repo "$repo" \
+  --bundle release-signatures.sigstore.json \
+  --signer-workflow "$repo/.github/workflows/release.yml" \
+  --source-ref refs/heads/production --source-digest "$commit" --deny-self-hosted-runners
+gh release verify-asset "$tag" /path/to/downloaded-package --repo "$repo"
 ```
 
-Continue after all checks pass. Install the package or packages you need, using
-the appropriate command in the download directory.
-
-```bash
-sudo apt install ./ghrunner-cli_*.deb
-sudo apt install ./ghrunner-desktop_*.deb
-```
-
-Run `ghrunner version` and `ghrunner doctor` for a CLI smoke test. Start
-**GitHub Runner Manager** from your application launcher as your normal user.
-Use [the Desktop and CLI guide](usage.md) to connect a GitHub profile.
-Profile operations require an unlocked Secret Service in the user session.
-
-The portable Linux archives use the same Ubuntu runtime libraries. Verify
-their attestations with the same options and follow the dependencies listed
-in the extracted `INSTALL.txt`.
-
-To replace a preview build, download and verify its successor, then run the
-same install commands with the newer packages. Package removal preserves
-local profiles and vault data.
-
-```bash
-sudo apt remove ghrunner-cli ghrunner-desktop
-```
+Compare the chosen file's SHA-256 against the authenticated manifest.
+Use `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
+`Get-FileHash -Algorithm SHA256 FILE` in PowerShell. If you download
+every file listed in `SHA256SUMS`, run `sha256sum -c SHA256SUMS` on Linux
+or `shasum -a 256 -c SHA256SUMS` on macOS.
 
 ## macOS 26
 
-Use `preview-binaries-macos-26` for Apple Silicon or
-`preview-binaries-macos-26-intel` for Intel when the matching CI bundle
-contains a DMG and CLI archive. Verify the DMG and archive with the GitHub
-attestation command above and use `shasum -a 256 -c SHA256SUMS` for checksums.
-Open the verified DMG and move **GitHub Runner Manager.app** to Applications.
-The app and CLI carry ad-hoc signatures. The preview is neither
-Developer ID signed nor Apple-notarized. If macOS blocks the app after
-verification, follow Apple's per-app approval instructions where allowed by
-your device's policy. [Apple's safe app-opening guide](https://support.apple.com/en-us/102445)
+Use the `macos_arm64.dmg` on Apple Silicon, including M4, or
+`macos_amd64.dmg` on Intel. Open the DMG, drag **GitHub Runner Manager**
+into Applications, then eject the image. The app is ad-hoc signed and
+has no Apple notarization. Check
+`codesign --verify --deep --strict "/Applications/GitHub Runner Manager.app"`
+after copying. If macOS blocks first launch, verify the release first and use
+the per-app **Open Anyway** control under **System Settings → Privacy & Security**.
 
-Extract the verified CLI archive into a user-owned directory.
-Run `./ghrunner-cli/ghrunner version`
-from the parent directory. A verified update can replace the app bundle or
-the whole CLI directory. Removing those files preserves your local profiles
-and Keychain entries.
+For the CLI, extract the matching `ghrunner-cli_*.tar.gz`, run
+`codesign --verify --strict ghrunner-cli/ghrunner`, and check
+`./ghrunner-cli/ghrunner version`. Copy the executable to a directory on your
+user PATH if desired. To uninstall, remove the app and the CLI copy.
 
-## Windows x64
+## Ubuntu 26.04
 
-Use the `preview-binaries-windows-2025` CI bundle when it contains the x64
-installer and portable archive. Verify the installer or archive with the
-GitHub attestation command above. In PowerShell use
-`Get-FileHash -Algorithm SHA256 -LiteralPath <file>` to compare its digest
-with `SHA256SUMS`.
+Choose both DEBs for your architecture, `amd64` or `arm64`. Install the
+Desktop and CLI separately or together.
 
-The preview installer uses the current Windows user's Programs folder and
-adds a Start menu shortcut. The portable archive contains both executables
-and their runtime libraries. Keep the DLLs beside the executables. If the
-Desktop runtime is missing, install Microsoft Edge WebView2 from Microsoft's
-distribution site. Open PowerShell in the application directory and run
-`.\ghrunner.exe version` to check the CLI.
+```sh
+sudo apt install ./ghrunner-cli_*.deb ./ghrunner-desktop_*.deb
+ghrunner version
+ghrunner doctor
+sudo apt remove ghrunner-desktop ghrunner-cli
+```
 
-The installer and executables ship without a trusted Authenticode signature.
-SmartScreen and Smart App Control may warn or block them. Keep Windows
-protections enabled and follow your device's software policy.
-[Microsoft SmartScreen documentation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+The CLI DEB also works as the standalone headless package. Account access
+requires Secret Service in the user's session. Portable Linux archives use
+the matching Ubuntu system libraries. Debian and RPM distributions require
+separate native validation.
 
-Close the Desktop application before installing a newly verified build over
-the current one. To uninstall, use Windows Installed Apps or remove the
-extracted portable directory. Profiles remain in local app data and
-Credential Manager. Windows ARM64 packages require separate verification.
+## Windows
+
+On x64, open the verified Desktop EXE installer. It installs for your user
+and includes the CLI. Start the application from the Start menu. In PowerShell,
+run `& "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner.exe" version`.
+Remove it through **Settings → Apps → Installed apps**.
+
+On ARM64, extract the verified ARM64 portable desktop or CLI ZIP and keep
+its DLLs beside the executable. The desktop requires Microsoft Edge
+WebView2. Windows builds have no trusted Authenticode signature. Verify the
+download before any per-file approval and keep system security controls enabled.
+
+Uninstallation preserves account data and operating system credentials.
+Use the app or CLI account removal command to remove a stored profile and
+revoke its token in GitHub as appropriate.

@@ -9,7 +9,7 @@ cli="$output/ghrunner-cli_${version}_${architecture}.deb"
 desktop="$output/ghrunner-desktop_${version}_${architecture}.deb"
 
 for package in "$cli" "$desktop"; do
-    test "$(dpkg-deb -f "$package" Version)" = "$version"
+    test "$(dpkg-deb -f "$package" Version)" = "${version/-/\~}"
     test "$(dpkg-deb -f "$package" Architecture)" = "$architecture"
 done
 for name in ghrunner-cli ghrunner-desktop; do
@@ -34,6 +34,7 @@ done
 test "$("$state/ghrunner-cli_${version}_${architecture}/ghrunner" version)" = "$version"
 test "$("$state/ghrunner-desktop_${version}_${architecture}/ghrunner-desktop" --version)" = "$version"
 sudo apt-get -y install --no-install-recommends "$cli" "$desktop"
+cmp "$(dirname "$0")/../../desktop/branding/icon-256.png" /usr/share/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png
 desktop-file-validate /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
 test "$(/usr/bin/ghrunner-desktop --version)" = "$version"
 for name in ghrunner-cli ghrunner-desktop; do

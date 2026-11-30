@@ -38,6 +38,7 @@ function App() {
     system.addEventListener('change', update);
     return () => system.removeEventListener('change', update);
   }, []);
+  const [about, setAbout] = useState(false);
   const [view, setView] = useState<View>('accounts');
   const [version, setVersion] = useState('');
   const [profiles, setProfiles] = useState<Account[]>([]);
@@ -69,9 +70,18 @@ function App() {
   return (
     <Theme theme={theme} className="shell">
       <header className="topbar">
-        <span>GitHub Runner Manager</span>
-        <span className="release-channel">Development preview{version && version !== 'development' && ' · ' + version}</span>
+        <span className="app-brand"><img src="/grm.svg" width="26" height="26" alt="" />GitHub Runner Manager</span>
+        <div className="app-brand">
+          <span className="release-channel">Development preview{version && version !== 'development' && ' · ' + version}</span>
+          <Button kind="ghost" size="sm" onClick={() => setAbout(true)}>About</Button>
+        </div>
       </header>
+      <Modal open={about} passiveModal modalHeading="GitHub Runner Manager" onRequestClose={() => setAbout(false)}>
+        <div className="app-brand"><img src="/grm.svg" width="48" height="48" alt="" />
+          <p>{version ? `Version ${version}` : 'Development preview'}</p>
+        </div>
+        <p>Independent open-source application for inspecting GitHub Actions runner resources.</p>
+      </Modal>
       <nav className="navigation" aria-label="Workspace">
         {items.map(({id, title, icon: Icon}) => (
           <button key={id} type="button" aria-current={id === view ? 'page' : undefined} onClick={() => setView(id)}>
