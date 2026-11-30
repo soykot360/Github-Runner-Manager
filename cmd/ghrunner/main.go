@@ -1,90 +1,300 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"time"
 
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
 
 var version = "development"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	if err := command().ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
-	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("ghrunner — development preview")
-		fmt.Println("Commands: version, doctor, account verify, repos, orgs, runners repo OWNER/REPO, runners org ORG")
-		fmt.Println("GitHub commands use GHRUNNER_TOKEN from the environment; never pass tokens as command arguments.")
-		return nil
+func command() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "ghrunner",
+		Short:         "GitHub Actions Runner Manager (development preview)",
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
-	switch args[0] {
-	case "version":
-		fmt.Println(version)
-		return nil
-	case "doctor":
-		report := map[string]any{"os": runtime.GOOS, "arch": runtime.GOARCH}
-		for _, name := range []string{"git", "docker", "systemctl", "launchctl", "sc.exe"} {
-			_, err := exec.LookPath(name)
-			report[name] = err == nil
-		}
-		return output(report)
-	}
-	var endpoint string
-	switch args[0] {
-	case "account":
-		if len(args) != 2 || args[1] != "verify" {
-			return fmt.Errorf("usage: ghrunner account verify")
-		}
-		endpoint = "/user"
-	case "repos":
-		endpoint = "/user/repos"
-	case "orgs":
-		endpoint = "/user/orgs"
-	case "runners":
-		if len(args) != 3 {
-			return fmt.Errorf("usage: ghrunner runners repo OWNER/REPO | org ORG")
-		}
-		var err error
-		endpoint, err = githubapi.RunnerEndpoint(args[1], args[2])
-		if err != nil {
+	var profile string
+	root.PersistentFlags().StringVar(&profile, "account", "", "Look up GitHub resources using the given account profile ID")
+	root.AddCommand(
+		&cobra.Command{Use: "version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), version)
 			return err
-		}
-	default:
-		return fmt.Errorf("unknown command; use ghrunner --help")
-	}
-	client, err := githubapi.New(os.Getenv("GHRUNNER_TOKEN"))
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if args[0] == "account" {
-		var user githubapi.User
-		if err := client.Get(ctx, endpoint, &user); err != nil {
-			return err
-		}
-		return output(user)
-	}
-	items, err := client.List(ctx, endpoint, args[0] == "runners")
-	if err != nil {
-		return err
-	}
-	return output(items)
+		}},
+		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
+		accountCommand(&profile),
+		discoveryCommand("repos", "/user/repos", &profile),
+		discoveryCommand("orgs", "/user/orgs", &profile),
+		runnerCommand(),
+		groupsCommand(&profile),
+		databaseCommand(),
+		backupCommand(),
+		&cobra.Command{
+			Use:   "runners SCOPE TARGET",
+			Short: "List repository, organization or enterprise runners",
+			Args:  cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				endpoint, err := githubapi.RunnerEndpoint(args[0], args[1])
+				if err != nil {
+					return err
+				}
+				return discover(cmd, profile, endpoint, true)
+			},
+		},
+	)
+	return root
 }
 
-func output(v any) error {
-	enc := json.NewEncoder(os.Stdout)
+func runnerCommand() *cobra.Command {
+	runner := &cobra.Command{Use: "runner", Short: "Manage runner packages"}
+	pkg := &cobra.Command{Use: "package", Short: "Work with official GitHub Actions runner packages"}
+	pkg.AddCommand(
+		packageCommand("download", "Download and verify the pinned runner archive for this platform", runnerpkg.Download),
+		packageCommand("stage", "Prepare a private directory from the verified runner archive", runnerpkg.Stage),
+	)
+	runner.AddCommand(pkg)
+	return runner
+}
+
+func databaseCommand() *cobra.Command {
+	database := &cobra.Command{Use: "database", Short: "Manage encrypted local application state"}
+	database.AddCommand(&cobra.Command{
+		Use: "check", Short: "Check SQLCipher page authentication and SQLite structure", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := withProfiles(cmd.Context(), (*accounts.Profiles).CheckState); err != nil {
+				return err
+			}
+			return output(cmd, map[string]string{"integrity": "ok"})
+		},
+	})
+	return database
+}
+
+func groupsCommand(selected *string) *cobra.Command {
+	group := &cobra.Command{Use: "groups", Short: "Discover GitHub runner groups"}
+	group.AddCommand(&cobra.Command{
+		Use:   "list SCOPE TARGET",
+		Short: "List runner groups in an organization or enterprise",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			client, err := githubClient(ctx, *selected)
+			if err != nil {
+				return err
+			}
+			groups, err := client.RunnerGroups(ctx, args[0], args[1])
+			if err != nil {
+				return err
+			}
+			return output(cmd, groups)
+		},
+	})
+	return group
+}
+
+func packageCommand(name, short string, action func(context.Context, string, string, string) (string, error)) *cobra.Command {
+	return &cobra.Command{
+		Use:   name + " DIRECTORY",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return errors.New("an existing destination directory is required")
+			}
+			path, err := action(cmd.Context(), args[0], runtime.GOOS, runtime.GOARCH)
+			if err != nil {
+				return err
+			}
+			return output(cmd, map[string]string{"path": path, "runner_version": runnerpkg.Version})
+		},
+	}
+}
+
+func doctor(cmd *cobra.Command, _ []string) error {
+	report := map[string]any{"os": runtime.GOOS, "arch": runtime.GOARCH}
+	for _, name := range []string{"git", "docker", "systemctl", "launchctl", "sc.exe"} {
+		_, err := exec.LookPath(name)
+		report[name] = err == nil
+	}
+	return output(cmd, report)
+}
+
+func accountCommand(selected *string) *cobra.Command {
+	account := &cobra.Command{Use: "account", Short: "Manage local GitHub Cloud account profiles"}
+	account.AddCommand(
+		tokenCommand("add", cobra.NoArgs, func(cmd *cobra.Command, p *accounts.Profiles, token string, _ []string) error {
+			profile, err := p.Add(cmd.Context(), token)
+			if err != nil {
+				return err
+			}
+			return output(cmd, profile)
+		}),
+		tokenCommand("rotate ID", cobra.ExactArgs(1), func(cmd *cobra.Command, p *accounts.Profiles, token string, args []string) error {
+			return p.Rotate(cmd.Context(), args[0], token)
+		}),
+		&cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
+				profiles, err := p.List()
+				if err != nil {
+					return err
+				}
+				return output(cmd, profiles)
+			})
+		}},
+		&cobra.Command{Use: "remove ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
+				return p.Remove(args[0])
+			})
+		}},
+		&cobra.Command{Use: "verify", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			client, err := githubClient(ctx, *selected)
+			if err != nil {
+				return err
+			}
+			var user githubapi.User
+			if err := client.Get(ctx, "/user", &user); err != nil {
+				return err
+			}
+			return output(cmd, user)
+		}},
+	)
+	return account
+}
+
+func tokenCommand(use string, args cobra.PositionalArgs, action func(*cobra.Command, *accounts.Profiles, string, []string) error) *cobra.Command {
+	var fromStdin bool
+	cmd := &cobra.Command{
+		Use:  use,
+		Args: args,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			token, err := promptToken(cmd, fromStdin)
+			if err != nil {
+				return err
+			}
+			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
+				return action(cmd, p, token, args)
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&fromStdin, "token-stdin", false, "Read one token from a pipe or redirected standard input")
+	return cmd
+}
+
+func promptToken(cmd *cobra.Command, fromStdin bool) (string, error) {
+	input := cmd.InOrStdin()
+	file, isFile := input.(*os.File)
+	terminal := isFile && term.IsTerminal(int(file.Fd()))
+	if !terminal && fromStdin {
+		return readToken(input)
+	}
+	if !terminal {
+		return "", errors.New("use a terminal or pass --token-stdin with redirected input")
+	}
+	fmt.Fprint(cmd.ErrOrStderr(), "GitHub token: ")
+	secret, err := term.ReadPassword(int(file.Fd()))
+	fmt.Fprintln(cmd.ErrOrStderr())
+	if err != nil {
+		return "", errors.New("could not read token")
+	}
+	defer clear(secret)
+	return readToken(bytes.NewReader(secret))
+}
+
+func readToken(input io.Reader) (string, error) {
+	const maxTokenBytes = 2560
+	data, err := io.ReadAll(io.LimitReader(input, maxTokenBytes+3))
+	if err != nil {
+		return "", errors.New("could not read token")
+	}
+	defer clear(data)
+	token := bytes.TrimSuffix(bytes.TrimSuffix(data, []byte("\n")), []byte("\r"))
+	if len(token) == 0 || len(token) > maxTokenBytes || bytes.IndexFunc(token, func(r rune) bool {
+		return r <= ' ' || r > '~'
+	}) != -1 {
+		return "", errors.New("expected one nonempty GitHub token")
+	}
+	return string(token), nil
+}
+
+func withProfiles(ctx context.Context, action func(*accounts.Profiles) error) error {
+	p, err := accounts.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	return action(p)
+}
+
+func githubClient(ctx context.Context, profile string) (*githubapi.Client, error) {
+	if profile == "" {
+		return githubapi.New(os.Getenv("GHRUNNER_TOKEN"))
+	}
+	var token string
+	err := withProfiles(ctx, func(p *accounts.Profiles) error {
+		var err error
+		token, err = p.Token(profile)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return githubapi.New(token)
+}
+
+func discoveryCommand(use, endpoint string, selected *string) *cobra.Command {
+	return &cobra.Command{
+		Use:  use,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return discover(cmd, *selected, endpoint, false)
+		},
+	}
+}
+
+func discover(cmd *cobra.Command, profile, endpoint string, runners bool) error {
+	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+	defer cancel()
+	client, err := githubClient(ctx, profile)
+	if err != nil {
+		return err
+	}
+	items, err := client.List(ctx, endpoint, runners)
+	if err != nil {
+		return err
+	}
+	return output(cmd, items)
+}
+
+func output(cmd *cobra.Command, v any) error {
+	enc := json.NewEncoder(cmd.OutOrStdout())
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }

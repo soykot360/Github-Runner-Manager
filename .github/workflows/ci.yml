@@ -1,13 +1,15 @@
 name: CI
 on:
   push:
-    branches: [main, production, "develop/**"]
+    branches: [main, production, "develop/**", "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
   workflow_dispatch:
 permissions: {}
 env:
+  CGO_ENABLED: '1'
   GOTELEMETRY: off
   GOTOOLCHAIN: local
+  NODE_VERSION: '24.22.3'
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -17,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-26.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -30,13 +32,87 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install SQLCipher on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev sqlcipher pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth
+      - name: Install SQLCipher on macOS
+        if: runner.os == 'macOS'
+        run: brew install sqlcipher pkgconf
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          cache: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlcipher mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3
+      - name: Use UCRT64 compiler and SQLCipher library
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          Join-Path $env:MSYS2_LOCATION 'ucrt64/bin' >> $env:GITHUB_PATH
+          'CC=gcc' >> $env:GITHUB_ENV
       - name: Formatting
         shell: bash
         run: |
-          unformatted="$(gofmt -l cmd internal)"
+          unformatted="$(gofmt -l cmd desktop internal)"
           if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - run: go vet ./...
       - run: go test -count=1 -cover ./...
+      - name: Build desktop assets
+        working-directory: desktop/ui
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run build
+      - name: Build native desktop and smoke executable
+        shell: bash
+        run: |
+          mkdir -p dist
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          if [ "$RUNNER_OS" = macOS ]; then export MACOSX_DEPLOYMENT_TARGET=26.0; fi
+          go vet -tags desktop,production ./desktop
+          go build -tags desktop,production -trimpath -o "dist/ghrunner-desktop$suffix" ./desktop
+          go build -tags desktop,production,desktopsmoke -trimpath -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
+      - name: Linux Secret Service and desktop integration
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -e -s <<'SCRIPT'
+            export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
+            mkdir -m 700 "$XDG_DATA_HOME"
+            printf "%s" ci-test-password | gnome-keyring-daemon --unlock --components=secrets
+            GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
+            xvfb-run -a "$RUNNER_TEMP/ghrunner-desktop-smoke"
+          SCRIPT
+      - name: macOS Keychain and desktop integration
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/runner-manager-test.keychain"
+          security create-keychain -p ci-test-password "$keychain"
+          trap 'security delete-keychain "$keychain"' EXIT
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security unlock-keychain -p ci-test-password "$keychain"
+          GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run '^TestNativeVaultRoundTrip$' ./internal/accounts
+          "$RUNNER_TEMP/ghrunner-desktop-smoke"
+      - name: Windows Credential Manager and desktop integration
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GHRUNNER_TEST_NATIVE_VAULT: '1'
+        run: |
+          go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/ghrunner-desktop-smoke.exe"
       - name: Race tests
         if: runner.os == 'Linux'
         run: go test -race -count=1 ./...
@@ -49,15 +125,60 @@ jobs:
           go build -trimpath -ldflags "-X main.version=0.1.0-dev.${GITHUB_RUN_NUMBER}" -o "dist/ghrunner$suffix" ./cmd/ghrunner
           "./dist/ghrunner$suffix" version
           "./dist/ghrunner$suffix" doctor
+      - name: Verify staged official runner
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { mkdtempSync, rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join, resolve } from 'node:path';
+          const suffix = process.platform === 'win32' ? '.exe' : '';
+          const parent = mkdtempSync(join(tmpdir(), 'official-runner-'));
+          try {
+            const result = JSON.parse(execFileSync(resolve('dist', 'ghrunner' + suffix),
+              ['runner', 'package', 'stage', parent], { encoding: 'utf8', timeout: 320_000 }));
+            const listener = join(result.path, 'bin', 'Runner.Listener' + suffix);
+            const version = execFileSync(listener, ['--version'],
+              { cwd: result.path, encoding: 'utf8', timeout: 30_000 }).trim();
+            assert.equal(version, result.runner_version);
+            console.log('Staged official Runner.Listener ' + version);
+          } finally {
+            rmSync(parent, { recursive: true, force: true });
+          }
+          JS
+      - name: Generate preview checksums and SBOMs
+        shell: bash
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json "dist/ghrunner$suffix"
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json "dist/ghrunner-desktop$suffix"
+          npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
+          {
+            printf 'Commit %s\n' "$(git rev-parse HEAD)"
+            go version
+            sqlcipher :memory: 'PRAGMA cipher_version;'
+          } > dist/BUILDINFO.txt
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+          const hashes = readdirSync('dist').sort().map(name => {
+            const hash = createHash('sha256').update(readFileSync('dist/' + name)).digest('hex');
+            return hash + '  ' + name;
+          });
+          writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
+          JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: preview-cli-${{ matrix.os }}
+          name: preview-binaries-${{ matrix.os }}
           path: dist/
           if-no-files-found: error
           retention-days: 7
   security:
-    name: Go vulnerability scan
-    runs-on: ubuntu-latest
+    name: Vulnerability and workflow checks
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -65,11 +186,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fail-on-severity: high
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: go.mod
           cache: false
-      - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 ./...
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Scan committed history for secrets
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --log-opts=--all .
+      - name: Build audited frontend
+        working-directory: desktop/ui
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npm run build
+      - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 -tags desktop,production ./...
   gate:
     name: CI passed
     if: always()
@@ -82,3 +225,28 @@ jobs:
           NATIVE: ${{ needs.native.result }}
           SECURITY: ${{ needs.security.result }}
         run: test "$NATIVE" = success && test "$SECURITY" = success
+  attest-preview:
+    name: Attest preview artifacts
+    if: github.event_name == 'push' && github.repository == 'soykot360/Github-Runner-Manager'
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: preview-binaries-*
+          path: preview
+      - name: Verify artifact checksums
+        shell: bash
+        run: |
+          for platform in ubuntu-26.04 windows-2025 macos-26; do
+            (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
+          done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: preview/*/*

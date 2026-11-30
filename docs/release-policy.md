@@ -1,17 +1,18 @@
 # Release policy
 
-Production branch is reserved for verified release candidates. No stable releases
-until the acceptance gates in architecture.md are satisfied. CI failures, skipped
-checks, or scanner crashes are blockers, not warnings. The public repository uses
-GitHub-hosted runners for untrusted PRs. No privileged self-hosted runners or
-production credentials in PR workflows.
+Changes enter `main` through pull requests with required CI and CodeQL checks.
+Use Conventional Commits and squash merges. A fix normally changes the patch
+version, a feature the minor version, and a breaking change the major version.
+Documentation, test, and CI changes ordinarily leave the product version alone.
 
-Use Conventional Commits and semantic versioning for stable releases; feat = minor,
-fix = patch, breaking change = major. Preview artifacts are not stable releases.
-Only the owner may merge human contributions; dependency bot PRs require checks
-and maintainer approval. CODEOWNERS alone is not a branch protection rule.
+`production` is reserved for maintainer-approved promotion. A stable release
+requires verified native registration, job execution, removal, upgrade and
+uninstall on supported platforms, along with security review and signed native
+installers. The exact production commit and artifacts must be verified. For
+stable releases include SHA-256 checksums, SBOMs, provenance, signatures,
+compatibility details, and release notes.
 
-Configure rulesets for main and production, require CI passed and CodeQL,
-disable force pushes/deletion, restrict write access, enable Dependabot alerts
-and security updates, secret scanning, push protection and private vulnerability
-reporting. No stable release until native installer signing and E2E are verified.
+CI preview artifacts use isolated GitHub-hosted jobs and have limited
+retention. Production signing credentials belong in the protected release
+environment. The repository's versioned release tags and published releases
+are protected against modification.

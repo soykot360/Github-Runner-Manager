@@ -1,15 +1,26 @@
 name: CodeQL
 on:
   push:
-    branches: [main, production, "develop/**"]
+    branches: [main, production, "develop/**", "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
   schedule:
     - cron: '23 4 * * 1'
 permissions: {}
 jobs:
   analyze:
-    runs-on: ubuntu-latest
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            mode: manual
+            category: '.github/workflows/codeql.yml:analyze'
+          - language: javascript-typescript
+            mode: none
+            category: '.github/workflows/codeql.yml:analyze/javascript-typescript'
     permissions:
       contents: read
       security-events: write
@@ -18,13 +29,33 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: matrix.language == 'go'
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Install native headers
+        if: matrix.language == 'go'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Build frontend assets
+        if: matrix.language == 'go'
+        working-directory: desktop/ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
-          languages: go
-          build-mode: manual
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
       - name: Build Go application for analysis
-        run: go build -mod=readonly ./...
+        if: matrix.language == 'go'
+        run: go build -mod=readonly -tags desktop,production ./...
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          category: ${{ matrix.category }}
