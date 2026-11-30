@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+    branches: [main, production, "develop/**"]
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+env:
+  GOTELEMETRY: off
+  GOTOOLCHAIN: local
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: Native tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Formatting
+        shell: bash
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -count=1 -cover ./...
+      - name: Race tests
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./...
+      - name: Build preview CLI
+        shell: bash
+        run: |
+          mkdir -p dist
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          go build -trimpath -ldflags "-X main.version=0.1.0-dev.${GITHUB_RUN_NUMBER}" -o "dist/ghrunner$suffix" ./cmd/ghrunner
+          "./dist/ghrunner$suffix" version
+          "./dist/ghrunner$suffix" doctor
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-cli-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+  security:
+    name: Go vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 ./...
+  gate:
+    name: CI passed
+    if: always()
+    needs: [native, security]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Reject failed, cancelled or skipped checks
+        env:
+          NATIVE: ${{ needs.native.result }}
+          SECURITY: ${{ needs.security.result }}
+        run: test "$NATIVE" = success && test "$SECURITY" = success
