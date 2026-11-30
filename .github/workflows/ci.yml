@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, production, "develop/**"]
+    branches: [main, production, "develop/**", "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
   workflow_dispatch:
 permissions: {}
@@ -186,6 +186,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         if: github.event_name == 'pull_request'
         with:
@@ -203,6 +204,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Scan committed history for secrets
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --log-opts=--all .
       - name: Build audited frontend
         working-directory: desktop/ui
         run: |
