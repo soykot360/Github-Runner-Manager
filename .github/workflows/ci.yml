@@ -148,6 +148,28 @@ jobs:
             rmSync(parent, { recursive: true, force: true });
           }
           JS
+      - name: Generate preview checksums and SBOMs
+        shell: bash
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json "dist/ghrunner$suffix"
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json "dist/ghrunner-desktop$suffix"
+          npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
+          {
+            printf 'Commit %s\n' "$(git rev-parse HEAD)"
+            go version
+            sqlcipher :memory: 'PRAGMA cipher_version;'
+          } > dist/BUILDINFO.txt
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+          const hashes = readdirSync('dist').sort().map(name => {
+            const hash = createHash('sha256').update(readFileSync('dist/' + name)).digest('hex');
+            return hash + '  ' + name;
+          });
+          writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
+          JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: preview-binaries-${{ matrix.os }}
@@ -200,3 +222,28 @@ jobs:
           NATIVE: ${{ needs.native.result }}
           SECURITY: ${{ needs.security.result }}
         run: test "$NATIVE" = success && test "$SECURITY" = success
+  attest-preview:
+    name: Attest preview artifacts
+    if: github.event_name == 'push' && github.repository == 'soykot360/Github-Runner-Manager'
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: preview-binaries-*
+          path: preview
+      - name: Verify artifact checksums
+        shell: bash
+        run: |
+          for platform in ubuntu-26.04 windows-2025 macos-26; do
+            (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
+          done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: preview/*/*
