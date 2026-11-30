@@ -12,7 +12,7 @@ env:
   CGO_ENABLED: '1'
   GOTELEMETRY: off
   GOTOOLCHAIN: local
-  NODE_VERSION: '24.22.3'
+  NODE_VERSION: '26.13.1'
   APP_VERSION: 0.1.0-dev.${{ github.run_number }}
   VERSION_SYMBOL: github.com/soykot360/Github-Runner-Manager/internal/buildinfo.Version
 concurrency:
@@ -36,10 +36,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -257,7 +257,7 @@ jobs:
           });
           writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
           JS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-binaries-${{ matrix.os }}
           path: dist/
@@ -270,7 +270,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -278,7 +278,7 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           fail-on-severity: high
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -291,6 +291,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Test dependency maintenance policy
+        run: python3 -B -m unittest discover -s .github/scripts -p test_dependency_maintenance.py
       - name: Verify tracked file policy
         run: python3 .github/scripts/check-tracked-files.py
       - name: Scan committed history for secrets
@@ -301,7 +303,7 @@ jobs:
           npm ci --ignore-scripts
           npm audit --audit-level=high
           npm run build
-      - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 -tags desktop,production ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -tags desktop,production ./...
   gate:
     name: CI passed
     if: always()
@@ -316,7 +318,7 @@ jobs:
         run: test "$NATIVE" = success && test "$SECURITY" = success
   attest-preview:
     name: Attest preview artifacts
-    if: github.event_name == 'push' && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 10

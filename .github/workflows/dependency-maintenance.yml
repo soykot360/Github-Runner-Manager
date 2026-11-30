@@ -1,0 +1,52 @@
+name: Dependency maintenance
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Merge the first eligible update
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: dependency-maintenance-production
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && github.event_name == 'workflow_dispatch' && !inputs.apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review candidate updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/dependency_maintenance.py >> "$GITHUB_STEP_SUMMARY"
+  merge:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && (github.event_name == 'schedule' || inputs.apply)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck eligibility and apply the protected squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY_SHA: ${{ github.sha }}
+        run: python3 -B .github/scripts/dependency_maintenance.py --apply | tee -a "$GITHUB_STEP_SUMMARY"
