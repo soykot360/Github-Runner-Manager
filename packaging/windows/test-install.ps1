@@ -26,6 +26,26 @@ function Invoke-Silent([string]$Executable) {
     if ($process.ExitCode -ne 0) { throw "$Executable failed with exit code $($process.ExitCode)" }
 }
 
+function Test-DesktopWindow([string]$Directory) {
+    $desktop = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
+            throw 'Installed Desktop window did not open'
+        }
+    } finally {
+        if (!$desktop.HasExited) {
+            $desktop.Kill()
+            $desktop.WaitForExit()
+        }
+    }
+
+}
+
 function Test-Database {
     $result = & (Join-Path $installed ghrunner.exe) database check | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $result.integrity -ne 'ok') { throw 'Installed CLI database check failed' }
@@ -42,7 +62,9 @@ try {
     $checked = & $cli database check | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $checked.integrity -ne 'ok') { throw 'Portable CLI database check failed' }
     Expand-Archive -LiteralPath $archive -DestinationPath $portableTest
-    Check-Programs (Join-Path $portableTest 'GitHub Runner Manager')
+    $portableApp = Join-Path $portableTest 'GitHub Runner Manager'
+    Check-Programs $portableApp
+    if ($Arch -eq 'arm64') { Test-DesktopWindow $portableApp }
 } finally {
     $env:PATH = $savedPath
     $env:LOCALAPPDATA = $savedLocalAppData
@@ -67,22 +89,7 @@ try {
     if ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -ne $Version) { throw 'Unexpected installed version' }
     Test-Database
 
-    $desktop = Start-Process -FilePath (Join-Path $installed ghrunner-desktop.exe) -PassThru
-    try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
-        do {
-            Start-Sleep -Milliseconds 250
-            $desktop.Refresh()
-        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
-        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
-            throw 'Installed Desktop window did not open'
-        }
-    } finally {
-        if (!$desktop.HasExited) {
-            $desktop.Kill()
-            $desktop.WaitForExit()
-        }
-    }
+    Test-DesktopWindow $installed
 
     Invoke-Silent $installer
     Test-Database

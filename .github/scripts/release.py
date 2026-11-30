@@ -134,7 +134,7 @@ def assemble(build, output, version, build_id, codeql_id, acceptance_id, sha):
         for name in sorted(required):
             path = source / name
             verify(path, "ci.yml", sha, bundle)
-            label = name if name in installers and not platform.startswith("linux") else f"{platform}-{name}"
+            label = name if name in installers else f"{platform}-{name}"
             shutil.copyfile(path, output / label)
             records.append({"name": label, "platform": platform, "size": path.stat().st_size,
                             "sha256": digest(path), "build_subject": name})

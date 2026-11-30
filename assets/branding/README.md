@@ -23,7 +23,7 @@ of its owner. The project is independent and has no GitHub endorsement.
 Public web, repository and indexed trademark searches considered the full
 project name, GRM, and nearby DevOps and infrastructure marks. GRM is already
 used in unrelated and adjacent software, including document management. The
-initials by themselves are a weak identifier. The geometric R tile was drawn
+initials by themselves are a weak identifier. Canonical also uses the descriptive name for a [runner-management package](https://github.com/canonical/github-runner-operator). The geometric R tile was drawn
 from scratch. Indexed searches surfaced no exact graphic match. Full national
 register searches and reverse-image clearance remain pending.
 
