@@ -140,6 +140,37 @@ func (d *DB) Close() error {
 	return nil
 }
 
+func (d *DB) Check() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cipher, err := d.prepare("PRAGMA cipher_integrity_check")
+	if err != nil {
+		return err
+	}
+	rc := C.sqlite3_step(cipher)
+	C.sqlite3_finalize(cipher)
+	switch rc {
+	case C.SQLITE_ROW:
+		return errors.New("SQLCipher detected a damaged or unauthenticated database page")
+	case C.SQLITE_DONE:
+	default:
+		return databaseError("verify encrypted pages", rc)
+	}
+
+	physical, err := d.prepare("PRAGMA integrity_check")
+	if err != nil {
+		return err
+	}
+	defer C.sqlite3_finalize(physical)
+	if rc := C.sqlite3_step(physical); rc != C.SQLITE_ROW {
+		return databaseError("verify database structure", rc)
+	}
+	if textColumn(physical, 0) != "ok" {
+		return errors.New("SQLCipher reported a database structure error")
+	}
+	return nil
+}
+
 func (d *DB) AddAccount(account Account) error {
 	if account.ID == "" || account.Login == "" || account.GitHubID <= 0 {
 		return errors.New("account ID, login and GitHub identity are required")

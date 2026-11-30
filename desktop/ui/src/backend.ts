@@ -22,6 +22,7 @@ export type InventoryItem = {
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
+  checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,
   accounts: () => Call.ByName(service + '.Accounts') as Promise<Account[]>,
   add: (token: string) => Call.ByName(service + '.AddAccount', token) as Promise<Account>,
   remove: (id: string) => Call.ByName(service + '.RemoveAccount', id) as Promise<void>,

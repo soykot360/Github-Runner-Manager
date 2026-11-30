@@ -58,3 +58,14 @@ List runner groups with `ghrunner --account ID groups list org ORGANIZATION` or
 `ghrunner --account ID groups list enterprise ENTERPRISE`. In the desktop preview
 use **Runner groups**. GitHub makes these views available according to the
 selected token's permissions and the target's plan.
+
+## Preview build evidence
+
+The [CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml)
+uploads the development CLI and desktop binaries with SHA-256 checksums, build
+information and CycloneDX SBOMs. Repository push runs attest the files after CI
+passes. The binaries require the corresponding native runtime libraries
+described above.
+
+Run `ghrunner database check` or choose **Check local database** under **Accounts**
+to verify SQLCipher page authentication and the SQLite structure.

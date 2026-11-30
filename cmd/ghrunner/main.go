@@ -52,6 +52,7 @@ func command() *cobra.Command {
 		discoveryCommand("orgs", "/user/orgs", &profile),
 		runnerCommand(),
 		groupsCommand(&profile),
+		databaseCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository, organization or enterprise runners",
@@ -77,6 +78,20 @@ func runnerCommand() *cobra.Command {
 	)
 	runner.AddCommand(pkg)
 	return runner
+}
+
+func databaseCommand() *cobra.Command {
+	database := &cobra.Command{Use: "database", Short: "Manage encrypted local application state"}
+	database.AddCommand(&cobra.Command{
+		Use: "check", Short: "Check SQLCipher page authentication and SQLite structure", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := withProfiles(cmd.Context(), (*accounts.Profiles).CheckState); err != nil {
+				return err
+			}
+			return output(cmd, map[string]string{"integrity": "ok"})
+		},
+	})
+	return database
 }
 
 func groupsCommand(selected *string) *cobra.Command {

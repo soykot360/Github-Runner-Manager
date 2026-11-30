@@ -26,6 +26,13 @@ func (c *Console) Accounts(ctx context.Context) ([]state.Account, error) {
 	return withProfiles(ctx, (*accounts.Profiles).List)
 }
 
+func (c *Console) CheckDatabase(ctx context.Context) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.CheckState()
+	})
+	return err
+}
+
 func (c *Console) AddAccount(ctx context.Context, token string) (state.Account, error) {
 	return withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
 		return p.Add(ctx, token)

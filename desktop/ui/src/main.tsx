@@ -77,7 +77,7 @@ function App() {
         <h1>{items.find((item) => item.id === view)?.title}</h1>
         <ErrorNotice error={error} />
         {view === 'accounts' ? (
-          <Accounts profiles={profiles} loading={loading} reload={loadProfiles} select={(id) => {
+          <Accounts profiles={profiles} loading={loading} available={!error} reload={loadProfiles} select={(id) => {
             setProfile(id);
             setView('repositories');
           }} />
@@ -98,9 +98,10 @@ function App() {
 
 type AccountAction = { kind: 'add' } | { kind: 'rotate' | 'remove'; account: Account };
 
-function Accounts({ profiles, loading, reload, select }: {
+function Accounts({ profiles, loading, available, reload, select }: {
   profiles: Account[];
   loading: boolean;
+  available: boolean;
   reload: () => Promise<void>;
   select: (id: string) => void;
 }) {
@@ -157,19 +158,34 @@ function Accounts({ profiles, loading, reload, select }: {
     }
   }
 
+  async function checkDatabase() {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await api.checkDatabase();
+      setFeedback('Encrypted database page and structure checks passed');
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const verb = action?.kind === 'rotate' ? 'Rotate credential' : action?.kind === 'remove' ? 'Remove account' : 'Connect account';
 
   return (
     <>
       <p className="description">GitHub Cloud profiles use credentials stored in the operating system vault.</p>
       <div className="toolbar">
-        <Button size="sm" disabled={loading || busy} onClick={() => setAction({kind: 'add'})}>Connect account</Button>
+        <Button size="sm" disabled={loading || busy || !available} onClick={() => setAction({kind: 'add'})}>Connect account</Button>
         <Button size="sm" kind="ghost" disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
+        <Button size="sm" kind="ghost" disabled={loading || busy || !available} onClick={() => void checkDatabase()}>Check local database</Button>
       </div>
       <ErrorNotice error={error} />
       {feedback && <p role="status" className="feedback">{feedback}</p>}
       {(loading || busy) && <InlineLoading description="Updating account information…" />}
-      {!profiles.length && !loading ? <p className="empty">No GitHub accounts are connected.</p> : (
+      {available && !profiles.length && !loading ? <p className="empty">No GitHub accounts are connected.</p> : (available && (
         <TableContainer>
           <Table size="sm" aria-label="Connected GitHub accounts">
             <TableHead><TableRow><TableHeader>GitHub login</TableHeader><TableHeader>Profile ID</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
@@ -189,7 +205,7 @@ function Accounts({ profiles, loading, reload, select }: {
             </TableBody>
           </Table>
         </TableContainer>
-      )}
+      ))}
       {action && <Modal open
         danger={action.kind === 'remove'}
         modalHeading={verb}

@@ -137,6 +137,10 @@ func (p *Profiles) Add(ctx context.Context, token string) (state.Account, error)
 	return account, nil
 }
 
+func (p *Profiles) CheckState() error {
+	return p.db.Check()
+}
+
 func (p *Profiles) List() ([]state.Account, error) {
 	return p.db.Accounts()
 }
