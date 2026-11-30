@@ -6,16 +6,32 @@ version, a feature the minor version, and a breaking change the major version.
 Documentation, test, and CI changes ordinarily leave the product version alone.
 
 `production` is the default development and integration branch. A stable release
-requires verified native registration, job execution, removal, upgrade and
-uninstall on supported platforms, along with security review and signed native
-installers. The exact production commit and artifacts must be verified. For
-stable releases include SHA-256 checksums, SBOMs, provenance, signatures,
-compatibility details, and release notes.
+requires complete application acceptance, including native privilege isolation,
+runner registration, job execution, removal, dependency management, permissions,
+installation, upgrade and uninstall on each supported platform. The exact
+production commit and packages must pass the required CI and security checks.
+A prerelease also requires tested packages and the supply-chain protections
+below.
+
+Publish SHA-256 checksums, SBOMs, compatibility details and release notes.
+Use Sigstore keyless signatures and GitHub build provenance backed by GitHub
+Actions OIDC. Authenticate the release manifest and verify the repository,
+workflow identity, source ref and artifact digest before installing an update.
+The update process must check version and platform compatibility and reject
+downgrades and substituted artifacts.
+
+Windows packages may ship without publicly trusted Authenticode signatures.
+macOS bundles may ship with verified ad-hoc signatures and without Apple
+notarization. Disclose those native trust limitations per asset and document
+the supported per-application approval procedures. Purchasing a signing
+certificate or developer membership is optional. Operating-system security
+controls stay enabled.
 
 CI preview artifacts use isolated GitHub-hosted jobs and have limited
-retention. Production signing credentials belong in the protected `production`
-environment. The repository's versioned release tags and published releases
-are protected against modification.
+retention. Publication requires the protected `production` environment and
+maintainer approval. Store any optional native signing credentials in that
+environment. The repository's versioned release tags and published releases are
+protected against modification.
 
 GitHub automatically expires CI bundles after seven days. Repository log and
 artifact retention defaults to 30 days. Archive useful failure diagnostics

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
@@ -21,6 +22,10 @@ type Console struct {
 
 func New(chooseDirectory func() (string, error), chooseBackup func(bool) (string, error)) *Console {
 	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup}
+}
+
+func (c *Console) Version() string {
+	return buildinfo.Version
 }
 
 type BackupResult struct {
@@ -109,6 +114,16 @@ func (c *Console) Groups(ctx context.Context, id, scope, target string) ([]githu
 		return nil, err
 	}
 	return client.RunnerGroups(ctx, scope, target)
+}
+
+func (c *Console) InspectRunner(ctx context.Context, id, scope, target, runnerID string) (githubapi.Runner, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client, err := profileClient(ctx, id)
+	if err != nil {
+		return githubapi.Runner{}, err
+	}
+	return client.InspectRunner(ctx, scope, target, runnerID)
 }
 
 type Download struct {
