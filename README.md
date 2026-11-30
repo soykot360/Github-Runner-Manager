@@ -1,12 +1,30 @@
 # GitHub Runner Manager
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. **Not production-ready.**
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It currently supports GitHub Cloud account profiles and discovery.
 
-Implemented: Go CLI, OS/tool detection, GitHub Cloud account/repository/organization/runner read-only discovery, AES-256-GCM primitives (not persistent storage), native three-OS CI and Dependabot configuration.
+## Build and test
 
-Build: `go build ./cmd/ghrunner`
-Test: `go test ./...`
+The CLI requires Go 1.27.4, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` on Ubuntu 24.04, `sqlcipher` and `pkgconf` from Homebrew on macOS, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows.
 
-Use `ghrunner --help` or `ghrunner doctor`. GitHub discovery requires an authorized token supplied via the environment as `GHRUNNER_TOKEN`; never put it into command arguments or repository files. This preview does not save credentials.
+```sh
+go build -o ghrunner ./cmd/ghrunner
+go test ./...
+```
 
-See [architecture and release gates](docs/architecture.md) and [security policy](SECURITY.md). Stable publication remains disabled.
+On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory on your PATH.
+
+## Connect a GitHub Cloud account
+
+```sh
+./ghrunner account add
+./ghrunner account list
+./ghrunner --account ID repos
+./ghrunner --account ID orgs
+./ghrunner --account ID runners repo OWNER/REPO
+```
+
+Use the profile ID from `account add` or `account list`. `account add` and `account rotate ID` accept a masked token prompt, or a single line through redirected standard input with `--token-stdin`. `account remove ID` removes the local profile and stored token. Revoke tokens in GitHub when they should cease to work there.
+
+Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. Unattended service vault support and key recovery are pending.
+
+The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is omitted. See `ghrunner --help`, `ghrunner doctor`, [implementation status](docs/IMPLEMENTATION_STATUS.md), and the [security policy](SECURITY.md).

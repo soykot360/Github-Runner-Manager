@@ -22,4 +22,4 @@ Dependencies: trusted package adapters, required auto-install, update policies, 
 - Maintainer-only merge, protected release environment, semantic release automation.
 - No unsigned production fallback or stable publication before all gates pass.
 
-Current implementation: read-only GitHub Cloud discovery, environment-token CLI, OS/tool detection and authenticated encryption primitives. No persisted vault, runner mutation, desktop, privileged service or production CD.
+Current implementation progress and verification are tracked in [Implementation status](IMPLEMENTATION_STATUS.md).

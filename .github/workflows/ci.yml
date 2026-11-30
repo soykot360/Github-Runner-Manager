@@ -35,7 +35,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlcipher-dev pkg-config sqlite3
+          sudo apt-get install -y libsqlcipher-dev pkg-config sqlite3 gnome-keyring dbus
       - name: Install SQLCipher on macOS
         if: runner.os == 'macOS'
         run: brew install sqlcipher pkgconf
@@ -62,6 +62,30 @@ jobs:
           if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - run: go vet ./...
       - run: go test -count=1 -cover ./...
+      - name: Linux Secret Service integration
+        if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -e -s <<'SCRIPT'
+            export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
+            mkdir -m 700 "$XDG_DATA_HOME"
+            printf "%s" ci-test-password | gnome-keyring-daemon --unlock --components=secrets
+            GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
+          SCRIPT
+      - name: macOS Keychain integration
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/runner-manager-test.keychain"
+          security create-keychain -p ci-test-password "$keychain"
+          trap 'security delete-keychain "$keychain"' EXIT
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security unlock-keychain -p ci-test-password "$keychain"
+          GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run '^TestNativeVaultRoundTrip$' ./internal/accounts
+      - name: Windows Credential Manager integration
+        if: runner.os == 'Windows'
+        env:
+          GHRUNNER_TEST_NATIVE_VAULT: '1'
+        run: go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
       - name: Race tests
         if: runner.os == 'Linux'
         run: go test -race -count=1 ./...
