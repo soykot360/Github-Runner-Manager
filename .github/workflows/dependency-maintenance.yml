@@ -46,6 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Recheck eligibility and apply the protected squash
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ github.sha }}
