@@ -53,3 +53,8 @@ user. It shares account profiles with the CLI and uses embedded assets.
 separate subdirectory. Staging keeps the official runner executables and skips
 the bundled Node command symlinks. The equivalent desktop command is **Prepare
 directory** under **Runner packages**.
+
+List runner groups with `ghrunner --account ID groups list org ORGANIZATION` or
+`ghrunner --account ID groups list enterprise ENTERPRISE`. In the desktop preview
+use **Runner groups**. GitHub makes these views available according to the
+selected token's permissions and the target's plan.

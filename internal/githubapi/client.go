@@ -1,4 +1,4 @@
-// Package githubapi provides read-only GitHub Cloud discovery.
+// Package githubapi provides GitHub Cloud account and runner operations.
 package githubapi
 
 import (
@@ -28,8 +28,8 @@ type User struct {
 }
 
 func New(token string) (*Client, error) {
-	if token == "" || strings.ContainsAny(token, "\r\n") {
-		return nil, errors.New("valid GHRUNNER_TOKEN is required")
+	if !validToken(token) {
+		return nil, errors.New("a valid GitHub token or saved account is required")
 	}
 	return &Client{
 		base:  "https://api.github.com",
@@ -41,6 +41,12 @@ func New(token string) (*Client, error) {
 			},
 		},
 	}, nil
+}
+
+func validToken(token string) bool {
+	return len(token) > 0 && len(token) <= 2560 && strings.IndexFunc(token, func(r rune) bool {
+		return r <= ' ' || r > '~'
+	}) == -1
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
@@ -60,29 +66,37 @@ func RunnerEndpoint(scope, target string) (string, error) {
 		if len(parts) == 1 && validName(parts[0]) {
 			return "/orgs/" + parts[0] + "/actions/runners", nil
 		}
+	case "enterprise":
+		if len(parts) == 1 && validName(parts[0]) {
+			return "/enterprises/" + parts[0] + "/actions/runners", nil
+		}
 	}
 	return "", errors.New("invalid runner scope or target")
 }
 
 func (c *Client) Get(ctx context.Context, endpoint string, dst any) error {
+	return c.request(ctx, http.MethodGet, endpoint, http.StatusOK, dst)
+}
+
+func (c *Client) request(ctx context.Context, method, endpoint string, expectedStatus int, dst any) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(endpoint, "//") {
 		return errors.New("invalid GitHub API endpoint")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
 	req.Header.Set("User-Agent", "ghrunner-development")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("GitHub request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != expectedStatus {
 		return fmt.Errorf("GitHub API HTTP %d; check credentials, access or rate limits", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
@@ -92,22 +106,32 @@ func (c *Client) Get(ctx context.Context, endpoint string, dst any) error {
 	if len(body) > maxResponse {
 		return errors.New("GitHub response exceeds size limit")
 	}
-	return json.Unmarshal(body, dst)
+	if err := json.Unmarshal(body, dst); err != nil {
+		return errors.New("invalid GitHub response")
+	}
+	return nil
 }
 
 func (c *Client) List(ctx context.Context, endpoint string, runners bool) ([]json.RawMessage, error) {
+	if runners {
+		return c.list(ctx, endpoint, "runners")
+	}
+	return c.list(ctx, endpoint, "")
+}
+
+func (c *Client) list(ctx context.Context, endpoint, collection string) ([]json.RawMessage, error) {
 	all := make([]json.RawMessage, 0)
 	for page := 1; page <= 100; page++ {
 		var items []json.RawMessage
 		path := fmt.Sprintf("%s?per_page=100&page=%d", endpoint, page)
-		if runners {
-			var result struct {
-				Runners []json.RawMessage `json:"runners"`
-			}
+		if collection != "" {
+			var result map[string]json.RawMessage
 			if err := c.Get(ctx, path, &result); err != nil {
 				return nil, err
 			}
-			items = result.Runners
+			if err := json.Unmarshal(result[collection], &items); err != nil {
+				return nil, errors.New("invalid GitHub API collection response")
+			}
 		} else if err := c.Get(ctx, path, &items); err != nil {
 			return nil, err
 		}

@@ -70,6 +70,16 @@ func (c *Console) Inventory(ctx context.Context, id, kind, scope, target string)
 	return client.List(ctx, endpoint, kind == "runners")
 }
 
+func (c *Console) Groups(ctx context.Context, id, scope, target string) ([]githubapi.RunnerGroup, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client, err := profileClient(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return client.RunnerGroups(ctx, scope, target)
+}
+
 type Download struct {
 	Path    string `json:"path"`
 	Version string `json:"version"`

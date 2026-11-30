@@ -5,7 +5,7 @@ import {
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow,
   TextInput, Theme,
 } from '@carbon/react';
-import { CloudDownload, Group, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
+import { CloudDownload, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
 import './carbon.scss';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
@@ -18,6 +18,7 @@ const items = [
   { id: 'repositories', title: 'Repositories', icon: RepoSourceCode },
   { id: 'organizations', title: 'Organizations', icon: Group },
   { id: 'runners', title: 'Runners', icon: ListBoxes },
+  { id: 'groups', title: 'Runner groups', icon: GroupObjects },
   { id: 'packages', title: 'Runner packages', icon: CloudDownload },
 ] as const;
 
@@ -210,6 +211,10 @@ function Accounts({ profiles, loading, reload, select }: {
 const columns = {
   repositories: [{ key: 'name', header: 'Repository' }, { key: 'detail', header: 'Visibility' }],
   organizations: [{ key: 'name', header: 'Organization' }, { key: 'detail', header: 'GitHub ID' }],
+  groups: [
+    { key: 'name', header: 'Runner group' }, { key: 'detail', header: 'Visibility' },
+    { key: 'activity', header: 'Public repositories' }, { key: 'provenance', header: 'Source' },
+  ],
   runners: [
     { key: 'name', header: 'Runner' }, { key: 'os', header: 'OS' },
     { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'labels', header: 'Labels' },
@@ -223,6 +228,12 @@ function row(item: InventoryItem, view: InventoryView) {
       return { id, name: item.full_name ?? id, detail: item.private ? 'Private' : 'Public' };
     case 'organizations':
       return { id, name: item.login ?? id, detail: id };
+    case 'groups':
+      return {
+        id, name: item.name ?? id, detail: item.visibility ?? 'Unknown',
+        activity: item.allows_public_repositories ? 'Allowed' : 'Disallowed',
+        provenance: item.inherited ? 'Inherited' : item.default ? 'Default' : 'Custom',
+      };
     case 'runners':
       return {
         id, name: item.name ?? id, os: item.os ?? 'Unknown',
@@ -233,7 +244,8 @@ function row(item: InventoryItem, view: InventoryView) {
 }
 
 function Inventory({ view, profile }: { view: InventoryView; profile: string }) {
-  const [scope, setScope] = useState('repo');
+  const requiresTarget = view === 'runners' || view === 'groups';
+  const [scope, setScope] = useState(view === 'groups' ? 'org' : 'repo');
   const [target, setTarget] = useState('');
   const [query, setQuery] = useState({ scope: '', target: '', request: 0 });
   const [records, setRecords] = useState<InventoryItem[]>([]);
@@ -242,7 +254,7 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
   const [filter, setFilter] = useState('');
 
   useEffect(() => {
-    if (view === 'runners' && !query.target) return;
+    if (requiresTarget && !query.target) return;
     let active = true;
     setStatus('loading');
     setError('');
@@ -259,14 +271,15 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
       },
     );
     return () => { active = false; };
-  }, [profile, query, view]);
+  }, [profile, query, view, requiresTarget]);
 
   const rows = records.map((item) => row(item, view)).filter((item) =>
     Object.values(item).some((value) => value.toLowerCase().includes(filter.trim().toLowerCase())));
-  const scopeTarget = scope === 'repo' ? 'Owner/repository' : 'Organization login';
+  const scopeTarget = scope === 'repo' ? 'Owner/repository' : scope === 'enterprise' ? 'Enterprise slug' : 'Organization login';
+  const resource = view === 'groups' ? 'runner groups' : 'runners';
   return (
     <section className="inventory" aria-label="Results">
-      {view === 'runners' && (
+      {requiresTarget && (
         <form className="runner-form" onSubmit={(event) => {
           event.preventDefault();
           if (target.trim()) setQuery({ scope, target: target.trim(), request: query.request + 1 });
@@ -275,21 +288,22 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
             setScope(event.target.value);
             setTarget('');
           }}>
-            <SelectItem value="repo" text="Repository" />
+            {view !== 'groups' && <SelectItem value="repo" text="Repository" />}
             <SelectItem value="org" text="Organization" />
+            <SelectItem value="enterprise" text="Enterprise" />
           </Select>
           <TextInput id="target" labelText={scopeTarget} value={target} onChange={(event) => setTarget(event.target.value)} required />
-          <Button disabled={!target.trim() || status === 'loading'} type="submit">List runners</Button>
+          <Button disabled={!target.trim() || status === 'loading'} type="submit">List {resource}</Button>
         </form>
       )}
-      {status === 'idle' && view === 'runners' && <p className="empty">Enter a repository or organization to list its runners.</p>}
-      {view !== 'runners' && <Button kind="ghost" size="sm" disabled={status === 'loading'} onClick={() =>
+      {status === 'idle' && requiresTarget && <p className="empty">Choose a scope and enter its target to list {resource}.</p>}
+      {!requiresTarget && <Button kind="ghost" size="sm" disabled={status === 'loading'} onClick={() =>
         setQuery({ ...query, request: query.request + 1 })}>Refresh</Button>}
       <ErrorNotice error={error} />
       {status === 'loading' && <InlineLoading description="Retrieving GitHub inventory…" />}
       {status === 'ready' && (
         <>
-          {query.target && <p className="feedback">Runners for <strong>{query.target}</strong></p>}
+          {query.target && <p className="feedback">Results for <strong>{query.target}</strong></p>}
           <TextInput type="search" id="filter" labelText="Filter results" value={filter} onChange={(event) => setFilter(event.target.value)} />
           {rows.length === 0 ? <p className="empty">No matching results.</p> : (
             <DataTable rows={rows} headers={columns[view]} isSortable size="sm">

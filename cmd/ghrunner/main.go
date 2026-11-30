@@ -51,9 +51,11 @@ func command() *cobra.Command {
 		discoveryCommand("repos", "/user/repos", &profile),
 		discoveryCommand("orgs", "/user/orgs", &profile),
 		runnerCommand(),
+		groupsCommand(&profile),
 		&cobra.Command{
-			Use:  "runners repo OWNER/REPO | runners org ORG",
-			Args: cobra.ExactArgs(2),
+			Use:   "runners SCOPE TARGET",
+			Short: "List repository, organization or enterprise runners",
+			Args:  cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				endpoint, err := githubapi.RunnerEndpoint(args[0], args[1])
 				if err != nil {
@@ -75,6 +77,29 @@ func runnerCommand() *cobra.Command {
 	)
 	runner.AddCommand(pkg)
 	return runner
+}
+
+func groupsCommand(selected *string) *cobra.Command {
+	group := &cobra.Command{Use: "groups", Short: "Discover GitHub runner groups"}
+	group.AddCommand(&cobra.Command{
+		Use:   "list SCOPE TARGET",
+		Short: "List runner groups in an organization or enterprise",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			client, err := githubClient(ctx, *selected)
+			if err != nil {
+				return err
+			}
+			groups, err := client.RunnerGroups(ctx, args[0], args[1])
+			if err != nil {
+				return err
+			}
+			return output(cmd, groups)
+		},
+	})
+	return group
 }
 
 func packageCommand(name, short string, action func(context.Context, string, string, string) (string, error)) *cobra.Command {
