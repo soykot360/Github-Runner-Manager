@@ -31,3 +31,7 @@ x64 packages supply the linked MSYS2 runtime DLLs and their licenses. The
 per-user installer also reproduces the NSIS license.
 The official GitHub Actions runner is downloaded separately from GitHub under
 its own license. Its files and bundled notices belong to that distribution.
+
+The independently created project artwork has its own
+[CC0 dedication](assets/branding/LICENSE.md). GitHub and GitHub Actions
+are trademarks of their respective owner. This project is independent.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0-alpha.1
+
+- Add original application artwork and native icons, signed release metadata,
+  and standalone portable Windows ARM64 Desktop and CLI packages.
 - Encrypt and restore portable GitHub profile metadata through the desktop
   Accounts view or the CLI. Reconnect credentials from the OS vault after
   restoring profiles on a different machine.

@@ -28,6 +28,9 @@ ditto "$sandbox/mount/GitHub Runner Manager.app" "$app"
 hdiutil detach "$sandbox/mount"
 mounted=
 codesign --verify --deep --strict --verbose=2 "$app"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = icon.icns
+cmp "$app/Contents/Resources/icon.icns" "$(dirname "$0")/../../desktop/branding/icon.icns"
+test "$(lipo -archs "$app/Contents/MacOS/ghrunner-desktop")" = "$([[ "$arch" == arm64 ]] && echo arm64 || echo x86_64)"
 test "$(/usr/libexec/PlistBuddy -c 'Print :RunnerManagerVersion' "$app/Contents/Info.plist")" = "$version"
 test "$("$app/Contents/MacOS/ghrunner-desktop" --version)" = "$version"
 

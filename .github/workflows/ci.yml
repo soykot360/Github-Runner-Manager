@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [production]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Exact package version for a release candidate'
+        type: string
+        required: false
   schedule:
     - cron: '41 4 * * 3'
 permissions: {}
@@ -13,10 +18,10 @@ env:
   GOTELEMETRY: off
   GOTOOLCHAIN: local
   NODE_VERSION: '26.13.1'
-  APP_VERSION: 0.1.0-dev.${{ github.run_number }}
+  APP_VERSION: ${{ inputs.release_version || format('0.1.0-dev.{0}', github.run_number) }}
   VERSION_SYMBOL: github.com/soykot360/Github-Runner-Manager/internal/buildinfo.Version
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.release_version || 'normal' }}
   cancel-in-progress: true
 jobs:
   native:
@@ -39,6 +44,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Validate release version and source
+        if: inputs.release_version != ''
+        shell: bash
+        run: python3 -B .github/scripts/release.py check "$APP_VERSION"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -94,7 +103,7 @@ jobs:
           msystem: CLANGARM64
           path-type: inherit
           cache: false
-          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3
+          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3
       - name: Install pinned Windows SQLCipher
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -120,6 +129,23 @@ jobs:
           npm ci --ignore-scripts
           npm run typecheck
           npm run build
+      - name: Embed native Windows application icon
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARCHITECTURE: ${{ matrix.arch }}
+        run: |
+          Push-Location desktop/branding
+          try {
+            if ($env:ARCHITECTURE -eq 'amd64') {
+              windres -i icon.rc -O coff -o ../icon_windows_amd64.syso
+            } else {
+              llvm-rc /FO "$env:RUNNER_TEMP/icon.res" icon.rc
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              llvm-cvtres /MACHINE:ARM64 "/OUT:../icon_windows_arm64.syso" "$env:RUNNER_TEMP/icon.res"
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
       - name: Build native desktop and smoke executable
         shell: bash
         run: |
@@ -231,14 +257,15 @@ jobs:
         run: |
           bash packaging/macos/build.sh dist
           bash packaging/macos/test-install.sh dist "$APP_VERSION"
-      - name: Build and test Windows x64 preview packages
-        if: runner.os == 'Windows' && matrix.arch == 'amd64'
+      - name: Build and test Windows packages
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
-          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location || steps.msys2-arm.outputs.msys2-location }}
+          ARCHITECTURE: ${{ matrix.arch }}
         run: |
-          ./packaging/windows/build.ps1 -Dist dist -MSYS2 $env:MSYS2_LOCATION
-          ./packaging/windows/test-install.ps1 -Dist dist -Version $env:APP_VERSION
+          ./packaging/windows/build.ps1 -Dist dist -MSYS2 $env:MSYS2_LOCATION -Arch $env:ARCHITECTURE
+          ./packaging/windows/test-install.ps1 -Dist dist -Version $env:APP_VERSION -Arch $env:ARCHITECTURE
       - name: Generate preview checksums and SBOMs
         shell: bash
         run: |
@@ -248,7 +275,7 @@ jobs:
           go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json "dist/ghrunner-desktop$suffix"
           npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
           {
-            printf 'Commit %s\n' "$(git rev-parse HEAD)"
+            printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
             go version
             sqlcipher :memory: 'PRAGMA cipher_version;'
           } > dist/BUILDINFO.txt
@@ -296,7 +323,7 @@ jobs:
           sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Test dependency maintenance policy
-        run: python3 -B -m unittest discover -s .github/scripts -p test_dependency_maintenance.py
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
       - name: Verify tracked file policy
         run: python3 .github/scripts/check-tracked-files.py
       - name: Scan committed history for secrets
@@ -342,6 +369,18 @@ jobs:
           for platform in ubuntu-26.04 ubuntu-26.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel; do
             (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
           done
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: preview/*/*
+      - name: Collect the signed build provenance
+        if: inputs.release_version != ''
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: install -m644 "$BUNDLE" build-provenance.sigstore.json
+      - if: inputs.release_version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-provenance
+          path: build-provenance.sigstore.json
+          if-no-files-found: error

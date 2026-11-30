@@ -1,5 +1,12 @@
 # GitHub Runner Manager
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/branding/wordmark-dark.svg">
+  <img src="assets/branding/wordmark-light.svg" alt="GitHub Runner Manager" width="440">
+</picture>
+
+[Download the preview](https://github.com/soykot360/Github-Runner-Manager/releases) · [Installation and verification](docs/installation.md) · [Brand assets](assets/branding/README.md)
+
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
 Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It currently supports GitHub Cloud account profiles and discovery.

@@ -37,3 +37,21 @@ GitHub automatically expires CI bundles after seven days. Repository log and
 artifact retention defaults to 30 days. Archive useful failure diagnostics
 before deleting obsolete runs. The maintainer reviews stale issues and pull
 requests before closing them.
+
+## Build and publish a release candidate
+
+Dispatch **CI** on `production` with an exact `release_version` such as
+`0.1.0-alpha.1`. Wait for all native packaging, smoke and security jobs and
+CodeQL on that same commit. A stable version also needs successful independent
+stable acceptance on the exact commit. Stable publication remains gated
+until that acceptance workflow and stable release notes are available.
+
+Before approving publication, the maintainer verifies immutable releases are
+enabled in repository settings and creates an annotated protected version tag
+on the verified commit. Dispatch **Package release** with the version, native
+build run ID, CodeQL run ID and, for stable releases, the acceptance run ID.
+The workflow verifies native build provenance, signs the release manifest
+with Cosign, and attaches GitHub keyless signature and provenance bundles.
+The protected environment gates creation and publication of the GitHub draft.
+The publication job downloads and checks every asset before and after
+publishing.
