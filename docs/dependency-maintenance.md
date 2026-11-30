@@ -12,7 +12,9 @@ updates, and security updates. Dependency alerts and security updates also
 cover supported transitive dependency graphs. The scheduled toolchain report
 compares the build selections with official releases for Go, Node.js, npm,
 SQLCipher, OpenSSL, NSIS, runner images, CI actions and scanners. Native
-platform packages come from the signed distribution repositories. CI records
+platform packages come from the signed distribution repositories. Windows CI
+pins SQLCipher 4.20.0-1 on x64 and ARM64 and verifies its package checksum
+and distribution signature before installation. CI records
 their resulting versions and tests the platform packages.
 
 ## Automated squash policy
@@ -48,3 +50,9 @@ For manual upgrades, review upstream release notes, inspect lockfile and
 license changes, and verify all required check results before using the
 protected squash merge. The scheduled report identifies toolchain changes
 that need a pull request and native review.
+
+Use `fix(deps)` for shipped runtime and security fixes that warrant a patch
+release. Use `ci` or `chore` for build and development tooling updates that
+do not change the product version. Record user-visible changes in
+[Unreleased](../CHANGELOG.md#unreleased) and apply the release acceptance
+criteria before publishing.

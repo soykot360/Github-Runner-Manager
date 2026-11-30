@@ -7,3 +7,9 @@
   restoring profiles on a different machine.
 - Document the preview's capabilities, build prerequisites, and release gates.
 - Include secret scanning in pull request CI.
+- Update the desktop font to Plex Sans 2.0.0 and update WebSocket and
+  native Go runtime dependencies. Use Pflag 1.1.0 for CLI flag parsing.
+- Use Node.js 26 LTS for frontend builds and verify pinned SQLCipher
+  4.20.0-1 packages for Windows x64 and ARM64.
+- Check for dependency updates daily and require both pull-request and
+  production validation for automated dependency merges.

@@ -78,7 +78,7 @@ jobs:
           msystem: UCRT64
           path-type: inherit
           cache: false
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlcipher mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3 mingw-w64-ucrt-x86_64-nsis
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-sqlite3 mingw-w64-ucrt-x86_64-nsis
       - name: Use UCRT64 compiler and SQLCipher library
         if: runner.os == 'Windows' && matrix.arch == 'amd64'
         shell: pwsh
@@ -94,7 +94,11 @@ jobs:
           msystem: CLANGARM64
           path-type: inherit
           cache: false
-          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-sqlcipher mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3
+          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3
+      - name: Install pinned Windows SQLCipher
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash packaging/windows/install-sqlcipher.sh
       - name: Use CLANGARM64 compiler and SQLCipher library
         if: runner.os == 'Windows' && matrix.arch == 'arm64'
         shell: pwsh
