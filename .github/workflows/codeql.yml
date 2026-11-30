@@ -17,8 +17,10 @@ jobs:
         include:
           - language: go
             mode: manual
+            category: '.github/workflows/codeql.yml:analyze'
           - language: javascript-typescript
             mode: none
+            category: '.github/workflows/codeql.yml:analyze/javascript-typescript'
     permissions:
       contents: read
       security-events: write
@@ -55,3 +57,5 @@ jobs:
         if: matrix.language == 'go'
         run: go build -mod=readonly -tags desktop,production ./...
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          category: ${{ matrix.category }}
