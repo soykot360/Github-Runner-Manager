@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=GitHub Runner Manager
+Comment=Discover GitHub Actions runners and prepare verified runner packages
+Exec=ghrunner-desktop
+Terminal=false
+Categories=Development;

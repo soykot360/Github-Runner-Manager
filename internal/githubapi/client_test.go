@@ -119,3 +119,45 @@ func TestEnterpriseInventoryPath(t *testing.T) {
 		t.Fatalf("enterprise path = %q, %v", path, err)
 	}
 }
+
+func TestInspectRunner(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Errorf("unexpected runner inspection request: %s %s", r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/orgs/example/actions/runners/42":
+			fmt.Fprint(w, `{"id":42,"name":"build-east","os":"linux","status":"online","busy":true,"labels":[{"id":1,"name":"X64","type":"read-only"},{"id":17,"name":"gpu","type":"custom"}]}`)
+		case "/orgs/example/actions/runners/43":
+			fmt.Fprint(w, `{"id":42,"name":"wrong-runner","status":"online"}`)
+		default:
+			t.Errorf("unexpected endpoint: %s", r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	client, err := New("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.base = server.URL
+	ctx := context.Background()
+	for _, id := range []string{"0", "-1", "+42", "2/42", "9223372036854775808"} {
+		if _, err := client.InspectRunner(ctx, "org", "example", id); err == nil {
+			t.Errorf("accepted invalid ID %q", id)
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatal("an invalid runner ID reached GitHub")
+	}
+	details, err := client.InspectRunner(ctx, "org", "example", "42")
+	if err != nil || details.ID != 42 || !details.Busy || details.Status != "online" || len(details.Labels) != 2 || details.Labels[1].Type != "custom" {
+		t.Fatalf("unexpected runner: %+v, error %v", details, err)
+	}
+	if _, err := client.InspectRunner(ctx, "org", "example", "43"); err == nil {
+		t.Fatal("accepted mismatched runner")
+	}
+}

@@ -17,11 +17,10 @@ import (
 	"golang.org/x/term"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
-
-var version = "development"
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -43,14 +42,14 @@ func command() *cobra.Command {
 	root.PersistentFlags().StringVar(&profile, "account", "", "Look up GitHub resources using the given account profile ID")
 	root.AddCommand(
 		&cobra.Command{Use: "version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), version)
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Version)
 			return err
 		}},
 		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
 		accountCommand(&profile),
 		discoveryCommand("repos", "/user/repos", &profile),
 		discoveryCommand("orgs", "/user/orgs", &profile),
-		runnerCommand(),
+		runnerCommand(&profile),
 		groupsCommand(&profile),
 		databaseCommand(),
 		backupCommand(),
@@ -70,14 +69,31 @@ func command() *cobra.Command {
 	return root
 }
 
-func runnerCommand() *cobra.Command {
-	runner := &cobra.Command{Use: "runner", Short: "Manage runner packages"}
+func runnerCommand(profile *string) *cobra.Command {
+	runner := &cobra.Command{Use: "runner", Short: "Inspect runners and prepare runner packages"}
 	pkg := &cobra.Command{Use: "package", Short: "Work with official GitHub Actions runner packages"}
 	pkg.AddCommand(
 		packageCommand("download", "Download and verify the pinned runner archive for this platform", runnerpkg.Download),
 		packageCommand("stage", "Prepare a private directory from the verified runner archive", runnerpkg.Stage),
 	)
-	runner.AddCommand(pkg)
+	runner.AddCommand(pkg, &cobra.Command{
+		Use:   "inspect SCOPE TARGET RUNNER_ID",
+		Short: "Read a runner's status and labels from GitHub",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			client, err := githubClient(ctx, *profile)
+			if err != nil {
+				return err
+			}
+			details, err := client.InspectRunner(ctx, args[0], args[1], args[2])
+			if err != nil {
+				return err
+			}
+			return output(cmd, details)
+		},
+	})
 	return runner
 }
 

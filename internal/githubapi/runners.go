@@ -5,8 +5,45 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 )
+
+type Runner struct {
+	ID        int64         `json:"id"`
+	Name      string        `json:"name"`
+	OS        string        `json:"os"`
+	Status    string        `json:"status"`
+	Busy      bool          `json:"busy"`
+	Ephemeral *bool         `json:"ephemeral,omitempty"`
+	Version   string        `json:"version,omitempty"`
+	Labels    []RunnerLabel `json:"labels"`
+}
+
+type RunnerLabel struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+func (c *Client) InspectRunner(ctx context.Context, scope, target, runnerID string) (Runner, error) {
+	base, err := RunnerEndpoint(scope, target)
+	if err != nil {
+		return Runner{}, err
+	}
+	id, err := strconv.ParseInt(runnerID, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != runnerID {
+		return Runner{}, errors.New("runner ID must be a positive decimal integer")
+	}
+	var runner Runner
+	if err := c.Get(ctx, base+"/"+runnerID, &runner); err != nil {
+		return Runner{}, err
+	}
+	if runner.ID != id || runner.Name == "" || runner.Status == "" || runner.Labels == nil {
+		return Runner{}, errors.New("GitHub returned invalid details for the requested runner")
+	}
+	return runner, nil
+}
 
 type RunnerGroup struct {
 	ID                       int64  `json:"id"`
