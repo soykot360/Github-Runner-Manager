@@ -1,10 +1,13 @@
 name: CI
 on:
   push:
-    branches: [main, "develop/**"]
+    branches: [main, production, "develop/**"]
   pull_request:
   workflow_dispatch:
 permissions: {}
+env:
+  GOTELEMETRY: off
+  GOTOOLCHAIN: local
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -25,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: false
       - name: Formatting
         shell: bash
@@ -64,9 +67,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: stable
+          go-version-file: go.mod
           cache: false
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@ef4cb2f7cae47fe3e21fc596455f694951867b29 ./...
   gate:
     name: CI passed
     if: always()
