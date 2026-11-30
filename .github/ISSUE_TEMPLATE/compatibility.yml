@@ -1,0 +1,13 @@
+name: Compatibility issue
+description: Report a platform or dependency incompatibility.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private reporting link for vulnerabilities. Omit credentials and sensitive logs.
+  - type: textarea
+    id: details
+    attributes:
+      label: Compatibility details
+      description: Include the OS version, CPU architecture, application version, and dependency or runner version.
+    validations:
+      required: true

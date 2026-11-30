@@ -1,8 +1,9 @@
 name: CodeQL
 on:
   push:
-    branches: [main, production, "develop/**", "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
+    branches: [production, "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
+    branches: [production]
   schedule:
     - cron: '23 4 * * 1'
 permissions: {}

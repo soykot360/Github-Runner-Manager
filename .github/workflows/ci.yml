@@ -1,9 +1,12 @@
 name: CI
 on:
   push:
-    branches: [main, production, "develop/**", "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
+    branches: [production, "feat/**", "fix/**", "security/**", "refactor/**", "perf/**", "docs/**", "ci/**", "release/**", "hotfix/**"]
   pull_request:
+    branches: [production]
   workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * 3'
 permissions: {}
 env:
   CGO_ENABLED: '1'
@@ -204,6 +207,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Verify tracked file policy
+        run: python3 .github/scripts/check-tracked-files.py
       - name: Scan committed history for secrets
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --log-opts=--all .
       - name: Build audited frontend
@@ -217,7 +222,7 @@ jobs:
     name: CI passed
     if: always()
     needs: [native, security]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Reject failed, cancelled or skipped checks
@@ -227,7 +232,7 @@ jobs:
         run: test "$NATIVE" = success && test "$SECURITY" = success
   attest-preview:
     name: Attest preview artifacts
-    if: github.event_name == 'push' && github.repository == 'soykot360/Github-Runner-Manager'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 10
