@@ -1,0 +1,144 @@
+html, body, #root {
+  min-height: 100%;
+}
+
+.shell {
+  color: var(--cds-text-primary);
+  background: var(--cds-background);
+}
+
+code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+}
+
+.shell {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  grid-template-rows: 3rem 1fr;
+}
+
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+  background: #161616;
+  color: #f4f4f4;
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.release-channel {
+  color: #c6c6c6;
+  font-weight: 400;
+}
+
+.navigation {
+  background: var(--cds-layer-01);
+  border-right: 1px solid var(--cds-border-subtle-01);
+  padding-top: 1rem;
+}
+
+.navigation button {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 2.75rem;
+  width: 100%;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  padding: 0 1rem;
+  text-align: left;
+  font: inherit;
+  font-size: .875rem;
+  color: inherit;
+  cursor: pointer;
+}
+
+.navigation button:hover {
+  background: var(--cds-layer-hover-01);
+}
+
+.navigation button:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.navigation button[aria-current='page'] {
+  background: var(--cds-layer-selected-01);
+  border-left-color: var(--cds-border-interactive);
+  font-weight: 600;
+}
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 1rem;
+  padding: 1.5rem clamp(1rem, 3vw, 2rem);
+}
+
+.workspace h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+.description, .empty, .feedback {
+  color: var(--cds-text-secondary);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+
+.toolbar, .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.row-actions .cds--btn {
+  padding-inline: .5rem;
+}
+
+.inventory {
+  display: grid;
+  gap: .75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.inventory > .cds--btn {
+  justify-self: start;
+}
+
+.inventory .cds--text-input-wrapper {
+  max-width: 26rem;
+}
+
+.runner-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .75rem;
+  padding-block: .75rem;
+}
+
+.runner-form > .cds--form-item {
+  flex: 0 1 auto;
+}
+
+.workspace .cds--data-table-container {
+  width: 100%;
+  overflow: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+}

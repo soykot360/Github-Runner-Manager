@@ -1,0 +1,121 @@
+// Package desktopbackend exposes the local preview use cases to the Wails UI.
+package desktopbackend
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"runtime"
+	"time"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
+	"github.com/soykot360/Github-Runner-Manager/internal/state"
+)
+
+type Console struct {
+	chooseDirectory func() (string, error)
+}
+
+func New(chooseDirectory func() (string, error)) *Console {
+	return &Console{chooseDirectory: chooseDirectory}
+}
+
+func (c *Console) Accounts(ctx context.Context) ([]state.Account, error) {
+	return withProfiles(ctx, (*accounts.Profiles).List)
+}
+
+func (c *Console) AddAccount(ctx context.Context, token string) (state.Account, error) {
+	return withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
+		return p.Add(ctx, token)
+	})
+}
+
+func (c *Console) RotateAccount(ctx context.Context, id, token string) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.Rotate(ctx, id, token)
+	})
+	return err
+}
+
+func (c *Console) RemoveAccount(ctx context.Context, id string) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.Remove(id)
+	})
+	return err
+}
+
+func (c *Console) VerifyAccount(ctx context.Context, id string) (githubapi.User, error) {
+	client, err := profileClient(ctx, id)
+	if err != nil {
+		return githubapi.User{}, err
+	}
+	var user githubapi.User
+	err = client.Get(ctx, "/user", &user)
+	return user, err
+}
+
+func (c *Console) Inventory(ctx context.Context, id, kind, scope, target string) ([]json.RawMessage, error) {
+	endpoint, err := inventoryEndpoint(kind, scope, target)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client, err := profileClient(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return client.List(ctx, endpoint, kind == "runners")
+}
+
+type Download struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
+func (c *Console) DownloadRunner(ctx context.Context) (Download, error) {
+	parent, err := c.chooseDirectory()
+	if err != nil || parent == "" {
+		return Download{}, err
+	}
+	path, err := runnerpkg.Download(ctx, parent, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return Download{}, err
+	}
+	return Download{Path: path, Version: runnerpkg.Version}, nil
+}
+
+func inventoryEndpoint(kind, scope, target string) (string, error) {
+	switch kind {
+	case "repositories":
+		return "/user/repos", nil
+	case "organizations":
+		return "/user/orgs", nil
+	case "runners":
+		return githubapi.RunnerEndpoint(scope, target)
+	default:
+		return "", errors.New("invalid GitHub inventory view")
+	}
+}
+
+func profileClient(ctx context.Context, id string) (*githubapi.Client, error) {
+	token, err := withProfiles(ctx, func(p *accounts.Profiles) (string, error) {
+		return p.Token(id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return githubapi.New(token)
+}
+
+func withProfiles[T any](ctx context.Context, action func(*accounts.Profiles) (T, error)) (T, error) {
+	var empty T
+	p, err := accounts.Open(ctx)
+	if err != nil {
+		return empty, err
+	}
+	value, err := action(p)
+	return value, errors.Join(err, p.Close())
+}

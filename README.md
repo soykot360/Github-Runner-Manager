@@ -32,3 +32,19 @@ The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is o
 Use `ghrunner runner package download DIRECTORY` to download the pinned upstream
 runner archive for the current OS and architecture. The command verifies SHA-256
 and size before returning the path. Run it with an existing directory.
+
+## Build the desktop preview
+
+Use Node.js 24.22.3 and the CLI build prerequisites above. On Linux also install
+`libgtk-4-dev` and `libwebkitgtk-6.0-dev`. On Windows the desktop preview uses
+the Microsoft Edge WebView2 runtime.
+
+```sh
+npm --prefix desktop/ui ci --ignore-scripts
+npm --prefix desktop/ui run typecheck
+npm --prefix desktop/ui run build
+go build -tags desktop,production -o dist/ghrunner-desktop ./desktop
+```
+
+Use a `.exe` output name on Windows. Open the desktop program as your normal
+user. It shares account profiles with the CLI and uses embedded assets.

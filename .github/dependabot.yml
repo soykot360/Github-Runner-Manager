@@ -14,3 +14,10 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: ci
+  - package-ecosystem: npm
+    directory: "/desktop/ui"
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: fix

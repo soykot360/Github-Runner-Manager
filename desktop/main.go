@@ -1,0 +1,51 @@
+//go:build desktop && production
+
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
+)
+
+//go:embed ui/dist
+var frontend embed.FS
+
+func main() {
+	if err := launch(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func setup(middleware application.Middleware) (*application.App, *application.WebviewWindow, error) {
+	assets, err := fs.Sub(frontend, "ui/dist")
+	if err != nil {
+		return nil, nil, err
+	}
+	app := application.New(application.Options{
+		Name: "GitHub Runner Manager",
+		Assets: application.AssetOptions{
+			Handler:    application.BundledAssetFileServer(assets),
+			Middleware: middleware,
+		},
+		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+	})
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title: "GitHub Runner Manager",
+		URL:   "/",
+		Width: 1120, Height: 760, MinWidth: 760, MinHeight: 520,
+	})
+	app.RegisterService(application.NewService(desktopbackend.New(func() (string, error) {
+		return app.Dialog.OpenFile().
+			AttachToWindow(window).
+			SetTitle("Choose where to save the runner archive").
+			CanChooseFiles(false).
+			CanChooseDirectories(true).
+			PromptForSingleSelection()
+	})))
+	return app, window, nil
+}

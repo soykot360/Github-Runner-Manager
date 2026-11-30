@@ -6,3 +6,7 @@
 *.key
 .env
 .env.*
+/desktop/ui/node_modules/
+/desktop/ui/dist/
+/ghrunner
+/ghrunner.exe
