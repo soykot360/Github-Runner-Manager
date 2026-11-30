@@ -27,7 +27,7 @@ Use the profile ID from `account add` or `account list`. `account add` and `acco
 
 Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. Unattended service vault support and key recovery are pending.
 
-The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is omitted. See `ghrunner --help`, `ghrunner doctor`, [implementation status](docs/IMPLEMENTATION_STATUS.md), and the [security policy](SECURITY.md).
+The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is omitted. See `ghrunner --help`, `ghrunner doctor`, [architecture and platform evidence](docs/architecture.md), and the [security policy](SECURITY.md).
 
 Use `ghrunner runner package download DIRECTORY` to download the pinned upstream
 runner archive for the current OS and architecture. The command verifies SHA-256
@@ -69,3 +69,5 @@ described above.
 
 Run `ghrunner database check` or choose **Check local database** under **Accounts**
 to verify SQLCipher page authentication and the SQLite structure.
+
+See the [desktop and CLI guide](docs/usage.md), [developer guide](docs/development.md), [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

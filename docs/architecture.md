@@ -1,25 +1,41 @@
-# Architecture and production gates
+# Architecture
 
-Target: Go modular monolith, unprivileged Wails/React/TypeScript desktop with IBM Carbon, Cobra CLI, local daemon and restricted privileged helper. Linux, Windows, macOS. Local-first, no telemetry by default.
+The Cobra CLI and Wails desktop expose the same account, GitHub API, and
+runner staging packages. Both run in the active user's desktop session or
+terminal and use a process lock when opening profile state.
 
-Storage: SQLCipher encrypted SQLite, native OS vault, separate keys for database, credentials and backup, Argon2id for portable backup passwords, AES-256-GCM records, OS-level full-disk encryption for official runner data.
+```mermaid
+flowchart LR
+    User --> CLI[Cobra CLI]
+    User --> UI[Carbon desktop through Wails]
+    CLI --> Profiles[Account service]
+    UI --> Profiles
+    Profiles --> SQLCipher[(Encrypted profiles)]
+    Profiles --> Vault[OS credential vault]
+    CLI --> GitHub[GitHub REST API and release hosts]
+    UI --> GitHub
+    Profiles --> GitHub
+```
 
-Accounts: immutable multi-account profiles; GitHub Cloud/Enterprise, PAT, App, device flow where authorized. Automatic resource discovery, scope permissions, groups, selected repositories.
+SQLCipher holds account UUIDs, GitHub logins, and GitHub user IDs. The
+operating-system vault stores the database key and per-profile credentials.
+Portable profile backups derive a separate key with Argon2id and authenticate
+their version, salt, and ciphertext with AES-256-GCM.
 
-Native management: dedicated non-admin user by default; shared/existing/account/org alternatives. systemd, Windows SCM, launchd. Automatic mandatory dependencies and minimum permissions. ACL-first folder grants with preview, effective access, inheritance, rollback, symlink and reparse-point defenses. Never execute runner-writable scripts as administrator. Authenticated IPC with capability allowlists.
+The download package selects an official runner asset for the requested OS
+and architecture, verifies its pinned SHA-256 and byte length, and stages
+regular files inside a private directory. The selected version is independent
+of the application version.
 
-Lifecycle: verified downloads, registration, native service setup, online verification, labels, groups, updates, repair, import, force removal, operation journals and compensating rollback.
+## Platform evidence
 
-Dependencies: trusted package adapters, required auto-install, update policies, per-runner toolchains, pinning, dry run and approval for system-wide modifications. Protect active jobs and shared production resources.
+| Host | Verified preview paths |
+| --- | --- |
+| Ubuntu 26.04 x64 | CLI, desktop WebView, Secret Service, SQLCipher, staging |
+| Windows Server 2025 x64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging |
+| macOS 26 Apple Silicon | CLI, desktop WebView, Keychain, SQLCipher, staging |
 
-## Production gates (not yet satisfied)
-
-- Complete GUI and CLI parity, multi-account persistence, SQLCipher, key rotation and encrypted backup.
-- Native privileged service and ACL tests on disposable Linux, Windows and macOS.
-- Authorized live runner registration, online verification and removal tests.
-- Failure injection, IPC fuzzing, privilege boundary review and independent security review.
-- Secret scans, dependency scans, CodeQL, SBOM, provenance and signed native installers.
-- Maintainer-only merge, protected release environment, semantic release automation.
-- No unsigned production fallback or stable publication before all gates pass.
-
-Current implementation progress and verification are tracked in [Implementation status](IMPLEMENTATION_STATUS.md).
+[GitHub Actions](https://github.com/soykot360/Github-Runner-Manager/actions)
+contains the native and security test results. Service-based lifecycle
+management and additional architectures require separate validation before
+a production release. See the [roadmap](../ROADMAP.md).
