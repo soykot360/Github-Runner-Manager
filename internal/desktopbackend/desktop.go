@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
@@ -21,6 +22,10 @@ type Console struct {
 
 func New(chooseDirectory func() (string, error), chooseBackup func(bool) (string, error)) *Console {
 	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup}
+}
+
+func (c *Console) Version() string {
+	return buildinfo.Version
 }
 
 type BackupResult struct {

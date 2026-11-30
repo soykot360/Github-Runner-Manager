@@ -17,11 +17,10 @@ import (
 	"golang.org/x/term"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
-
-var version = "development"
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -43,7 +42,7 @@ func command() *cobra.Command {
 	root.PersistentFlags().StringVar(&profile, "account", "", "Look up GitHub resources using the given account profile ID")
 	root.AddCommand(
 		&cobra.Command{Use: "version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), version)
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Version)
 			return err
 		}},
 		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},

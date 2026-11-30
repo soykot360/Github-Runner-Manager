@@ -32,9 +32,10 @@ for component in cli desktop; do
     test -s "$state/$name/third-party-notices.tar.gz"
 done
 test "$("$state/ghrunner-cli_${version}_${architecture}/ghrunner" version)" = "$version"
-test -x "$state/ghrunner-desktop_${version}_${architecture}/ghrunner-desktop"
+test "$("$state/ghrunner-desktop_${version}_${architecture}/ghrunner-desktop" --version)" = "$version"
 sudo apt-get -y install --no-install-recommends "$cli" "$desktop"
 desktop-file-validate /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
+test "$(/usr/bin/ghrunner-desktop --version)" = "$version"
 for name in ghrunner-cli ghrunner-desktop; do
     tar -xOf "/usr/share/doc/$name/third-party-notices.tar.gz" ./THIRD_PARTY_NOTICES.md > "$state/$name-notices.md"
     test -s "$state/$name-notices.md"

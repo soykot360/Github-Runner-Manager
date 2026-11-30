@@ -32,6 +32,7 @@ export type RunnerDetails = {
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
+  version: () => Call.ByName(service + '.Version') as Promise<string>,
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,
   checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,

@@ -10,6 +10,7 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
     echo "Expected a development preview version from the CLI" >&2
     exit 1
 fi
+test "$("$dist/ghrunner-desktop" --version)" = "$version"
 architecture=$(dpkg --print-architecture)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

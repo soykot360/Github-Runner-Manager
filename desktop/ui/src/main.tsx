@@ -39,6 +39,7 @@ function App() {
     return () => system.removeEventListener('change', update);
   }, []);
   const [view, setView] = useState<View>('accounts');
+  const [version, setVersion] = useState('');
   const [profiles, setProfiles] = useState<Account[]>([]);
   const [profile, setProfile] = useState('');
   const [error, setError] = useState('');
@@ -59,12 +60,17 @@ function App() {
   }
 
   useEffect(() => { void loadProfiles(); }, []);
+  useEffect(() => {
+    let active = true;
+    api.version().then((value) => { if (active) setVersion(value); }, () => {});
+    return () => { active = false; };
+  }, []);
 
   return (
     <Theme theme={theme} className="shell">
       <header className="topbar">
         <span>GitHub Runner Manager</span>
-        <span className="release-channel">Development preview</span>
+        <span className="release-channel">Development preview{version && version !== 'development' && ' · ' + version}</span>
       </header>
       <nav className="navigation" aria-label="Workspace">
         {items.map(({id, title, icon: Icon}) => (

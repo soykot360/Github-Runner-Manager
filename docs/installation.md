@@ -1,4 +1,6 @@
-# Install the Ubuntu development preview
+# Install the development preview
+
+## Ubuntu 26.04
 
 The Ubuntu packages install the Desktop and CLI separately. Find a successful
 `production` push run with **Attest preview artifacts** in the
@@ -48,6 +50,24 @@ local profiles and vault data.
 sudo apt remove ghrunner-cli ghrunner-desktop
 ```
 
-Native installer instructions and signing details for Windows and macOS will
-accompany verified packages for those platforms. See the [release policy](release-policy.md)
-for supply-chain verification requirements.
+## macOS 26
+
+Use `preview-binaries-macos-26` for Apple Silicon or
+`preview-binaries-macos-26-intel` for Intel when the matching CI bundle
+contains a DMG and CLI archive. Verify the DMG and archive with the GitHub
+attestation command above and use `shasum -a 256 -c SHA256SUMS` for checksums.
+Open the verified DMG and move **GitHub Runner Manager.app** to Applications.
+The app and CLI carry ad-hoc signatures. The preview is neither
+Developer ID signed nor Apple-notarized. If macOS blocks the app after
+verification, follow Apple's per-app approval instructions where allowed by
+your device's policy. [Apple's safe app-opening guide](https://support.apple.com/en-us/102445)
+
+Extract the verified CLI archive into a user-owned directory.
+Run `./ghrunner-cli/ghrunner version`
+from the parent directory. A verified update can replace the app bundle or
+the whole CLI directory. Removing those files preserves your local profiles
+and Keychain entries.
+
+Native installer instructions and signing details for Windows will accompany
+verified Windows packages. See the [release policy](release-policy.md) for
+supply-chain verification requirements.

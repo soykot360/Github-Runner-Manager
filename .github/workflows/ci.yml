@@ -13,6 +13,8 @@ env:
   GOTELEMETRY: off
   GOTOOLCHAIN: local
   NODE_VERSION: '24.22.3'
+  APP_VERSION: 0.1.0-dev.${{ github.run_number }}
+  VERSION_SYMBOL: github.com/soykot360/Github-Runner-Manager/internal/buildinfo.Version
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -57,7 +59,18 @@ jobs:
           sudo apt-get install -y libsqlcipher-dev sqlcipher pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth
       - name: Install SQLCipher on macOS
         if: runner.os == 'macOS'
-        run: brew install sqlcipher pkgconf
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '26.0'
+        run: |
+          brew install pkgconf
+          bash packaging/macos/build-sqlcipher.sh "$RUNNER_TEMP/sqlcipher"
+          echo "$RUNNER_TEMP/sqlcipher/bin" >> "$GITHUB_PATH"
+          {
+            echo "PKG_CONFIG_PATH=$RUNNER_TEMP/sqlcipher/lib/pkgconfig"
+            echo "GHRUNNER_SQLCIPHER_NOTICES=$RUNNER_TEMP/sqlcipher/share/sqlcipher"
+            echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
+            echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+          } >> "$GITHUB_ENV"
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         if: runner.os == 'Windows' && matrix.arch == 'amd64'
         id: msys2
@@ -111,8 +124,9 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
           if [ "$RUNNER_OS" = macOS ]; then export MACOSX_DEPLOYMENT_TARGET=26.0; fi
           go vet -tags desktop,production ./desktop
-          go build -tags desktop,production -trimpath -o "dist/ghrunner-desktop$suffix" ./desktop
+          go build -tags desktop,production -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o "dist/ghrunner-desktop$suffix" ./desktop
           go build -tags desktop,production,desktopsmoke -trimpath -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
+          test "$(./dist/ghrunner-desktop"$suffix" --version)" = "$APP_VERSION"
       - name: Linux Secret Service and desktop integration
         if: runner.os == 'Linux'
         run: |
@@ -152,8 +166,8 @@ jobs:
           mkdir -p dist
           suffix=""
           if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
-          go build -trimpath -ldflags "-X main.version=0.1.0-dev.${GITHUB_RUN_NUMBER}" -o "dist/ghrunner$suffix" ./cmd/ghrunner
-          "./dist/ghrunner$suffix" version
+          go build -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o "dist/ghrunner$suffix" ./cmd/ghrunner
+          test "$(./dist/ghrunner"$suffix" version)" = "$APP_VERSION"
           "./dist/ghrunner$suffix" doctor
       - name: Verify staged official runner
         shell: bash
@@ -186,7 +200,9 @@ jobs:
           notices="$(mktemp -d)"
           trap 'rm -rf -- "$notices"' EXIT
           cp LICENSE THIRD_PARTY_NOTICES.md "$notices/"
-          go run github.com/google/go-licenses/v2@v2.0.1 check ./cmd/ghrunner ./desktop --allowed_licenses Apache-2.0,BSD-2-Clause,BSD-3-Clause,MIT
+          cp "$(go env GOROOT)/LICENSE" "$notices/Go-LICENSE"
+          cp "$(go env GOROOT)/PATENTS" "$notices/Go-PATENTS"
+          go run github.com/google/go-licenses/v2@v2.0.1 check ./cmd/ghrunner ./desktop --allowed_licenses Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT
           go run github.com/google/go-licenses/v2@v2.0.1 report ./cmd/ghrunner ./desktop > "$notices/go-inventory.csv"
           go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/ghrunner ./desktop --save_path "$notices/go"
           wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
@@ -198,7 +214,14 @@ jobs:
         run: |
           sudo apt-get install -y dpkg-dev desktop-file-utils xdotool
           bash packaging/ubuntu/build.sh dist
-          bash packaging/ubuntu/test-install.sh dist "0.1.0-dev.${GITHUB_RUN_NUMBER}"
+          bash packaging/ubuntu/test-install.sh dist "$APP_VERSION"
+      - name: Build and test macOS preview packages
+        if: runner.os == 'macOS'
+        env:
+          GHRUNNER_TEST_PACKAGE_LAUNCH: '1'
+        run: |
+          bash packaging/macos/build.sh dist
+          bash packaging/macos/test-install.sh dist "$APP_VERSION"
       - name: Generate preview checksums and SBOMs
         shell: bash
         run: |
