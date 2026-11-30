@@ -18,6 +18,7 @@ import (
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
 
 var version = "development"
@@ -49,6 +50,7 @@ func command() *cobra.Command {
 		accountCommand(&profile),
 		discoveryCommand("repos", "/user/repos", &profile),
 		discoveryCommand("orgs", "/user/orgs", &profile),
+		runnerCommand(),
 		&cobra.Command{
 			Use:  "runners repo OWNER/REPO | runners org ORG",
 			Args: cobra.ExactArgs(2),
@@ -62,6 +64,28 @@ func command() *cobra.Command {
 		},
 	)
 	return root
+}
+
+func runnerCommand() *cobra.Command {
+	runner := &cobra.Command{Use: "runner", Short: "Manage runner packages"}
+	pkg := &cobra.Command{Use: "package", Short: "Work with official GitHub Actions runner packages"}
+	pkg.AddCommand(&cobra.Command{
+		Use:   "download DIRECTORY",
+		Short: "Download and verify the pinned runner archive for this platform",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return errors.New("an existing destination directory is required")
+			}
+			path, err := runnerpkg.Download(cmd.Context(), args[0], runtime.GOOS, runtime.GOARCH)
+			if err != nil {
+				return err
+			}
+			return output(cmd, map[string]string{"path": path, "runner_version": runnerpkg.Version})
+		},
+	})
+	runner.AddCommand(pkg)
+	return runner
 }
 
 func doctor(cmd *cobra.Command, _ []string) error {
