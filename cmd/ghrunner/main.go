@@ -53,6 +53,7 @@ func command() *cobra.Command {
 		runnerCommand(),
 		groupsCommand(&profile),
 		databaseCommand(),
+		backupCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository, organization or enterprise runners",

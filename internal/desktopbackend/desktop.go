@@ -16,10 +16,34 @@ import (
 
 type Console struct {
 	chooseDirectory func() (string, error)
+	chooseBackup    func(restore bool) (string, error)
 }
 
-func New(chooseDirectory func() (string, error)) *Console {
-	return &Console{chooseDirectory: chooseDirectory}
+func New(chooseDirectory func() (string, error), chooseBackup func(bool) (string, error)) *Console {
+	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup}
+}
+
+type BackupResult struct {
+	Path     string `json:"path"`
+	Restored int    `json:"restored_profiles"`
+}
+
+func (c *Console) ProfileBackup(ctx context.Context, passphrase string, restore bool) (BackupResult, error) {
+	path, err := c.chooseBackup(restore)
+	if err != nil || path == "" {
+		return BackupResult{}, err
+	}
+	secret := []byte(passphrase)
+	defer clear(secret)
+	return withProfiles(ctx, func(p *accounts.Profiles) (BackupResult, error) {
+		result := BackupResult{Path: path}
+		if restore {
+			result.Restored, err = p.Restore(ctx, path, secret)
+		} else {
+			err = p.Backup(ctx, path, secret)
+		}
+		return result, err
+	})
 }
 
 func (c *Console) Accounts(ctx context.Context) ([]state.Account, error) {

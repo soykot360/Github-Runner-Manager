@@ -98,6 +98,66 @@ function App() {
 
 type AccountAction = { kind: 'add' } | { kind: 'rotate' | 'remove'; account: Account };
 
+function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disabled: boolean }) {
+  const [mode, setMode] = useState<'create' | 'restore'>();
+  const [passphrase, setPassphrase] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const restore = mode === 'restore';
+  const label = restore ? 'Restore profiles' : 'Back up profiles';
+  const ready = passphrase.length > 0 && (restore || passphrase === confirm);
+  function dismiss() {
+    setMode(undefined);
+    setPassphrase('');
+    setConfirm('');
+  }
+  async function submit() {
+    if (!mode || !ready || busy) return;
+    const secret = passphrase;
+    dismiss();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.profileBackup(secret, restore);
+      if (!result.path) return;
+      if (restore) {
+        setNotice(`Restored ${result.restored_profiles} profiles. Connect credentials with Rotate.`);
+        await reload();
+      } else {
+        setNotice('Encrypted profile backup saved.');
+      }
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section aria-label="Profile recovery">
+      <div className="toolbar">
+        <Button size="sm" kind="tertiary" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
+        <Button size="sm" kind="tertiary" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
+      </div>
+      {busy && <InlineLoading description="Processing encrypted profile backup…" />}
+      <ErrorNotice error={error} />
+      {notice && <p role="status" className="feedback">{notice}</p>}
+      {mode && <Modal open modalHeading={label} primaryButtonText="Choose file"
+        secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
+        onRequestClose={dismiss} onRequestSubmit={() => void submit()}>
+        <p>Backups contain account identifiers and logins. GitHub tokens stay in the operating system vault.</p>
+        <TextInput type="password" id="backup-passphrase" labelText="Backup passphrase"
+          autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase}
+          onChange={(event) => setPassphrase(event.target.value)} data-modal-primary-focus />
+        {!restore && <TextInput type="password" id="backup-confirm" labelText="Confirm passphrase"
+          autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />}
+      </Modal>}
+    </section>
+  );
+}
+
 function Accounts({ profiles, loading, available, reload, select }: {
   profiles: Account[];
   loading: boolean;
@@ -182,6 +242,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
         <Button size="sm" kind="ghost" disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
         <Button size="sm" kind="ghost" disabled={loading || busy || !available} onClick={() => void checkDatabase()}>Check local database</Button>
       </div>
+      <ProfileBackup reload={reload} disabled={loading || busy || !available} />
       <ErrorNotice error={error} />
       {feedback && <p role="status" className="feedback">{feedback}</p>}
       {(loading || busy) && <InlineLoading description="Updating account information…" />}

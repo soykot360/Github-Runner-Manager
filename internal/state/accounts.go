@@ -172,11 +172,33 @@ func (d *DB) Check() error {
 }
 
 func (d *DB) AddAccount(account Account) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.insertAccount(account)
+}
+
+func (d *DB) AddAccounts(accounts []Account) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.db == nil {
+		return errors.New("database is closed")
+	}
+	if err := d.exec("BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	defer d.exec("ROLLBACK")
+	for _, account := range accounts {
+		if err := d.insertAccount(account); err != nil {
+			return err
+		}
+	}
+	return d.exec("COMMIT")
+}
+
+func (d *DB) insertAccount(account Account) error {
 	if account.ID == "" || account.Login == "" || account.GitHubID <= 0 {
 		return errors.New("account ID, login and GitHub identity are required")
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	stmt, err := d.prepare("INSERT INTO accounts(id, login, github_id) VALUES(?, ?, ?)")
 	if err != nil {
 		return err

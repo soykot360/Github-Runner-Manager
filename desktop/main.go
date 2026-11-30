@@ -46,6 +46,15 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 			CanChooseFiles(false).
 			CanChooseDirectories(true).
 			PromptForSingleSelection()
+	}, func(restore bool) (string, error) {
+		if restore {
+			return app.Dialog.OpenFile().AttachToWindow(window).
+				SetTitle("Open an encrypted profile backup").
+				AddFilter("Runner Manager backup", "*.grmbackup").PromptForSingleSelection()
+		}
+		return app.Dialog.SaveFile().AttachToWindow(window).
+			SetMessage("Save an encrypted profile backup").SetFilename("profiles.grmbackup").
+			AddFilter("Runner Manager backup", "*.grmbackup").PromptForSingleSelection()
 	})))
 	return app, window, nil
 }
