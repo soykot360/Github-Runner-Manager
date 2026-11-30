@@ -76,4 +76,7 @@ described above.
 Run `ghrunner database check` or choose **Check local database** under **Accounts**
 to verify SQLCipher page authentication and the SQLite structure.
 
-See the [desktop and CLI guide](docs/usage.md), [developer guide](docs/development.md), [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).
+See the [desktop and CLI guide](docs/usage.md), [administrator guide](docs/administration.md),
+[developer guide](docs/development.md), [threat model](docs/threat-model.md),
+[privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained
+by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).
