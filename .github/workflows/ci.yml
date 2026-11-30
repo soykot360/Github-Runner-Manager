@@ -40,7 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlcipher-dev pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth
+          sudo apt-get install -y libsqlcipher-dev sqlcipher pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth
       - name: Install SQLCipher on macOS
         if: runner.os == 'macOS'
         run: brew install sqlcipher pkgconf
