@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -74,7 +75,9 @@ func extractArchive(ctx context.Context, archive, destination, goos string) erro
 	}
 	for _, name := range entrypoints {
 		info, err := root.Lstat(filepath.FromSlash(name))
-		if err != nil || !info.Mode().IsRegular() || (goos != "windows" && info.Mode()&0100 == 0) {
+		// Windows file modes do not expose a POSIX owner-execute bit.
+		if err != nil || !info.Mode().IsRegular() ||
+			(goos != "windows" && runtime.GOOS != "windows" && info.Mode()&0100 == 0) {
 			return fmt.Errorf("runner package is missing required file %s", name)
 		}
 	}
