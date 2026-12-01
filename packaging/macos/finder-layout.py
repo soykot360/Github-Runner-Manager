@@ -11,7 +11,7 @@ def main():
     with DSStore.open(str(root / ".DS_Store"), "w+") as store:
         store["."]["vstl"] = ("type", b"icnv")
         store["."]["bwsp"] = {
-            "WindowBounds": "{{180, 150}, {570, 320}}",
+            "WindowBounds": "{{180, 150}, {570, 390}}",
             "ShowToolbar": False, "ShowSidebar": False,
             "ShowStatusBar": False, "ShowPathbar": False,
         }
@@ -19,9 +19,9 @@ def main():
             "viewOptionsVersion": 1, "iconSize": 104.0, "textSize": 12.0,
             "arrangeBy": "none", "labelOnBottom": True, "showItemInfo": False,
         }
-        store["GitHub Runner Manager.app"]["Iloc"] = (145, 125)
-        store["Applications"]["Iloc"] = (425, 125)
-        store["Installation.txt"]["Iloc"] = (285, 245)
+        store["GitHub Runner Manager.app"]["Iloc"] = (145, 95)
+        store["Applications"]["Iloc"] = (425, 95)
+        store["Drag App to Applications.txt"]["Iloc"] = (285, 215)
 
 
 if __name__ == "__main__":

@@ -26,15 +26,16 @@ mounted=1
 test -L "$sandbox/mount/Applications"
 test "$(readlink "$sandbox/mount/Applications")" = /Applications
 test -s "$sandbox/mount/.DS_Store"
-grep -Fx 'Drag GitHub Runner Manager to Applications.' "$sandbox/mount/Installation.txt"
+grep -Fx 'Drag GitHub Runner Manager to Applications.' "$sandbox/mount/Drag App to Applications.txt"
 "${GHRUNNER_DMG_PYTHON:-python3}" - "$sandbox/mount/.DS_Store" <<'PYTHON'
 import sys
 from ds_store import DSStore
 with DSStore.open(sys.argv[1], "r") as store:
     app = store["GitHub Runner Manager.app"]["Iloc"]
     target = store["Applications"]["Iloc"]
-    assert app[0] < target[0] and app[1] == target[1]
-    assert store["."]["bwsp"]["WindowBounds"] == "{{180, 150}, {570, 320}}"
+    instructions = store["Drag App to Applications.txt"]["Iloc"]
+    assert app[0] < instructions[0] < target[0] and app[1] == target[1] < instructions[1] < 230
+    assert store["."]["bwsp"]["WindowBounds"] == "{{180, 150}, {570, 390}}"
 PYTHON
 mkdir "$sandbox/Applications"
 app="$sandbox/Applications/GitHub Runner Manager.app"
