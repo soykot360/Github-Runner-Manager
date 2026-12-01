@@ -1,0 +1,105 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, InlineLoading, InlineNotification, Select, SelectItem } from '@carbon/react';
+import { Browser } from '@wailsio/runtime';
+import { api } from './backend';
+import type { UpdatePreferences, UpdateResult } from './backend';
+
+const install = 'https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md';
+
+export function Updates({ current, request, onAvailable }: { current: string; request: number; onAvailable: (value: boolean) => void }) {
+  const [prefs, setPrefs] = useState<UpdatePreferences>();
+  const [result, setResult] = useState<UpdateResult>();
+  const [failure, setFailure] = useState('');
+  const [operation, setOperation] = useState('');
+  const running = useRef(false);
+  const reportError = (value: unknown) => setFailure(value instanceof Error ? value.message : String(value));
+
+  useEffect(() => { api.updatePreferences().then(setPrefs, reportError); }, []);
+
+  const run = useCallback(async (action: 'check' | 'download' | 'verify') => {
+    if (running.current) return;
+    running.current = true;
+    setFailure('');
+    setOperation(action === 'download' ? 'Downloading and verifying package…' :
+      action === 'verify' ? 'Verifying selected package…' : 'Checking and authenticating releases…');
+    try {
+      const reply = action === 'check' ? await api.checkUpdate() : await api.updatePackage(action === 'download');
+      if (reply.status) {
+        setResult(reply);
+        onAvailable(reply.status === 'available');
+      }
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setOperation('');
+      running.current = false;
+    }
+  }, [onAvailable]);
+
+  useEffect(() => {
+    if (request > 0) void run('check');
+  }, [request, run]);
+
+  useEffect(() => {
+    if (!prefs?.hours || !current) return;
+    void run('check');
+    const timer = window.setInterval(() => void run('check'), prefs.hours * 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [prefs?.hours, prefs?.channel, current, run]);
+
+  async function save(next: UpdatePreferences) {
+    if (running.current) return;
+    running.current = true;
+    setFailure('');
+    setOperation('Saving preferences…');
+    try {
+      await api.saveUpdatePreferences(next.channel, next.hours);
+      setResult(undefined);
+      onAvailable(false);
+      setPrefs(next);
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setOperation('');
+      running.current = false;
+    }
+  }
+
+  return <section className="update-settings" aria-label="Application update settings">
+    <p className="description">Installed application version {current || 'unknown'}. Update checks query public GitHub Releases and Sigstore without using your GitHub account.</p>
+    {prefs && <div className="scope-fields">
+      <Select id="update-channel" labelText="Release channel" value={prefs.channel} disabled={!!operation}
+        onChange={(event) => void save({ ...prefs, channel: event.target.value })}>
+        <SelectItem value="stable" text="Stable only" /><SelectItem value="beta" text="Beta and other prereleases" />
+      </Select>
+      <Select id="update-interval" labelText="Automatic checks while Desktop is open" value={String(prefs.hours)} disabled={!!operation}
+        onChange={(event) => void save({ ...prefs, hours: Number(event.target.value) })}>
+        <SelectItem value="0" text="Manual only" /><SelectItem value="6" text="Every 6 hours" /><SelectItem value="24" text="Every day" />
+      </Select>
+    </div>}
+    <div className="toolbar">
+      <Button disabled={!prefs || !current || !!operation} onClick={() => void run('check')}>{failure ? 'Retry update check' : 'Check now'}</Button>
+      {result?.artifact && <>
+        <Button kind="tertiary" disabled={!!operation} onClick={() => void run('download')}>Download update</Button>
+        <Button kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>
+        <Button kind="ghost" onClick={() => void Browser.OpenURL(result.release_url ?? install)}>View release notes</Button>
+      </>}
+    </div>
+    {operation && <InlineLoading description={operation} />}
+    {failure && <InlineNotification kind="error" title="Update operation failed" subtitle={failure} hideCloseButton />}
+    {result && <section aria-label="Update result" aria-live="polite">
+      <p>Last successful check {new Date(result.checked).toLocaleString()}</p>
+      {result.status === 'up_to_date' && <p>No newer version is available on this channel.</p>}
+      {result.status === 'unsupported_platform' && <p>Package selection is unavailable for this operating system or architecture.</p>}
+      {result.status === 'no_compatible_package' && <p>The selected channel has newer releases without a compatible package.</p>}
+      {result.artifact && <>
+        <h2>{result.artifact_verified ? 'Verified package ready to install' : 'Update available'} · {result.version}</h2>
+        <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB · Published {new Date(result.published ?? '').toLocaleDateString()}</p>
+        <p>Release signatures and build provenance verified. {result.native_signing}.</p>
+        {result.path && <p>Verified file <code>{result.path}</code>. Install it using the platform instructions. System-wide changes require your approval.</p>}
+        <Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button>
+        {result.notes && <details><summary>Release notes</summary><p className="release-notes">{result.notes}</p></details>}
+      </>}
+    </section>}
+  </section>;
+}

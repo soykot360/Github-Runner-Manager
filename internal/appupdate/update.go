@@ -1,0 +1,367 @@
+// Package appupdate checks and verifies standalone releases without GitHub credentials.
+package appupdate
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
+)
+
+const (
+	Repository    = "soykot360/Github-Runner-Manager"
+	repositoryURL = "https://github.com/" + Repository
+	sourceRef     = "refs/heads/production"
+	metadataLimit = 4 << 20
+	packageLimit  = 512 << 20
+)
+
+type release struct {
+	Tag        string        `json:"tag_name"`
+	Draft      bool          `json:"draft"`
+	Immutable  bool          `json:"immutable"`
+	Prerelease bool          `json:"prerelease"`
+	Published  time.Time     `json:"published_at"`
+	Notes      string        `json:"body"`
+	Assets     []remoteAsset `json:"assets"`
+}
+
+type remoteAsset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+}
+
+type Artifact struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+	Size     int64  `json:"size"`
+	SHA256   string `json:"sha256"`
+}
+
+type manifest struct {
+	Schema       int        `json:"schema"`
+	Repository   string     `json:"repository"`
+	SourceRef    string     `json:"source_ref"`
+	SourceCommit string     `json:"source_commit"`
+	Tag          string     `json:"tag"`
+	Version      string     `json:"version"`
+	Channel      string     `json:"channel"`
+	Assets       []Artifact `json:"assets"`
+}
+
+type Result struct {
+	Current    string    `json:"current"`
+	Channel    string    `json:"channel"`
+	Status     string    `json:"status"`
+	Checked    time.Time `json:"checked"`
+	Version    string    `json:"version,omitempty"`
+	Source     string    `json:"source_commit,omitempty"`
+	Published  time.Time `json:"published,omitempty"`
+	Notes      string    `json:"notes,omitempty"`
+	ReleaseURL string    `json:"release_url,omitempty"`
+	Signing    string    `json:"native_signing,omitempty"`
+	Artifact   *Artifact `json:"artifact,omitempty"`
+	Path       string    `json:"path,omitempty"`
+	Verified   bool      `json:"artifact_verified"`
+}
+
+var (
+	number        = `(?:0|[1-9][0-9]*)`
+	tagPattern    = regexp.MustCompile(`^v` + number + `\.` + number + `\.` + number + `(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?$`)
+	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+func eligible(releases []release, current, channel string) []release {
+	selected := make([]release, 0)
+	for _, item := range releases {
+		prerelease := semver.Prerelease(item.Tag) != ""
+		if item.Draft || !item.Immutable || !tagPattern.MatchString(item.Tag) ||
+			prerelease != item.Prerelease || prerelease && channel == "stable" ||
+			semver.Compare(item.Tag, current) <= 0 {
+			continue
+		}
+		selected = append(selected, item)
+	}
+	slices.SortFunc(selected, func(a, b release) int { return semver.Compare(b.Tag, a.Tag) })
+	return selected
+}
+
+func platformKey(goos, arch string) string {
+	if goos == "darwin" {
+		goos = "macos"
+	}
+	return goos + "_" + arch
+}
+
+func packageFor(goos, arch, product, version string) string {
+	if arch != "amd64" && arch != "arm64" || (product != "desktop" && product != "cli") {
+		return ""
+	}
+	name := "ghrunner-" + product + "_" + version + "_"
+	switch goos {
+	case "darwin":
+		ext := ".dmg"
+		if product == "cli" {
+			ext = ".tar.gz"
+		}
+		return name + "macos_" + arch + ext
+	case "windows":
+		if product == "desktop" && arch == "arm64" {
+			return "ghrunner-portable_" + version + "_windows_arm64.zip"
+		}
+		ext := ".zip"
+		if product == "desktop" {
+			ext = ".exe"
+		}
+		return name + "windows_" + arch + ext
+	case "linux":
+		return name + arch + ".deb"
+	default:
+		return ""
+	}
+}
+
+func verifyPayload(reader io.Reader, size int64, digest string) error {
+	return copyPayload(io.Discard, reader, size, digest)
+}
+
+func copyPayload(writer io.Writer, reader io.Reader, size int64, digest string) error {
+	if size <= 0 || size > packageLimit || !sha256Pattern.MatchString(digest) {
+		return errors.New("invalid signed package size or checksum")
+	}
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(writer, hash), io.LimitReader(reader, size+1))
+	if err != nil {
+		return err
+	}
+	if n != size || hex.EncodeToString(hash.Sum(nil)) != digest {
+		return errors.New("package size or SHA-256 verification failed")
+	}
+	return nil
+}
+
+func httpClient() *http.Client {
+	return &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) < 5 && req.URL.Scheme == "https" && req.URL.User == nil && req.URL.Port() == "" &&
+			(req.URL.Host == "release-assets.githubusercontent.com" || req.URL.Host == "objects.githubusercontent.com") {
+			return nil
+		}
+		return errors.New("unexpected update download redirect")
+	}}
+}
+
+func get(ctx context.Context, client *http.Client, location string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "GitHub-Runner-Manager-Update")
+	if req.URL.Host == "api.github.com" {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("update connection failed: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == 429 || resp.StatusCode == 403 &&
+			(resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "") {
+			return nil, errors.New("GitHub release API rate limit reached; retry later")
+		}
+		return nil, fmt.Errorf("update service returned HTTP %d", resp.StatusCode)
+	}
+	return resp.Body, nil
+}
+
+func readMetadata(ctx context.Context, client *http.Client, location string, limit int64) ([]byte, error) {
+	body, err := get(ctx, client, location)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("release metadata exceeds the permitted size")
+	}
+	return data, nil
+}
+
+func apiJSON(ctx context.Context, client *http.Client, endpoint string, dst any) error {
+	data, err := readMetadata(ctx, client, "https://api.github.com/repos/"+Repository+endpoint, metadataLimit)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dst)
+}
+
+func releaseURL(tag, name string) string {
+	return repositoryURL + "/releases/download/" + tag + "/" + url.PathEscape(name)
+}
+
+func publishedAsset(item release, name string) (remoteAsset, error) {
+	var found remoteAsset
+	expected := releaseURL(item.Tag, name)
+	for _, candidate := range item.Assets {
+		if candidate.Name != name {
+			continue
+		}
+		if found.Name != "" || candidate.URL != expected || candidate.Size <= 0 {
+			return remoteAsset{}, errors.New("release has an invalid or duplicate asset")
+		}
+		found = candidate
+	}
+	if found.Name == "" {
+		return remoteAsset{}, fmt.Errorf("release asset %s is missing", name)
+	}
+	return found, nil
+}
+
+func checkedMetadata(ctx context.Context, client *http.Client, item release, name string) ([]byte, error) {
+	asset, err := publishedAsset(item, name)
+	if err != nil {
+		return nil, err
+	}
+	if asset.Size > metadataLimit {
+		return nil, errors.New("release metadata exceeds the permitted size")
+	}
+	data, err := readMetadata(ctx, client, asset.URL, asset.Size)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != asset.Size {
+		return nil, errors.New("release metadata length mismatch")
+	}
+	return data, nil
+}
+
+// Check fetches public releases and authenticates the metadata and build digest.
+func Check(ctx context.Context, current, channel, product string) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	result := Result{Current: current, Channel: channel, Status: "up_to_date"}
+	if channel != "stable" && channel != "beta" {
+		return result, errors.New("update channel must be stable or beta")
+	}
+	running := "v" + current
+	if !semver.IsValid(running) {
+		return result, errors.New("a versioned application build is required for update checks")
+	}
+	if packageFor(runtime.GOOS, runtime.GOARCH, product, "test") == "" || !compatibleHost(ctx) {
+		result.Status = "unsupported_platform"
+		result.Checked = time.Now().UTC()
+		return result, nil
+	}
+	client := httpClient()
+	var releases []release
+	if err := apiJSON(ctx, client, "/releases?per_page=30", &releases); err != nil {
+		return result, err
+	}
+	items := eligible(releases, running, channel)
+	if len(items) == 0 {
+		if err := checkReplay(ctx, channel, running); err != nil {
+			return result, err
+		}
+		result.Checked = time.Now().UTC()
+		return result, nil
+	}
+	for _, item := range items {
+		name := packageFor(runtime.GOOS, runtime.GOARCH, product, strings.TrimPrefix(item.Tag, "v"))
+		available := slices.ContainsFunc(item.Assets, func(a remoteAsset) bool { return a.Name == name })
+		if !available {
+			continue
+		}
+		asset, commit, err := authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+		if err != nil {
+			return result, err
+		}
+		if err := remember(ctx, channel, item.Tag, commit); err != nil {
+			return result, err
+		}
+		result.Status, result.Artifact, result.Source = "available", &asset, commit
+		result.Version, result.Published = strings.TrimPrefix(item.Tag, "v"), item.Published
+		runes := []rune(item.Notes)
+		result.Notes = string(runes[:min(len(runes), 6000)])
+		result.ReleaseURL = repositoryURL + "/releases/tag/" + item.Tag
+		result.Signing = map[string]string{"darwin": "Ad-hoc signing; Apple notarization unavailable", "windows": "Trusted Authenticode signing unavailable", "linux": "Release attestation and signed manifest"}[runtime.GOOS]
+		result.Checked = time.Now().UTC()
+		return result, nil
+	}
+	result.Status = "no_compatible_package"
+	result.Checked = time.Now().UTC()
+	return result, nil
+}
+
+func Download(ctx context.Context, result Result, directory string) (Result, error) {
+	asset := result.Artifact
+	if asset == nil || !tagPattern.MatchString("v"+result.Version) || filepath.Base(asset.Name) != asset.Name {
+		return result, errors.New("no authenticated compatible update")
+	}
+	file, err := os.CreateTemp(directory, ".ghrunner-download-*")
+	if err != nil {
+		return result, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	body, err := get(ctx, httpClient(), releaseURL("v"+result.Version, asset.Name))
+	if err != nil {
+		return result, err
+	}
+	defer body.Close()
+	if err := copyPayload(file, body, asset.Size, asset.SHA256); err != nil {
+		return result, err
+	}
+	if err := file.Close(); err != nil {
+		return result, err
+	}
+	path := filepath.Join(directory, asset.Name)
+	if err := os.Link(file.Name(), path); err != nil {
+		return result, fmt.Errorf("save verified update without overwriting: %w", err)
+	}
+	result.Path, result.Verified = path, true
+	return result, nil
+}
+
+func VerifyFile(result Result, path string) (Result, error) {
+	if result.Artifact == nil || filepath.Base(path) != result.Artifact.Name {
+		return result, errors.New("select the authenticated package for this system")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return result, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return result, err
+	}
+	if !info.Mode().IsRegular() {
+		return result, errors.New("update package must be a regular file")
+	}
+	if err := verifyPayload(file, result.Artifact.Size, result.Artifact.SHA256); err != nil {
+		return result, err
+	}
+	result.Path, result.Verified = path, true
+	return result, nil
+}

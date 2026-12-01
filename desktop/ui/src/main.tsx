@@ -1,3 +1,4 @@
+import { Events } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -5,11 +6,13 @@ import {
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow,
   TextInput, Theme,
 } from '@carbon/react';
-import { CloudDownload, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
+import { CloudDownload, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
 import './carbon.scss';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './style.css';
+import { TokenWizard } from './TokenWizard';
+import { Updates } from './Updates';
 import { api } from './backend';
 import type { Account, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
 
@@ -20,6 +23,7 @@ const items = [
   { id: 'runners', title: 'Runners', icon: ListBoxes },
   { id: 'groups', title: 'Runner groups', icon: GroupObjects },
   { id: 'packages', title: 'Runner packages', icon: CloudDownload },
+  { id: 'updates', title: 'Application updates', icon: Renew },
 ] as const;
 
 function message(error: unknown) {
@@ -39,6 +43,14 @@ function App() {
     return () => system.removeEventListener('change', update);
   }, []);
   const [about, setAbout] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateRequest, requestUpdate] = useState(0);
+  function openUpdates() {
+    setAbout(false);
+    setView('updates');
+    requestUpdate((value) => value + 1);
+  }
+  useEffect(() => Events.On('application:update-check', openUpdates), []);
   const [view, setView] = useState<View>('accounts');
   const [version, setVersion] = useState('');
   const [profiles, setProfiles] = useState<Account[]>([]);
@@ -73,6 +85,7 @@ function App() {
         <span className="app-brand"><img src="/grm.svg" width="26" height="26" alt="" />GitHub Runner Manager</span>
         <div className="app-brand">
           <span className="release-channel">Development preview{version && version !== 'development' && ' · ' + version}</span>
+          {updateAvailable && <Button kind="ghost" size="sm" onClick={() => setView('updates')}>Update available</Button>}
           <Button kind="ghost" size="sm" onClick={() => setAbout(true)}>About</Button>
         </div>
       </header>
@@ -81,6 +94,7 @@ function App() {
           <p>{version ? `Version ${version}` : 'Development preview'}</p>
         </div>
         <p>Independent open-source application for inspecting GitHub Actions runner resources.</p>
+        <Button size="sm" kind="ghost" onClick={openUpdates}>Check for Updates</Button>
       </Modal>
       <nav className="navigation" aria-label="Workspace">
         {items.map(({id, title, icon: Icon}) => (
@@ -92,7 +106,8 @@ function App() {
       <main className="workspace">
         <h1>{items.find((item) => item.id === view)?.title}</h1>
         <ErrorNotice error={error} />
-        {view === 'accounts' ? (
+        <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
+        {view === 'updates' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} loading={loading} available={!error} reload={loadProfiles} select={(id) => {
             setProfile(id);
             setView('repositories');
@@ -183,6 +198,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
+  const [permissionAccount, setPermissionAccount] = useState<string>();
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -221,7 +237,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
     }
   }
 
-  async function verify(id: string) {
+  async function verifyIdentity(id: string) {
     setBusy(true);
     setError('');
     setFeedback('');
@@ -273,7 +289,8 @@ function Accounts({ profiles, loading, available, reload, select }: {
                 <TableCell>
                   <div className="row-actions" role="group" aria-label={'Actions for ' + account.login}>
                     <Button size="sm" kind="ghost" disabled={busy} onClick={() => select(account.id)}>Discover</Button>
-                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => void verify(account.id)}>Verify</Button>
+                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => void verifyIdentity(account.id)}>Verify identity</Button>
+                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => setPermissionAccount(account.id)}>Check access</Button>
                     <Button size="sm" kind="ghost" disabled={busy} onClick={() => setAction({kind: 'rotate', account})}>Rotate</Button>
                     <Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setAction({kind: 'remove', account})}>Remove</Button>
                   </div>
@@ -283,7 +300,10 @@ function Accounts({ profiles, loading, available, reload, select }: {
           </Table>
         </TableContainer>
       ))}
-      {action && <Modal open
+      {permissionAccount && <Modal open passiveModal hasScrollingContent modalHeading="Check GitHub access" onRequestClose={() => setPermissionAccount(undefined)}>
+        <TokenWizard token="" onToken={() => {}} account={permissionAccount} />
+      </Modal>}
+      {action && <Modal open hasScrollingContent
         danger={action.kind === 'remove'}
         modalHeading={verb}
         primaryButtonText={verb}
@@ -293,9 +313,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
         onRequestSubmit={() => void perform()}
       >
         {action.kind === 'remove' ? <p>Remove the profile and stored credential for {action.account.login} from this device?</p>
-          : <TextInput type="password" value={token} id="token" labelText="Personal access token"
-              autoComplete="off" spellCheck={false} data-modal-primary-focus
-              onChange={(event) => setToken(event.target.value)} />}
+          : <TokenWizard token={token} onToken={setToken} />}
       </Modal>}
     </>
   );

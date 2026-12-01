@@ -1,7 +1,7 @@
 import { Call } from '@wailsio/runtime';
 
 export type Account = { id: string; login: string; github_id: number };
-export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'packages';
+export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'packages' | 'updates';
 export type InventoryView = 'repositories' | 'organizations' | 'runners' | 'groups';
 export type InventoryItem = {
   id: number;
@@ -29,9 +29,32 @@ export type RunnerDetails = {
   labels: {id: number; name: string; type: string}[];
 };
 
+export type AccessReport = {
+  user: {login: string; id: number};
+  expires_at?: string;
+  capabilities: {feature: string; status: string; required?: string; detail?: string}[];
+};
+
+export type UpdatePreferences = {channel: string; hours: number};
+export type UpdateResult = {
+  current: string; channel: string; status: string; checked: string; version?: string;
+  published?: string; notes?: string; release_url?: string; native_signing?: string;
+  artifact?: {name: string; size: number; platform: string; sha256: string};
+  artifact_verified: boolean; path?: string;
+};
+
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
+  probeCredential: (token: string, scope: string, owner: string, repo: string) =>
+    Call.ByName(service + '.ProbeCredential', token, scope, owner, repo) as Promise<AccessReport>,
+  probeAccount: (id: string, scope: string, owner: string, repo: string) =>
+    Call.ByName(service + '.ProbeAccount', id, scope, owner, repo) as Promise<AccessReport>,
+  updatePreferences: () => Call.ByName(service + '.UpdatePreferences') as Promise<UpdatePreferences>,
+  saveUpdatePreferences: (channel: string, hours: number) =>
+    Call.ByName(service + '.SaveUpdatePreferences', channel, hours) as Promise<void>,
+  checkUpdate: () => Call.ByName(service + '.CheckUpdate') as Promise<UpdateResult>,
+  updatePackage: (download: boolean) => Call.ByName(service + '.UpdatePackage', download) as Promise<UpdateResult>,
   version: () => Call.ByName(service + '.Version') as Promise<string>,
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,

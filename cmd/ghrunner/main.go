@@ -53,6 +53,7 @@ func command() *cobra.Command {
 		groupsCommand(&profile),
 		databaseCommand(),
 		backupCommand(),
+		updateCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository, organization or enterprise runners",
@@ -188,6 +189,27 @@ func accountCommand(selected *string) *cobra.Command {
 				return p.Remove(args[0])
 			})
 		}},
+		&cobra.Command{
+			Use: "check-access SCOPE OWNER [REPOSITORY]", Args: cobra.RangeArgs(2, 3),
+			Short: "Probe identity and read-only GitHub access without changing any runner",
+			RunE: func(cmd *cobra.Command, args []string) error {
+				repo := ""
+				if len(args) == 3 {
+					repo = args[2]
+				}
+				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
+				defer cancel()
+				client, err := githubClient(ctx, *selected)
+				if err != nil {
+					return err
+				}
+				report, err := client.ValidateAccess(ctx, args[0], args[1], repo)
+				if err != nil {
+					return err
+				}
+				return output(cmd, report)
+			},
+		},
 		&cobra.Command{Use: "verify", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()

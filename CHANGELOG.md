@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0-beta.1
+
+- Add drag-and-drop macOS installation with a Finder layout.
+- Guide GitHub Cloud PAT connection and verify selected scope access.
+- Check, download and verify published application updates in Desktop and CLI.
+
 ## 0.1.0-alpha.1
 
 - Add original application artwork and native icons, signed release metadata,

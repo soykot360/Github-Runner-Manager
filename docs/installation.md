@@ -5,6 +5,8 @@ The preview supports GitHub Cloud discovery and verified runner package
 staging. Runner registration, execution, removal and privileged services
 remain outside its supported capabilities.
 
+For an installed version, see [application update checks](updates.md).
+
 ## Verify downloads
 
 Use the release's `release-manifest.json`, `manifest.cosign.bundle.json`,
@@ -14,7 +16,7 @@ payload's size and SHA-256 digest.
 
 ```sh
 repo=soykot360/Github-Runner-Manager
-tag=v0.1.0-alpha.1
+tag=v0.1.0-beta.1
 gh release verify "$tag" --repo "$repo"
 cosign verify-blob --bundle manifest.cosign.bundle.json \
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \
@@ -37,7 +39,7 @@ or `shasum -a 256 -c SHA256SUMS` on macOS.
 
 Use the `macos_arm64.dmg` on Apple Silicon, including M4, or
 `macos_amd64.dmg` on Intel. Open the DMG, drag **GitHub Runner Manager**
-into Applications, then eject the image. The app is ad-hoc signed and
+onto the **Applications** shortcut next to it, then eject the image. The Finder window also contains installation instructions. The app is ad-hoc signed and
 has no Apple notarization. Check
 `codesign --verify --deep --strict "/Applications/GitHub Runner Manager.app"`
 after copying. If macOS blocks first launch, verify the release first and use

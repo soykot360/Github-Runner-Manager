@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -51,6 +52,17 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		URL:   "/",
 		Width: 1120, Height: 760, MinWidth: 760, MinHeight: 520,
 	})
+	if runtime.GOOS == "darwin" {
+		menu := app.NewMenu()
+		menu.AddRole(application.AppMenu)
+		menu.AddRole(application.EditMenu)
+		menu.AddRole(application.WindowMenu)
+		menu.AddSubmenu("Help").Add("Check for Updates").OnClick(func(*application.Context) {
+			window.EmitEvent("application:update-check")
+		})
+		app.Menu.Set(menu)
+	}
+
 	app.RegisterService(application.NewService(desktopbackend.New(func() (string, error) {
 		return app.Dialog.OpenFile().
 			AttachToWindow(window).

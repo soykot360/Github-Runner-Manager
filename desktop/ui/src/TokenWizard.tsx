@@ -1,0 +1,174 @@
+import { useState } from 'react';
+import { Button, InlineLoading, InlineNotification, Select, SelectItem, Tag, TextInput } from '@carbon/react';
+import { Information, Launch } from '@carbon/icons-react';
+import { Browser } from '@wailsio/runtime';
+import { api } from './backend';
+import type { AccessReport } from './backend';
+
+const docs = 'https://docs.github.com/en/rest/actions/';
+const creation = {
+  fine: 'https://github.com/settings/personal-access-tokens/new',
+  classic: 'https://github.com/settings/tokens/new',
+};
+
+const status: Record<string, string> = {
+  available: 'Available', missing_permission: 'Access denied', missing_or_hidden: 'Missing or hidden',
+  unverified: 'Unverified', unsupported: 'Unsupported', organization_approval_required: 'Organization approval required',
+  sso_required: 'SAML SSO authorization required', rate_limited: 'Rate limited', invalid_credential: 'Invalid or expired credential',
+};
+
+type Permission = {name: string; level: string; classification: string; feature: string; endpoint: string};
+
+export function TokenWizard({ token, onToken, account }: {
+  token: string; onToken: (value: string) => void; account?: string;
+}) {
+  const [method, setMethod] = useState<'fine' | 'classic'>('fine');
+  const [scope, setScope] = useState('repo');
+  const [owner, setOwner] = useState('');
+  const [repo, setRepo] = useState('');
+  const [visibility, setVisibility] = useState('private');
+  const [capability, setCapability] = useState('inventory');
+  const [visible, setVisible] = useState(false);
+  const [result, setResult] = useState<AccessReport>();
+  const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const repository = scope === 'repo' || scope === 'org-repo';
+  const effectiveScope = repository ? 'repo' : scope;
+  const name = (value: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(value);
+  const canProbe = (account || token.trim()) && (scope === 'identity' || name(owner) && (!repository || name(repo)));
+  const base = repository ? '/repos/{owner}/{repo}' : scope === 'org' ? '/orgs/{org}' : '/enterprises/{enterprise}';
+  const inventoryPermission = repository ? 'Administration' : 'Self-hosted runners';
+  const classicScope = repository ? 'repo' : scope === 'org' ? 'admin:org' : 'manage_runners:enterprise';
+
+  function reset(update: () => void) {
+    setResult(undefined);
+    setError('');
+    update();
+  }
+
+  async function probe() {
+    setChecking(true);
+    setResult(undefined);
+    setError('');
+    try {
+      const params = [effectiveScope, owner, repo] as const;
+      setResult(account ? await api.probeAccount(account, ...params) : await api.probeCredential(token, ...params));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const permissions: Permission[] = [];
+  if (method === 'fine' && repository) permissions.push({
+    name: 'Metadata', level: 'Read', classification: 'Required · included by GitHub',
+    feature: 'Identify selected repositories. Discovery is limited by your resource owner and repository selection.',
+    endpoint: 'GET /repos/{owner}/{repo}',
+  });
+  if (scope !== 'identity') permissions.push({
+    name: method === 'fine' ? scope === 'enterprise' ? 'Classic PAT required' : inventoryPermission : classicScope,
+    level: method === 'fine' && scope !== 'enterprise' ? 'Read' : 'Scope',
+    classification: method === 'fine' && scope === 'enterprise' ? 'Unsupported with this method' : 'Required for selected inventory',
+    feature: 'List and inspect runners. Without this access, GitHub can deny or conceal the resource.' +
+      (method === 'classic' ? ' This scope can grant broader access than runner inventory.' : ''),
+    endpoint: `GET ${base}/actions/runners`,
+  });
+  if (capability === 'groups' && !repository && scope !== 'identity') permissions.push({
+    name: method === 'classic' ? classicScope : scope === 'org' ? 'Self-hosted runners' : 'Classic PAT required',
+    level: method === 'fine' && scope === 'org' ? 'Read' : 'Scope', classification: 'Required for group inventory',
+    feature: 'List runner groups on the selected resource. Editing group membership or access is outside the preview.',
+    endpoint: `GET ${base}/actions/runner-groups`,
+  });
+  if (capability === 'lifecycle' && scope !== 'identity') permissions.push({
+    name: method === 'classic' ? classicScope : scope === 'enterprise' ? 'Classic PAT required' : inventoryPermission,
+    level: method === 'fine' && scope !== 'enterprise' ? 'Write' : 'Scope', classification: 'Unnecessary for this preview',
+    feature: 'GitHub uses this for issuing registration/removal tokens and runner changes. The app does not register or remove runners.',
+    endpoint: `POST ${base}/actions/runners/registration-token`,
+  });
+  if ((capability === 'monitor' || capability === 'workflow') && repository) permissions.push({
+    name: method === 'fine' ? 'Actions' : 'Endpoint-specific classic scope',
+    level: capability === 'monitor' ? 'Read' : 'Write', classification: 'Unnecessary for this preview',
+    feature: 'Actions permissions control workflow runs and jobs. The classic workflow scope applies to changing workflow files.',
+    endpoint: capability === 'monitor' ? 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs' : 'POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches',
+  });
+
+  return (
+    <div className="credential-wizard">
+      {!account && <>
+        <Select id="token-method" labelText="Authentication method" value={method} disabled={checking}
+          onChange={(event) => reset(() => setMethod(event.target.value === 'classic' ? 'classic' : 'fine'))}>
+          <SelectItem value="fine" text="Fine-grained personal access token (recommended)" />
+          <SelectItem value="classic" text="Personal access token (classic)" />
+        </Select>
+        <details className="token-help"><summary><Information size={16} /> Authentication methods</summary>
+          <p>Choose a fine-grained token for selected repositories or an organization. A classic token may be required for enterprise runner endpoints and can cover more resources.</p>
+          <p>Short-lived runner registration and removal tokens are separate from account credentials. GitHub App, OAuth device sign-in, and GitHub Enterprise Server connections are unavailable in this preview.</p>
+        </details>
+      </>}
+      <Select id="token-scope" labelText="Resource to validate" value={scope} disabled={checking}
+        onChange={(event) => reset(() => setScope(event.target.value))}>
+        <SelectItem value="repo" text="Personal repository" />
+        <SelectItem value="org-repo" text="Organization repository" />
+        <SelectItem value="org" text="Organization" />
+        <SelectItem value="enterprise" text="GitHub Enterprise Cloud" />
+        <SelectItem value="identity" text="GitHub identity only" />
+      </Select>
+      {scope !== 'identity' && <TextInput id="token-owner" disabled={checking} labelText={scope === 'enterprise' ? 'Enterprise slug' : scope === 'org' || scope === 'org-repo' ? 'Organization' : 'Resource owner'} value={owner}
+        onChange={(event) => reset(() => setOwner(event.target.value))} />}
+      {repository && <>
+        <TextInput id="token-repository" disabled={checking} labelText="Repository name" value={repo}
+          onChange={(event) => reset(() => setRepo(event.target.value))} />
+        <Select id="token-visibility" labelText="Repository visibility" value={visibility} onChange={(event) => setVisibility(event.target.value)}>
+          <SelectItem value="private" text="Private or internal" /><SelectItem value="public" text="Public" />
+        </Select>
+      </>}
+      {!account && <>
+        <details className="token-help">
+          <summary><Information size={16} /> Token permission guide</summary>
+          <Select id="token-capability" labelText="Permissions to look up" value={capability} onChange={(event) => setCapability(event.target.value)}>
+            <SelectItem value="inventory" text="Read-only runner inventory" />
+            <SelectItem value="groups" text="Runner group access" />
+            <SelectItem value="lifecycle" text="Runner lifecycle" />
+            <SelectItem value="monitor" text="Workflow and job monitoring" />
+            <SelectItem value="workflow" text="Workflow management" />
+          </Select>
+          <dl className="permission-list">{permissions.map((permission) => <div key={permission.endpoint}>
+            <dt>{permission.name} · {permission.level}</dt>
+            <dd>{permission.classification}. {permission.feature}</dd>
+            <dd><code>{permission.endpoint}</code></dd>
+          </div>)}</dl>
+          {method === 'classic' && visibility === 'public' && repository &&
+            <p>GitHub documents <code>repo</code> for this runner endpoint, including public repositories. Fine-grained Administration read limits exposure.</p>}
+          <ol>
+            <li>In GitHub, open Settings → Developer settings → Personal access tokens.</li>
+            <li>Select {method === 'fine' ? 'Fine-grained tokens' : 'Tokens (classic)'} and generate a new token.</li>
+            <li>Use an identifiable name and an expiration appropriate for your work.</li>
+            {method === 'fine' && <li>Choose the resource owner and select only the required repositories.</li>}
+            <li>Grant the permissions recommended above for the features you use.</li>
+            <li>Generate the token, enter it below, and validate the connection.</li>
+          </ol>
+          <p>Organizations can require approval or SAML SSO authorization. Rotate credentials before they expire and revoke unused tokens.</p>
+          <p>Leave deletion, GitHub secrets, webhooks, keys, billing, package deletion, Copilot, deployment, issues, pull requests, enterprise administration, and Contents write unselected for ordinary runner inventory.</p>
+          <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(docs + (capability === 'groups' ? 'self-hosted-runner-groups' : 'self-hosted-runners'))}>Official API permissions</Button>
+        </details>
+        <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button>
+        <TextInput type={visible ? 'text' : 'password'} value={token} id="token" labelText="Personal access token"
+          autoComplete="off" spellCheck={false} disabled={checking} data-modal-primary-focus
+          onChange={(event) => reset(() => onToken(event.target.value))} />
+        <Button size="sm" kind="ghost" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? 'Hide token' : 'Reveal token'}</Button>
+      </>}
+      <Button size="sm" kind="tertiary" disabled={!canProbe || checking} onClick={() => void probe()}>Validate connection and access</Button>
+      {checking && <InlineLoading description="Checking GitHub access…" />}
+      {error && <InlineNotification kind="error" title="GitHub validation failed" subtitle={error} hideCloseButton />}
+      {result && <section aria-label="GitHub capability report" aria-live="polite">
+        <p>Authenticated as <strong>{result.user.login}</strong>.</p>
+        {result.expires_at && <p>Token expires {new Date(result.expires_at).toLocaleString()}.{Date.parse(result.expires_at) - Date.now() < 7 * 86400000 && ' Rotate this token soon.'}</p>}
+        <ul className="capability-list">{result.capabilities.map((item) => <li key={item.feature}>
+          <strong>{item.feature}</strong> <Tag type={item.status === 'available' ? 'green' : 'gray'}>{status[item.status] ?? item.status}</Tag>
+          {item.required && <p>GitHub accepts <code>{item.required}</code></p>}{item.detail && <p>{item.detail}</p>}
+        </li>)}</ul>
+      </section>}
+    </div>
+  );
+}

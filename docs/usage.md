@@ -2,7 +2,7 @@
 
 Build the programs using the [installation prerequisites](../README.md).
 Launch the desktop as your normal user. In **Accounts**, add a GitHub Cloud
-personal access token. The repository, organization and runner views use the
+personal access token using the [authentication guide](authentication.md). The repository, organization and runner views use the
 profile selected in the sidebar. Token permissions depend on the target scope.
 
 In the CLI, use `ghrunner account add`, `ghrunner account list`, then
@@ -41,3 +41,5 @@ operating-system service are planned work.
   application. The desktop and CLI use the same vault and local state.
 - Treat staged runner working folders as ordinary files on the host. Protect
   them separately with OS access controls and disk encryption.
+
+Use [Application updates](updates.md) to check, download and verify packages.

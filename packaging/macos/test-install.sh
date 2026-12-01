@@ -23,7 +23,21 @@ image="$dist/ghrunner-desktop_${version}_macos_${arch}.dmg"
 hdiutil verify "$image"
 hdiutil attach -readonly -nobrowse -mountpoint "$sandbox/mount" "$image"
 mounted=1
-app="$sandbox/GitHub Runner Manager.app"
+test -L "$sandbox/mount/Applications"
+test "$(readlink "$sandbox/mount/Applications")" = /Applications
+test -s "$sandbox/mount/.DS_Store"
+grep -Fx 'Drag GitHub Runner Manager to Applications.' "$sandbox/mount/Installation.txt"
+"${GHRUNNER_DMG_PYTHON:-python3}" - "$sandbox/mount/.DS_Store" <<'PYTHON'
+import sys
+from ds_store import DSStore
+with DSStore.open(sys.argv[1], "r") as store:
+    app = store["GitHub Runner Manager.app"]["Iloc"]
+    target = store["Applications"]["Iloc"]
+    assert app[0] < target[0] and app[1] == target[1]
+    assert store["."]["bwsp"]["WindowBounds"] == "{{180, 150}, {570, 320}}"
+PYTHON
+mkdir "$sandbox/Applications"
+app="$sandbox/Applications/GitHub Runner Manager.app"
 ditto "$sandbox/mount/GitHub Runner Manager.app" "$app"
 hdiutil detach "$sandbox/mount"
 mounted=
@@ -58,4 +72,13 @@ if [[ ${GHRUNNER_TEST_PACKAGE_LAUNCH:-0} == 1 ]]; then
         cat "$sandbox/desktop.log" >&2
         exit 1
     fi
+    kill "$app_process"
+    wait "$app_process" 2>/dev/null || true
+    app_process=
 fi
+
+# Simulate removing only the installed bundle. The user's profile directory is separate.
+mkdir -p "$sandbox/Applications/unrelated"
+mv "$app" "$sandbox/removed-app"
+test ! -e "$app"
+test -d "$sandbox/Applications/unrelated"
