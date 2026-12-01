@@ -2,6 +2,8 @@
 
 Open **Accounts → Connect account** and pick an available method.
 
+![Native desktop connection dialog offering GitHub CLI and personal access token connections](images/connect-account.png)
+
 - **GitHub CLI** connects a session already signed in with the official
   `gh` CLI. Choose the displayed login and hostname. Use GitHub CLI 2.105.0
   or later, with access to its credential store. The app resolves your chosen
@@ -54,6 +56,8 @@ integration requires an OAuth App client ID before browser sign-in is available.
 [GitHub CLI authentication status](https://cli.github.com/manual/gh_auth_status)
 
 ## Create a fine-grained token
+
+![Native desktop permission guide showing a repository runner inventory checklist](images/permission-guide.png)
 
 1. Open **GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Give it an identifiable name and an expiration that fits the work.
