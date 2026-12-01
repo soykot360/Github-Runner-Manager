@@ -1,8 +1,8 @@
 # Desktop and CLI guide
 
 Build the programs using the [installation prerequisites](../README.md).
-Launch the desktop as your normal user. In **Accounts**, add a GitHub Cloud
-personal access token using the [authentication guide](authentication.md). The repository, organization and runner views use the
+Launch Desktop as your normal user. In **Accounts → Connect account**, use an
+existing GitHub CLI session or a personal access token. The repository, organization and runner views use the
 profile selected in the sidebar. Token permissions depend on the target scope.
 
 In the CLI, use `ghrunner account add`, `ghrunner account list`, then
@@ -43,3 +43,17 @@ operating-system service are planned work.
   them separately with OS access controls and disk encryption.
 
 Use [Application updates](updates.md) to check, download and verify packages.
+
+## First connection
+
+Run `ghrunner setup` in a terminal for the guided CLI connection. It checks
+the encrypted database first and can reuse the active GitHub.com CLI session.
+
+After connecting, Desktop opens the repositories visible to the account. Select
+a repository or organization in **Runners** to see its runners. Use **Enter
+target manually** for a resource GitHub did not list for the selected account.
+A repository URL must match that account's GitHub host. Use **Check access** for
+permission diagnostics and **Set default** to reuse a profile across Desktop
+launches. Disconnecting a profile removes only the app's local connection.
+
+[Authentication and permissions](authentication.md) · [Package setup](installation.md)

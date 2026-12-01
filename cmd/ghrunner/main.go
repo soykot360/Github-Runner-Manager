@@ -46,6 +46,7 @@ func command() *cobra.Command {
 			return err
 		}},
 		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
+		setupCommand(),
 		accountCommand(&profile),
 		discoveryCommand("repos", "/user/repos", &profile),
 		discoveryCommand("orgs", "/user/orgs", &profile),
@@ -163,8 +164,9 @@ func doctor(cmd *cobra.Command, _ []string) error {
 }
 
 func accountCommand(selected *string) *cobra.Command {
-	account := &cobra.Command{Use: "account", Short: "Manage local GitHub Cloud account profiles"}
+	account := &cobra.Command{Use: "account", Short: "Manage local GitHub account profiles"}
 	account.AddCommand(
+		browserAccountCommand(),
 		tokenCommand("add", cobra.NoArgs, func(cmd *cobra.Command, p *accounts.Profiles, token string, _ []string) error {
 			profile, err := p.Add(cmd.Context(), token)
 			if err != nil {
@@ -175,6 +177,41 @@ func accountCommand(selected *string) *cobra.Command {
 		tokenCommand("rotate ID", cobra.ExactArgs(1), func(cmd *cobra.Command, p *accounts.Profiles, token string, args []string) error {
 			return p.Rotate(cmd.Context(), args[0], token)
 		}),
+		&cobra.Command{Use: "gh-sessions", Short: "List accounts already signed in to GitHub CLI", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				items, err := accounts.CLISessions(cmd.Context())
+				if err != nil {
+					return err
+				}
+				return output(cmd, items)
+			}},
+		&cobra.Command{Use: "connect-gh HOST LOGIN", Short: "Connect a named GitHub CLI session without saving a token copy",
+			Example: "ghrunner account connect-gh github.com octocat", Args: cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
+				defer cancel()
+				return withProfiles(ctx, func(p *accounts.Profiles) error {
+					account, err := p.AddCLI(ctx, args[0], args[1])
+					if err != nil {
+						return err
+					}
+					return output(cmd, account)
+				})
+			}},
+
+		&cobra.Command{Use: "rename ID NAME", Short: "Set the local display name for an account", Args: cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return withProfiles(cmd.Context(), func(p *accounts.Profiles) error { return p.Rename(args[0], args[1]) })
+			}},
+		&cobra.Command{Use: "default [ID]", Short: "Set the default account, or clear it when no ID is supplied", Args: cobra.MaximumNArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				id := ""
+				if len(args) == 1 {
+					id = args[0]
+				}
+				return withProfiles(cmd.Context(), func(p *accounts.Profiles) error { return p.SetDefault(id) })
+			}},
+
 		&cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
 				profiles, err := p.List()
@@ -298,19 +335,24 @@ func withProfiles(ctx context.Context, action func(*accounts.Profiles) error) er
 }
 
 func githubClient(ctx context.Context, profile string) (*githubapi.Client, error) {
-	if profile == "" {
-		return githubapi.New(os.Getenv("GHRUNNER_TOKEN"))
+	if token := os.Getenv("GHRUNNER_TOKEN"); profile == "" && token != "" {
+		return githubapi.New(token)
 	}
-	var token string
-	err := withProfiles(ctx, func(p *accounts.Profiles) error {
-		var err error
-		token, err = p.Token(profile)
-		return err
-	})
+	p, err := accounts.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return githubapi.New(token)
+	defer p.Close()
+	if profile == "" {
+		profile, err = p.Default()
+		if err != nil {
+			return nil, err
+		}
+		if profile == "" {
+			return nil, errors.New("select an account with --account ID or set one with ghrunner account default ID")
+		}
+	}
+	return p.Client(ctx, profile)
 }
 
 func discoveryCommand(use, endpoint string, selected *string) *cobra.Command {

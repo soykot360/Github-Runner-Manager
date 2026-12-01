@@ -24,17 +24,18 @@ On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory 
 
 ## Connect a GitHub Cloud account
 
-See [token permissions and troubleshooting](docs/authentication.md) and [application updates](docs/updates.md).
+See [GitHub CLI and PAT setup, permissions and troubleshooting](docs/authentication.md), [Desktop quick start](docs/usage.md), and [application updates](docs/updates.md).
 
 ```sh
-./ghrunner account add
+./ghrunner account gh-sessions
+./ghrunner account connect-gh github.com LOGIN
 ./ghrunner account list
 ./ghrunner --account ID repos
 ./ghrunner --account ID orgs
 ./ghrunner --account ID runners repo OWNER/REPO
 ```
 
-Use the profile ID from `account add` or `account list`. `account add` and `account rotate ID` accept a masked token prompt, or a single line through redirected standard input with `--token-stdin`. `account remove ID` removes the local profile and stored token. Revoke tokens in GitHub when they should cease to work there.
+Use the profile ID from `account connect-gh` or `account list`. For a personal access token, use `account add`. `account add` and `account rotate ID` accept a masked token prompt, or a single line through redirected standard input with `--token-stdin`. `account remove ID` removes the local profile and stored token. Revoke tokens in GitHub when they should cease to work there.
 
 Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. Unattended service vault support and key recovery are pending.
 
