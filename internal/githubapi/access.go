@@ -99,9 +99,6 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 		}
 	}
 	report.Capabilities = []Capability{{Feature: "GitHub identity", Status: "available"}}
-	if scope == "identity" {
-		return report, nil
-	}
 	probe := func(feature, endpoint string) {
 		_, headers, err := c.exchange(ctx, http.MethodGet, endpoint, http.StatusOK)
 		result := Capability{Feature: feature, Status: "available"}
@@ -112,12 +109,21 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 			result.Detail = denied.Error()
 		case err != nil:
 			result.Status = "unverified"
-			result.Detail = "Network, TLS or response failure"
+			result.Detail = "GitHub could not be reached or returned an unreadable response. Check your connection before retrying"
 		}
 		if hint := headers.Get("X-Accepted-GitHub-Permissions"); permissionHeader.MatchString(hint) {
 			result.Required = hint
 		}
 		report.Capabilities = append(report.Capabilities, result)
+	}
+	if scope == "identity" {
+		probe("View repositories", "/user/repos?per_page=1")
+		probe("View organizations", "/user/orgs?per_page=1")
+		report.Capabilities = append(report.Capabilities,
+			Capability{Feature: "View runners and groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
+			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unsupported"},
+			Capability{Feature: "Monitor jobs or manage workflow execution", Status: "unsupported"})
+		return report, nil
 	}
 	if scope != "enterprise" {
 		probe("Resource visibility", prefix)

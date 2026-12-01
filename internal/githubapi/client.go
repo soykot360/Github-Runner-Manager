@@ -28,11 +28,25 @@ type User struct {
 }
 
 func New(token string) (*Client, error) {
+	return NewForHost(token, "github.com")
+}
+
+func NewForHost(token, host string) (*Client, error) {
 	if !validToken(token) {
 		return nil, errors.New("a valid GitHub token or saved account is required")
 	}
+	u, err := url.Parse("https://" + host)
+	if err != nil || u.User != nil || u.Host != host || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() != "" || host == "" {
+		return nil, errors.New("invalid GitHub hostname")
+	}
+	base := "https://" + host + "/api/v3"
+	if host == "github.com" {
+		base = "https://api.github.com"
+	} else if strings.HasSuffix(host, ".ghe.com") {
+		base = "https://api." + host
+	}
 	return &Client{
-		base:  "https://api.github.com",
+		base:  base,
 		token: token,
 		http: &http.Client{
 			Timeout: 20 * time.Second,
@@ -100,7 +114,9 @@ func (c *Client) exchange(ctx context.Context, method, endpoint string, expected
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
+	if c.base == "https://api.github.com" {
+		req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
+	}
 	req.Header.Set("User-Agent", "GitHub-Runner-Manager")
 	resp, err := c.http.Do(req)
 	if err != nil {
