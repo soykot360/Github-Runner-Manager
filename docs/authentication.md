@@ -1,11 +1,63 @@
 # GitHub authentication
 
-Open **Accounts → Connect account**. The wizard defaults to a fine-grained
-personal access token for GitHub Cloud. Use **Token permission guide** to
-select the resource owner, repository visibility and capability you want to
-look up. Enter the owner and repository separately.
+Open **Accounts → Connect account** and pick an available method.
+
+![Native desktop connection dialog offering GitHub CLI and personal access token connections](images/connect-account.png)
+
+- **GitHub CLI** connects a session already signed in with the official
+  `gh` CLI. Choose the displayed login and hostname. Use GitHub CLI 2.105.0
+  or later, with access to its credential store. The app resolves your chosen
+  session when needed and keeps no credential copy. It also leaves the active
+  account and configuration unchanged. To reauthenticate, use `gh auth login`
+  in Terminal and refresh the session in the app.
+- **Personal access token** works without GitHub CLI. Paste a token to detect
+  its format, validate its identity, and check basic discovery. You can save a
+  limited account and check runner access to a specific resource afterward.
+- **Authorize in browser** appears when the deployment configures a GitHub
+  OAuth App. Get a device code, open GitHub in your system browser, enter the
+  code, and approve. The default asks for organization read access. Private
+  repository access is optional and requests the broad OAuth `repo` scope.
+  Use a fine-grained PAT for narrower repository grants.
+
+GitHub CLI profiles can use GitHub.com, a configured GHE.com tenant, or a
+configured GitHub Enterprise Server over HTTPS. API coverage depends on the
+server version and permissions. GitHub.com was exercised live. A separate
+enterprise tenant is needed for live verification of each enterprise platform.
+
+```sh
+ghrunner account gh-sessions
+ghrunner account connect-gh github.com LOGIN
+ghrunner account list
+ghrunner account rename ID "On-call account"
+ghrunner account default ID
+ghrunner --account ID account check-access identity
+ghrunner --account ID repos
+```
+
+### Configure a deployment's OAuth App
+
+1. Register a free OAuth App under the maintainer's GitHub **Settings →
+   Developer settings → OAuth Apps**. Provide the application name, project
+   homepage, and a valid callback URL under your control for GitHub's form.
+   The device flow uses GitHub's verification page and has no callback handler.
+2. Enable **Device Flow** in the app settings. Set the public client ID in
+   `GHRUNNER_OAUTH_CLIENT_ID` for the app process. Distributor builds can use
+   Go linker symbol `github.com/soykot360/Github-Runner-Manager/internal/accounts.publicOAuthClientID`.
+   Device authorization uses only the public client ID.
+3. Run `ghrunner account connect-browser` or use **Authorize in browser** in
+   Desktop. The CLI prints the device URL and code on standard error and
+   emits profile JSON on success. Use `--private-repos` only when needed.
+
+Production preview packages use PAT and GitHub CLI by default. This deployment
+integration requires an OAuth App client ID before browser sign-in is available.
+
+[Register a GitHub OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) ·
+[GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow) ·
+[GitHub CLI authentication status](https://cli.github.com/manual/gh_auth_status)
 
 ## Create a fine-grained token
+
+![Native desktop permission guide showing a repository runner inventory checklist](images/permission-guide.png)
 
 1. Open **GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Give it an identifiable name and an expiration that fits the work.
@@ -59,7 +111,7 @@ provides enough evidence. Expiration appears if GitHub returns a valid
 expiration header. A 401 can mean an invalid, revoked, or expired token.
 Read-only probing leaves mutation access unverified.
 
-Generate a replacement token for the same GitHub account and use **Rotate**
+Generate a replacement token for the same GitHub account and use **Replace token**
 before the existing token expires. For restricted organizations, obtain
 approval for a fine-grained token or configure SAML SSO for a classic token
 where GitHub requires it. **Remove** erases the local profile and vault
@@ -67,7 +119,6 @@ credential. Revoke a token in GitHub to end its remote access.
 
 Short-lived runner registration and removal tokens are distinct from account
 credentials. The preview supports GitHub Cloud PATs and read-only inventory.
-GitHub App connections, OAuth/device sign-in, GitHub Enterprise Server, and
-manual runner registration are unavailable.
+GitHub App installation credentials and manual runner registration are unavailable in the preview.
 
 [GitHub token lifecycle and organization policy](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)

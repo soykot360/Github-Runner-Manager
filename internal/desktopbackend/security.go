@@ -2,11 +2,14 @@ package desktopbackend
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/state"
 )
 
 func (c *Console) ProbeCredential(ctx context.Context, token, scope, owner, repo string) (githubapi.AccessReport, error) {
@@ -62,4 +65,39 @@ func (c *Console) UpdatePackage(ctx context.Context, download bool) (appupdate.R
 		return result, err
 	}
 	return appupdate.Download(ctx, result, path)
+}
+
+func (c *Console) BrowserAuthorizationConfigured() bool {
+	return accounts.DeviceConfigured()
+}
+
+func (c *Console) StartBrowserAuthorization(ctx context.Context, privateRepos bool) (accounts.DevicePrompt, error) {
+	session, err := accounts.StartDevice(ctx, privateRepos)
+	if err != nil {
+		return accounts.DevicePrompt{}, err
+	}
+	c.deviceMu.Lock()
+	defer c.deviceMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return accounts.DevicePrompt{}, err
+	}
+	c.device = session
+	return session.Prompt, nil
+}
+
+func (c *Console) FinishBrowserAuthorization(ctx context.Context, id string) (state.Account, error) {
+	c.deviceMu.Lock()
+	session := c.device
+	if session == nil || session.Prompt.ID != id {
+		c.deviceMu.Unlock()
+		return state.Account{}, errors.New("authorization session has expired or was replaced. Start again")
+	}
+	c.device = nil
+	c.deviceMu.Unlock()
+
+	token, err := session.Wait(ctx)
+	if err != nil {
+		return state.Account{}, err
+	}
+	return c.AddAccount(ctx, token)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
@@ -16,6 +17,8 @@ import (
 )
 
 type Console struct {
+	deviceMu        sync.Mutex
+	device          *accounts.DeviceSession
 	chooseDirectory func() (string, error)
 	chooseBackup    func(restore bool) (string, error)
 	chooseUpdate    func(download bool) (string, error)
@@ -69,6 +72,16 @@ func (c *Console) AddAccount(ctx context.Context, token string) (state.Account, 
 	})
 }
 
+func (c *Console) CLISessions(ctx context.Context) ([]accounts.CLISession, error) {
+	return accounts.CLISessions(ctx)
+}
+
+func (c *Console) ConnectCLI(ctx context.Context, host, login string) (state.Account, error) {
+	return withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
+		return p.AddCLI(ctx, host, login)
+	})
+}
+
 func (c *Console) RotateAccount(ctx context.Context, id, token string) error {
 	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
 		return struct{}{}, p.Rotate(ctx, id, token)
@@ -79,6 +92,20 @@ func (c *Console) RotateAccount(ctx context.Context, id, token string) error {
 func (c *Console) RemoveAccount(ctx context.Context, id string) error {
 	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
 		return struct{}{}, p.Remove(id)
+	})
+	return err
+}
+
+func (c *Console) RenameAccount(ctx context.Context, id, name string) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.Rename(id, name)
+	})
+	return err
+}
+
+func (c *Console) SetDefaultAccount(ctx context.Context, id string) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.SetDefault(id)
 	})
 	return err
 }
@@ -166,13 +193,9 @@ func inventoryEndpoint(kind, scope, target string) (string, error) {
 }
 
 func profileClient(ctx context.Context, id string) (*githubapi.Client, error) {
-	token, err := withProfiles(ctx, func(p *accounts.Profiles) (string, error) {
-		return p.Token(id)
+	return withProfiles(ctx, func(p *accounts.Profiles) (*githubapi.Client, error) {
+		return p.Client(ctx, id)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return githubapi.New(token)
 }
 
 func withProfiles[T any](ctx context.Context, action func(*accounts.Profiles) (T, error)) (T, error) {

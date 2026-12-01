@@ -10,7 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gofrs/flock"
 	"github.com/google/uuid"
@@ -119,6 +122,9 @@ func (p *Profiles) Add(ctx context.Context, token string) (state.Account, error)
 	if err != nil {
 		return state.Account{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return state.Account{}, err
+	}
 	id, err := uuid.NewRandom()
 	if err != nil {
 		return state.Account{}, err
@@ -145,6 +151,36 @@ func (p *Profiles) List() ([]state.Account, error) {
 	return p.db.Accounts()
 }
 
+func NameValid(name string) bool {
+	return utf8.ValidString(name) && utf8.RuneCountInString(name) <= 80 &&
+		strings.IndexFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) == -1
+}
+
+func (p *Profiles) Rename(id, name string) error {
+	name = strings.TrimSpace(name)
+	if !NameValid(name) {
+		return errors.New("use up to 80 characters without control characters for the profile name")
+	}
+	return p.db.RenameAccount(id, name)
+}
+
+func (p *Profiles) SetDefault(id string) error {
+	return p.db.SetDefaultAccount(id)
+}
+
+func (p *Profiles) Default() (string, error) {
+	profiles, err := p.List()
+	if err != nil {
+		return "", err
+	}
+	for _, profile := range profiles {
+		if profile.Default {
+			return profile.ID, nil
+		}
+	}
+	return "", nil
+}
+
 func (p *Profiles) find(id string) (state.Account, error) {
 	items, err := p.List()
 	if err != nil {
@@ -165,10 +201,40 @@ func (p *Profiles) Token(id string) (string, error) {
 	return p.vault.Get(id)
 }
 
+// Client resolves the profile's credential using its original provider.
+func (p *Profiles) Client(ctx context.Context, id string) (*githubapi.Client, error) {
+	account, err := p.find(id)
+	if err != nil {
+		return nil, err
+	}
+	if account.Method == "gh" {
+		client, err := cliClient(ctx, account.Host, account.Login)
+		if err != nil {
+			return nil, err
+		}
+		var user githubapi.User
+		if err := client.Get(ctx, "/user", &user); err != nil {
+			return nil, err
+		}
+		if user.ID != account.GitHubID {
+			return nil, errors.New("GitHub CLI session no longer belongs to this profile. Reconnect the intended account")
+		}
+		return client, nil
+	}
+	token, err := p.vault.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	return githubapi.New(token)
+}
+
 func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
 	account, err := p.find(id)
 	if err != nil {
 		return err
+	}
+	if account.Method == "gh" {
+		return errors.New("sign in again with GitHub CLI, then refresh this connection")
 	}
 	user, err := p.verify(ctx, token)
 	if err != nil {
@@ -181,8 +247,12 @@ func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
 }
 
 func (p *Profiles) Remove(id string) error {
-	if _, err := p.find(id); err != nil {
+	account, err := p.find(id)
+	if err != nil {
 		return err
+	}
+	if account.Method == "gh" {
+		return p.db.RemoveAccount(id)
 	}
 	if err := p.vault.Delete(id); err != nil && !errors.Is(err, ErrSecretMissing) {
 		return err

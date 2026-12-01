@@ -1,5 +1,11 @@
 ## GitHub Runner Manager beta
 
+Connect an existing GitHub CLI session or validate a personal access token
+without supplying a repository first. Profiles support local names and a
+default account. Runner inventory can search repositories and organizations
+visible to the selected account. Browser device authorization is available
+to deployments with a configured GitHub OAuth App.
+
 The macOS DMG includes an Applications shortcut, a Finder layout and
 installation instructions. Desktop includes a fine-grained and classic PAT
 permission guide, resource-specific read-only access validation, and signed
