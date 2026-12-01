@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -34,9 +35,11 @@ func setupCommand() *cobra.Command {
 					continue
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), "Use your active GitHub CLI session, %s on %s? [Y/n] ", session.Login, session.Host)
-				var answer string
-				fmt.Fscanln(input, &answer)
-				if value := strings.ToLower(answer); value == "" || value == "y" || value == "yes" {
+				answer, err := bufio.NewReader(input).ReadString('\n')
+				if err != nil {
+					return errors.New("setup canceled before account authorization")
+				}
+				if value := strings.ToLower(strings.TrimSpace(answer)); value == "" || value == "y" || value == "yes" {
 					return withProfiles(ctx, func(p *accounts.Profiles) error {
 						account, err := p.AddCLI(ctx, session.Host, session.Login)
 						if err != nil {
