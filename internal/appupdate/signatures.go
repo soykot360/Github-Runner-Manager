@@ -21,7 +21,13 @@ const issuer = "https://token.actions.githubusercontent.com"
 const provenance = "https://slsa.dev/provenance/v1"
 
 func authenticate(ctx context.Context, client *http.Client, item release, name, platform string) (Artifact, string, error) {
-	commit, err := taggedCommit(ctx, client, item.Tag)
+	var commit string
+	var err error
+	if item.publicWeb {
+		commit, err = publicTaggedCommit(ctx, client, item.Tag)
+	} else {
+		commit, err = taggedCommit(ctx, client, item.Tag)
+	}
 	if err != nil {
 		return Artifact{}, "", err
 	}
@@ -123,7 +129,7 @@ func manifestPackage(payload []byte, item release, commit, name, platform string
 	if err != nil {
 		return Artifact{}, err
 	}
-	if remote.Size != asset.Size || remote.Digest != "sha256:"+asset.SHA256 {
+	if (!item.publicWeb && remote.Size != asset.Size) || remote.Digest != "sha256:"+asset.SHA256 {
 		return Artifact{}, errors.New("public release asset metadata differs from the signed manifest")
 	}
 	return asset, nil

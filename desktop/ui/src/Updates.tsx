@@ -115,7 +115,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       {result.status === 'no_compatible_package' && <p>The selected channel has newer releases without a compatible package.</p>}
       {result.artifact && <>
         <h2>{result.artifact_verified ? 'Verified package ready to install' : 'Update available'} · {result.version}</h2>
-        <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB · Published {new Date(result.published ?? '').toLocaleDateString()}</p>
+        <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB{result.published && Date.parse(result.published) > 0 && ' · Published ' + new Date(result.published).toLocaleDateString()}</p>
         <p>Release signatures and build provenance verified. {result.native_signing && ' ' + result.native_signing + '.'}</p>
         {result.path && <p>Verified file <code>{result.path}</code>. Install it using the platform instructions. System-wide changes require your approval.</p>}
         <Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button>
