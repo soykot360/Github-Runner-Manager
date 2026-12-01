@@ -11,7 +11,8 @@ access and use no account credentials.
 2. Choose **Download update** and select a directory. The app saves the file
    only after verification succeeds. Choose a local filesystem with hard link
    support. If the file already exists, choose another directory or use
-   **Verify downloaded package** to recheck it.
+   **Verify downloaded package** to select and authenticate it against its
+   own immutable release. A newer release does not affect this check.
 3. Install the verified package manually using the native instructions.
    On Mac, quit the current app before copying its replacement. On Windows,
    run the x64 installer or replace the ARM64 portable files as a set. On

@@ -138,6 +138,16 @@ func packageFor(goos, arch, product, version string) string {
 	}
 }
 
+func packageTag(name, goos, arch, product string) string {
+	_, remainder, _ := strings.Cut(name, "_")
+	version, _, _ := strings.Cut(remainder, "_")
+	tag := "v" + version
+	if !tagPattern.MatchString(tag) || name != packageFor(goos, arch, product, version) {
+		return ""
+	}
+	return tag
+}
+
 func verifyPayload(reader io.Reader, size int64, digest string) error {
 	return copyPayload(io.Discard, reader, size, digest)
 }
@@ -275,17 +285,20 @@ func Check(ctx context.Context, current, channel, product string) (Result, error
 	}
 	client := httpClient()
 	var releases []release
-	if err := apiJSON(ctx, client, "/releases?per_page=30", &releases); err != nil {
-		return result, err
-	}
-	items := eligible(releases, running, channel)
-	if len(items) == 0 {
-		if err := checkReplay(ctx, channel, running); err != nil {
+	for page := 1; ; page++ {
+		var next []release
+		if err := apiJSON(ctx, client, fmt.Sprintf("/releases?per_page=30&page=%d", page), &next); err != nil {
 			return result, err
 		}
-		result.Checked = time.Now().UTC()
-		return result, nil
+		releases = append(releases, next...)
+		if len(next) < 30 {
+			break
+		}
+		if page == 10 {
+			return result, errors.New("release feed exceeded the supported page limit")
+		}
 	}
+	items := eligible(releases, running, channel)
 	for _, item := range items {
 		name := packageFor(runtime.GOOS, runtime.GOARCH, product, strings.TrimPrefix(item.Tag, "v"))
 		available := slices.ContainsFunc(item.Assets, func(a remoteAsset) bool { return a.Name == name })
@@ -308,9 +321,45 @@ func Check(ctx context.Context, current, channel, product string) (Result, error
 		result.Checked = time.Now().UTC()
 		return result, nil
 	}
-	result.Status = "no_compatible_package"
+	if err := checkReplay(ctx, channel, running); err != nil {
+		return result, err
+	}
+	if len(items) > 0 {
+		result.Status = "no_compatible_package"
+	}
 	result.Checked = time.Now().UTC()
 	return result, nil
+}
+
+// VerifyPackage authenticates the release named in the package even if a newer
+// release exists. It does not offer that release as an update.
+func VerifyPackage(ctx context.Context, current, channel, product, path string) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if channel != "stable" && channel != "beta" {
+		return Result{}, errors.New("update channel must be stable or beta")
+	}
+	name := filepath.Base(path)
+	tag := packageTag(name, runtime.GOOS, runtime.GOARCH, product)
+	if tag == "" || (channel == "stable" && semver.Prerelease(tag) != "") {
+		return Result{}, errors.New("select a package for this system, product and release channel")
+	}
+	client := httpClient()
+	var item release
+	if err := apiJSON(ctx, client, "/releases/tags/"+tag, &item); err != nil {
+		return Result{}, err
+	}
+	if item.Tag != tag || len(eligible([]release{item}, "", channel)) != 1 {
+		return Result{}, errors.New("package must belong to a published, immutable release")
+	}
+	asset, commit, err := authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+	if err != nil {
+		return Result{}, err
+	}
+	result := Result{Current: current, Channel: channel, Status: "verified", Checked: time.Now().UTC(),
+		Version: strings.TrimPrefix(tag, "v"), Source: commit, Published: item.Published, Artifact: &asset,
+		ReleaseURL: repositoryURL + "/releases/tag/" + tag}
+	return VerifyFile(result, path)
 }
 
 func Download(ctx context.Context, result Result, directory string) (Result, error) {
@@ -347,6 +396,13 @@ func VerifyFile(result Result, path string) (Result, error) {
 	if result.Artifact == nil || filepath.Base(path) != result.Artifact.Name {
 		return result, errors.New("select the authenticated package for this system")
 	}
+	selected, err := os.Lstat(path)
+	if err != nil {
+		return result, err
+	}
+	if !selected.Mode().IsRegular() {
+		return result, errors.New("update package must be a regular file")
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return result, err
@@ -356,8 +412,8 @@ func VerifyFile(result Result, path string) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	if !info.Mode().IsRegular() {
-		return result, errors.New("update package must be a regular file")
+	if !info.Mode().IsRegular() || !os.SameFile(selected, info) {
+		return result, errors.New("update package changed while opening it")
 	}
 	if err := verifyPayload(file, result.Artifact.Size, result.Artifact.SHA256); err != nil {
 		return result, err

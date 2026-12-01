@@ -18,10 +18,11 @@ import (
 type Console struct {
 	chooseDirectory func() (string, error)
 	chooseBackup    func(restore bool) (string, error)
+	chooseUpdate    func(download bool) (string, error)
 }
 
-func New(chooseDirectory func() (string, error), chooseBackup func(bool) (string, error)) *Console {
-	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup}
+func New(chooseDirectory func() (string, error), chooseBackup, chooseUpdate func(bool) (string, error)) *Console {
+	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup, chooseUpdate: chooseUpdate}
 }
 
 func (c *Console) Version() string {

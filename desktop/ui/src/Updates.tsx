@@ -11,24 +11,42 @@ export function Updates({ current, request, onAvailable }: { current: string; re
   const [result, setResult] = useState<UpdateResult>();
   const [failure, setFailure] = useState('');
   const [operation, setOperation] = useState('');
+  const [failedAction, setFailedAction] = useState<'check' | 'download' | 'verify'>();
   const running = useRef(false);
   const reportError = (value: unknown) => setFailure(value instanceof Error ? value.message : String(value));
+  const loadPreferences = useCallback(async () => {
+    setFailure('');
+    setOperation('Loading preferences…');
+    try {
+      setPrefs(await api.updatePreferences());
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setOperation('');
+    }
+  }, []);
 
-  useEffect(() => { api.updatePreferences().then(setPrefs, reportError); }, []);
+  useEffect(() => { void loadPreferences(); }, [loadPreferences]);
 
   const run = useCallback(async (action: 'check' | 'download' | 'verify') => {
     if (running.current) return;
     running.current = true;
     setFailure('');
+    setFailedAction(undefined);
     setOperation(action === 'download' ? 'Downloading and verifying package…' :
       action === 'verify' ? 'Verifying selected package…' : 'Checking and authenticating releases…');
     try {
       const reply = action === 'check' ? await api.checkUpdate() : await api.updatePackage(action === 'download');
       if (reply.status) {
         setResult(reply);
-        onAvailable(reply.status === 'available');
+        if (action !== 'verify') onAvailable(reply.status === 'available' && !reply.artifact_verified);
       }
     } catch (error) {
+      setFailedAction(action);
+      if (action === 'check') {
+        setResult(undefined);
+        onAvailable(false);
+      }
       reportError(error);
     } finally {
       setOperation('');
@@ -51,6 +69,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
     if (running.current) return;
     running.current = true;
     setFailure('');
+    setFailedAction(undefined);
     setOperation('Saving preferences…');
     try {
       await api.saveUpdatePreferences(next.channel, next.hours);
@@ -78,10 +97,12 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       </Select>
     </div>}
     <div className="toolbar">
-      <Button disabled={!prefs || !current || !!operation} onClick={() => void run('check')}>{failure ? 'Retry update check' : 'Check now'}</Button>
+      <Button disabled={!current || !!operation} onClick={() => prefs ? void run('check') : void loadPreferences()}>{prefs ? 'Check now' : 'Retry loading preferences'}</Button>
+      {prefs && <Button kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>}
+      {failedAction && <Button kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
       {result?.artifact && <>
-        <Button kind="tertiary" disabled={!!operation} onClick={() => void run('download')}>Download update</Button>
-        <Button kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>
+        {result.status === 'available' && !result.artifact_verified && !failedAction &&
+          <Button kind="tertiary" disabled={!!operation} onClick={() => void run('download')}>Download update</Button>}
         <Button kind="ghost" onClick={() => void Browser.OpenURL(result.release_url ?? install)}>View release notes</Button>
       </>}
     </div>
@@ -95,7 +116,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       {result.artifact && <>
         <h2>{result.artifact_verified ? 'Verified package ready to install' : 'Update available'} · {result.version}</h2>
         <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB · Published {new Date(result.published ?? '').toLocaleDateString()}</p>
-        <p>Release signatures and build provenance verified. {result.native_signing}.</p>
+        <p>Release signatures and build provenance verified. {result.native_signing && ' ' + result.native_signing + '.'}</p>
         {result.path && <p>Verified file <code>{result.path}</code>. Install it using the platform instructions. System-wide changes require your approval.</p>}
         <Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button>
         {result.notes && <details><summary>Release notes</summary><p className="release-notes">{result.notes}</p></details>}

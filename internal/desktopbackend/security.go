@@ -2,7 +2,6 @@ package desktopbackend
 
 import (
 	"context"
-	"path/filepath"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
@@ -47,16 +46,20 @@ func (c *Console) CheckUpdate(ctx context.Context) (appupdate.Result, error) {
 }
 
 func (c *Console) UpdatePackage(ctx context.Context, download bool) (appupdate.Result, error) {
-	dir, err := c.chooseDirectory()
-	if err != nil || dir == "" {
+	path, err := c.chooseUpdate(download)
+	if err != nil || path == "" {
 		return appupdate.Result{}, err
+	}
+	if !download {
+		prefs, err := appupdate.ReadPreferences(ctx)
+		if err != nil {
+			return appupdate.Result{}, err
+		}
+		return appupdate.VerifyPackage(ctx, buildinfo.Version, prefs.Channel, "desktop", path)
 	}
 	result, err := c.CheckUpdate(ctx)
 	if err != nil || result.Artifact == nil {
 		return result, err
 	}
-	if download {
-		return appupdate.Download(ctx, result, dir)
-	}
-	return appupdate.VerifyFile(result, filepath.Join(dir, result.Artifact.Name))
+	return appupdate.Download(ctx, result, path)
 }

@@ -20,7 +20,7 @@ func updateCommand() *cobra.Command {
 	}{
 		{"check", "Check for a newer authenticated application release", cobra.NoArgs},
 		{"download DIRECTORY", "Download and verify the compatible CLI package", cobra.ExactArgs(1)},
-		{"verify FILE", "Verify a local file against the current signed update", cobra.ExactArgs(1)},
+		{"verify FILE", "Verify a local file against its signed release", cobra.ExactArgs(1)},
 	} {
 		command.AddCommand(&cobra.Command{Use: sub.use, Short: sub.short, Args: sub.args,
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -33,15 +33,19 @@ func updateCommand() *cobra.Command {
 					}
 					selected = prefs.Channel
 				}
+				if cmd.Name() == "verify" {
+					result, err := appupdate.VerifyPackage(ctx, buildinfo.Version, selected, "cli", args[0])
+					if err != nil {
+						return err
+					}
+					return output(cmd, result)
+				}
 				result, err := appupdate.Check(ctx, buildinfo.Version, selected, "cli")
 				if err != nil {
 					return err
 				}
-				switch cmd.Name() {
-				case "download":
+				if cmd.Name() == "download" {
 					result, err = appupdate.Download(ctx, result, args[0])
-				case "verify":
-					result, err = appupdate.VerifyFile(result, args[0])
 				}
 				if err != nil {
 					return err

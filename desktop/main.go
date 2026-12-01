@@ -79,6 +79,14 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		return app.Dialog.SaveFile().AttachToWindow(window).
 			SetMessage("Save an encrypted profile backup").SetFilename("profiles.grmbackup").
 			AddFilter("Runner Manager backup", "*.grmbackup").PromptForSingleSelection()
+	}, func(download bool) (string, error) {
+		dialog := app.Dialog.OpenFile().AttachToWindow(window)
+		if download {
+			return dialog.SetTitle("Choose where to save the application update").
+				CanChooseFiles(false).CanChooseDirectories(true).PromptForSingleSelection()
+		}
+		return dialog.SetTitle("Choose a downloaded application package").
+			CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
 	})))
 	return app, window, nil
 }

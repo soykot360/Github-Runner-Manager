@@ -138,7 +138,8 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
   const [error, setError] = useState('');
   const restore = mode === 'restore';
   const label = restore ? 'Restore profiles' : 'Back up profiles';
-  const ready = passphrase.length > 0 && (restore || passphrase === confirm);
+  const bytes = new TextEncoder().encode(passphrase).length;
+  const ready = bytes >= 14 && bytes <= 1024 && (restore || passphrase === confirm);
   function dismiss() {
     setMode(undefined);
     setPassphrase('');
@@ -179,7 +180,7 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
         secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
         onRequestClose={dismiss} onRequestSubmit={() => void submit()}>
         <p>Backups contain account identifiers and logins. GitHub tokens stay in the operating system vault.</p>
-        <TextInput type="password" id="backup-passphrase" labelText="Backup passphrase"
+        <TextInput type="password" id="backup-passphrase" labelText="Backup passphrase" helperText="Use 14 to 1,024 UTF-8 bytes."
           autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase}
           onChange={(event) => setPassphrase(event.target.value)} data-modal-primary-focus />
         {!restore && <TextInput type="password" id="backup-confirm" labelText="Confirm passphrase"
@@ -198,20 +199,22 @@ function Accounts({ profiles, loading, available, reload, select }: {
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
+  const [validated, setValidated] = useState(false);
   const [permissionAccount, setPermissionAccount] = useState<string>();
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
 
   function close() {
+    if (busy) return;
     setToken('');
+    setValidated(false);
     setAction(undefined);
   }
 
   async function perform() {
-    if (!action || busy || (action.kind !== 'remove' && !token)) return;
+    if (!action || busy || (action.kind !== 'remove' && (!token || !validated))) return;
     const credential = token;
-    close();
     setBusy(true);
     setError('');
     setFeedback('');
@@ -229,8 +232,10 @@ function Accounts({ profiles, loading, available, reload, select }: {
           setFeedback('Removed the local profile');
           break;
       }
+      close();
       await reload();
     } catch (failure) {
+      close();
       setError(message(failure));
     } finally {
       setBusy(false);
@@ -308,12 +313,12 @@ function Accounts({ profiles, loading, available, reload, select }: {
         modalHeading={verb}
         primaryButtonText={verb}
         secondaryButtonText="Cancel"
-        primaryButtonDisabled={action.kind !== 'remove' && !token}
+        primaryButtonDisabled={busy || action.kind !== 'remove' && (!token || !validated)}
         onRequestClose={close}
         onRequestSubmit={() => void perform()}
       >
         {action.kind === 'remove' ? <p>Remove the profile and stored credential for {action.account.login} from this device?</p>
-          : <TokenWizard token={token} onToken={setToken} />}
+          : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
       </Modal>}
     </>
   );

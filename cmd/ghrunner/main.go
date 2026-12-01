@@ -190,12 +190,18 @@ func accountCommand(selected *string) *cobra.Command {
 			})
 		}},
 		&cobra.Command{
-			Use: "check-access SCOPE OWNER [REPOSITORY]", Args: cobra.RangeArgs(2, 3),
+			Use: "check-access SCOPE [OWNER [REPOSITORY]]", Args: cobra.RangeArgs(1, 3),
 			Short: "Probe identity and read-only GitHub access without changing any runner",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				repo := ""
-				if len(args) == 3 {
-					repo = args[2]
+				var owner, repo string
+				switch {
+				case args[0] == "identity" && len(args) == 1:
+				case args[0] == "repo" && len(args) == 3:
+					owner, repo = args[1], args[2]
+				case (args[0] == "org" || args[0] == "enterprise") && len(args) == 2:
+					owner = args[1]
+				default:
+					return errors.New("use identity, repo OWNER REPOSITORY, org ORGANIZATION, or enterprise SLUG")
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
 				defer cancel()
@@ -203,7 +209,7 @@ func accountCommand(selected *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				report, err := client.ValidateAccess(ctx, args[0], args[1], repo)
+				report, err := client.ValidateAccess(ctx, args[0], owner, repo)
 				if err != nil {
 					return err
 				}

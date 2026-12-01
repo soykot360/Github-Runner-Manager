@@ -54,6 +54,21 @@ func TestPackageNames(t *testing.T) {
 	}
 }
 
+func TestPackageTagMatchesProductAndPlatform(t *testing.T) {
+	for _, test := range []struct{ file, tag string }{
+		{"ghrunner-cli_0.1.0-alpha.1_macos_arm64.tar.gz", "v0.1.0-alpha.1"},
+		{"ghrunner-cli_0.1.0_macos_arm64.tar.gz", "v0.1.0"},
+		{"ghrunner-desktop_0.1.0_macos_arm64.dmg", ""},
+		{"ghrunner-cli_0.1.0_macos_amd64.tar.gz", ""},
+		{"ghrunner-cli_00.1.0_macos_arm64.tar.gz", ""},
+		{"ghrunner-cli_0.1.0_macos_arm64.tar.gz.exe", ""},
+	} {
+		if got := packageTag(test.file, "darwin", "arm64", "cli"); got != test.tag {
+			t.Errorf("packageTag(%q) = %q, want %q", test.file, got, test.tag)
+		}
+	}
+}
+
 func TestManifestBindsSourcePlatformAndArtifact(t *testing.T) {
 	tag := "v0.1.0-alpha.2"
 	name := packageFor("darwin", "arm64", "desktop", "0.1.0-alpha.2")

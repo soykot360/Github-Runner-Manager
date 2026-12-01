@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, InlineLoading, InlineNotification, Select, SelectItem, Tag, TextInput } from '@carbon/react';
 import { Information, Launch } from '@carbon/icons-react';
 import { Browser } from '@wailsio/runtime';
@@ -19,8 +19,8 @@ const status: Record<string, string> = {
 
 type Permission = {name: string; level: string; classification: string; feature: string; endpoint: string};
 
-export function TokenWizard({ token, onToken, account }: {
-  token: string; onToken: (value: string) => void; account?: string;
+export function TokenWizard({ token, onToken, account, onValidated }: {
+  token: string; onToken: (value: string) => void; account?: string; onValidated?: (valid: boolean) => void;
 }) {
   const [method, setMethod] = useState<'fine' | 'classic'>('fine');
   const [scope, setScope] = useState('repo');
@@ -32,6 +32,8 @@ export function TokenWizard({ token, onToken, account }: {
   const [result, setResult] = useState<AccessReport>();
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const attached = useRef(false);
+  useEffect(() => { attached.current = true; return () => { attached.current = false; }; }, []);
   const repository = scope === 'repo' || scope === 'org-repo';
   const effectiveScope = repository ? 'repo' : scope;
   const name = (value: string) => /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(value);
@@ -41,6 +43,7 @@ export function TokenWizard({ token, onToken, account }: {
   const classicScope = repository ? 'repo' : scope === 'org' ? 'admin:org' : 'manage_runners:enterprise';
 
   function reset(update: () => void) {
+    onValidated?.(false);
     setResult(undefined);
     setError('');
     update();
@@ -48,11 +51,16 @@ export function TokenWizard({ token, onToken, account }: {
 
   async function probe() {
     setChecking(true);
+    onValidated?.(false);
     setResult(undefined);
     setError('');
     try {
       const params = [effectiveScope, owner, repo] as const;
-      setResult(account ? await api.probeAccount(account, ...params) : await api.probeCredential(token, ...params));
+      const report = account ? await api.probeAccount(account, ...params) : await api.probeCredential(token, ...params);
+      if (!attached.current) return;
+      setResult(report);
+      onValidated?.(Boolean(report.user.login) && (scope === 'identity' ||
+        report.capabilities.some((item) => item.feature === 'Runner inventory' && item.status === 'available')));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -87,7 +95,7 @@ export function TokenWizard({ token, onToken, account }: {
     endpoint: `POST ${base}/actions/runners/registration-token`,
   });
   if ((capability === 'monitor' || capability === 'workflow') && repository) permissions.push({
-    name: method === 'fine' ? 'Actions' : 'Endpoint-specific classic scope',
+    name: method === 'fine' ? 'Actions' : capability === 'workflow' ? 'repo' : 'Endpoint-specific classic scope',
     level: capability === 'monitor' ? 'Read' : 'Write', classification: 'Unnecessary for this preview',
     feature: 'Actions permissions control workflow runs and jobs. The classic workflow scope applies to changing workflow files.',
     endpoint: capability === 'monitor' ? 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs' : 'POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches',
@@ -103,15 +111,15 @@ export function TokenWizard({ token, onToken, account }: {
         </Select>
         <details className="token-help"><summary><Information size={16} /> Authentication methods</summary>
           <p>Choose a fine-grained token for selected repositories or an organization. A classic token may be required for enterprise runner endpoints and can cover more resources.</p>
-          <p>Short-lived runner registration and removal tokens are separate from account credentials. GitHub App, OAuth device sign-in, and GitHub Enterprise Server connections are unavailable in this preview.</p>
+          <p>Short-lived runner registration and removal tokens are separate from account credentials. GitHub App, OAuth device sign-in, GHE.com, and GitHub Enterprise Server connections are unavailable in this preview.</p>
         </details>
       </>}
       <Select id="token-scope" labelText="Resource to validate" value={scope} disabled={checking}
-        onChange={(event) => reset(() => setScope(event.target.value))}>
+        onChange={(event) => reset(() => { setScope(event.target.value); setCapability('inventory'); })}>
         <SelectItem value="repo" text="Personal repository" />
         <SelectItem value="org-repo" text="Organization repository" />
         <SelectItem value="org" text="Organization" />
-        <SelectItem value="enterprise" text="GitHub Enterprise Cloud" />
+        <SelectItem value="enterprise" text="GitHub Enterprise Cloud on GitHub.com" />
         <SelectItem value="identity" text="GitHub identity only" />
       </Select>
       {scope !== 'identity' && <TextInput id="token-owner" disabled={checking} labelText={scope === 'enterprise' ? 'Enterprise slug' : scope === 'org' || scope === 'org-repo' ? 'Organization' : 'Resource owner'} value={owner}
@@ -124,14 +132,14 @@ export function TokenWizard({ token, onToken, account }: {
         </Select>
       </>}
       {!account && <>
-        <details className="token-help">
+        {scope !== 'identity' && <details className="token-help">
           <summary><Information size={16} /> Token permission guide</summary>
           <Select id="token-capability" labelText="Permissions to look up" value={capability} onChange={(event) => setCapability(event.target.value)}>
             <SelectItem value="inventory" text="Read-only runner inventory" />
-            <SelectItem value="groups" text="Runner group access" />
+            {!repository && <SelectItem value="groups" text="Runner group access" />}
             <SelectItem value="lifecycle" text="Runner lifecycle" />
-            <SelectItem value="monitor" text="Workflow and job monitoring" />
-            <SelectItem value="workflow" text="Workflow management" />
+            {repository && <SelectItem value="monitor" text="Workflow and job monitoring" />}
+            {repository && <SelectItem value="workflow" text="Workflow management" />}
           </Select>
           <dl className="permission-list">{permissions.map((permission) => <div key={permission.endpoint}>
             <dt>{permission.name} · {permission.level}</dt>
@@ -150,14 +158,17 @@ export function TokenWizard({ token, onToken, account }: {
           </ol>
           <p>Organizations can require approval or SAML SSO authorization. Rotate credentials before they expire and revoke unused tokens.</p>
           <p>Leave deletion, GitHub secrets, webhooks, keys, billing, package deletion, Copilot, deployment, issues, pull requests, enterprise administration, and Contents write unselected for ordinary runner inventory.</p>
-          <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(docs + (capability === 'groups' ? 'self-hosted-runner-groups' : 'self-hosted-runners'))}>Official API permissions</Button>
-        </details>
+          <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL((scope === 'enterprise' ? 'https://docs.github.com/en/enterprise-cloud@latest/rest/actions/' : docs) +
+            ({groups: 'self-hosted-runner-groups', monitor: 'workflow-jobs#list-jobs-for-a-workflow-run', workflow: 'workflows#create-a-workflow-dispatch-event'}[capability] ?? 'self-hosted-runners'))}>Official API permissions</Button>
+        </details>}
         <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button>
         <TextInput type={visible ? 'text' : 'password'} value={token} id="token" labelText="Personal access token"
           autoComplete="off" spellCheck={false} disabled={checking} data-modal-primary-focus
           onChange={(event) => reset(() => onToken(event.target.value))} />
         <Button size="sm" kind="ghost" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? 'Hide token' : 'Reveal token'}</Button>
       </>}
+      {account && <p>For permission requirements and SSO troubleshooting, see the <button type="button" className="cds--link" onClick={() => void Browser.OpenURL('https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/authentication.md')}>GitHub authentication guide</button>.</p>}
+      {!account && scope !== 'identity' && <p>Choose GitHub identity only if you want to save a token without confirming runner inventory access.</p>}
       <Button size="sm" kind="tertiary" disabled={!canProbe || checking} onClick={() => void probe()}>Validate connection and access</Button>
       {checking && <InlineLoading description="Checking GitHub access…" />}
       {error && <InlineNotification kind="error" title="GitHub validation failed" subtitle={error} hideCloseButton />}
