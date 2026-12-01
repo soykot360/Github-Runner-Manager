@@ -31,7 +31,10 @@ ghrunner update verify ~/Downloads/PACKAGE --channel beta
 ```
 
 The CLI offers the CLI package and prints JSON. Desktop offers the Desktop
-package. A rate limit blocks the operation until GitHub permits another check.
+package. When GitHub rate-limits its release API, the app can check the public release
+feed and verify the immutable tag, advertised digests, signatures, and build
+provenance. If that fallback cannot establish the release, try again when the
+API limit resets or use the GitHub Releases installation instructions.
 A missing or invalid release proof blocks package selection and download.
 The app checks the immutable release and annotated tag, Fulcio identities
 for the release and native-build workflows, repository and source commit,

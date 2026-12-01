@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.0-beta.3
+
+- Verify updates via public GitHub release metadata when the anonymous REST
+  API quota is exhausted.
+- Update transitive Go dependencies, including Sigstore, TUF, OpenAPI and
+  gRPC Gateway.
+
 ## 0.1.0-beta.2
 
 - Connect a named GitHub CLI account and host without persisting a second

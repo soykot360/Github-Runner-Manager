@@ -1,5 +1,10 @@
 ## GitHub Runner Manager beta
 
+Application updates can now use GitHub’s public release feed when its
+anonymous API quota is exhausted. Update checks still verify the immutable
+release, annotated tag, package digests and signatures. This preview also
+includes the reviewed Go dependency upgrades from Dependabot.
+
 Connect an existing GitHub CLI session or validate a personal access token
 without supplying a repository first. Profiles support local names and a
 default account. Runner inventory can search repositories and organizations

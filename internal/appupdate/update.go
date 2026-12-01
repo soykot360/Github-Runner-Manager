@@ -31,6 +31,7 @@ const (
 )
 
 type release struct {
+	publicWeb  bool
 	Tag        string        `json:"tag_name"`
 	Draft      bool          `json:"draft"`
 	Immutable  bool          `json:"immutable"`
@@ -82,10 +83,11 @@ type Result struct {
 }
 
 var (
-	number        = `(?:0|[1-9][0-9]*)`
-	tagPattern    = regexp.MustCompile(`^v` + number + `\.` + number + `\.` + number + `(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?$`)
-	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	errRateLimited = errors.New("GitHub release API rate limit reached")
+	number         = `(?:0|[1-9][0-9]*)`
+	tagPattern     = regexp.MustCompile(`^v` + number + `\.` + number + `\.` + number + `(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?$`)
+	sha256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	commitPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 func eligible(releases []release, current, channel string) []release {
@@ -193,9 +195,9 @@ func get(ctx context.Context, client *http.Client, location string) (io.ReadClos
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		if resp.StatusCode == 429 || resp.StatusCode == 403 &&
-			(resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "") {
-			return nil, errors.New("GitHub release API rate limit reached; retry later")
+		if req.URL.Host == "api.github.com" && (resp.StatusCode == 429 || resp.StatusCode == 403 &&
+			(resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")) {
+			return nil, errRateLimited
 		}
 		return nil, fmt.Errorf("update service returned HTTP %d", resp.StatusCode)
 	}
@@ -237,7 +239,7 @@ func publishedAsset(item release, name string) (remoteAsset, error) {
 		if candidate.Name != name {
 			continue
 		}
-		if found.Name != "" || candidate.URL != expected || candidate.Size <= 0 {
+		if found.Name != "" || candidate.URL != expected || (!item.publicWeb && candidate.Size <= 0) {
 			return remoteAsset{}, errors.New("release has an invalid or duplicate asset")
 		}
 		found = candidate
@@ -252,6 +254,17 @@ func checkedMetadata(ctx context.Context, client *http.Client, item release, nam
 	asset, err := publishedAsset(item, name)
 	if err != nil {
 		return nil, err
+	}
+	if item.publicWeb {
+		data, err := readMetadata(ctx, client, asset.URL, metadataLimit)
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.Sum256(data)
+		if asset.Digest != "sha256:"+hex.EncodeToString(digest[:]) {
+			return nil, errors.New("public release metadata does not match its advertised digest")
+		}
+		return data, nil
 	}
 	if asset.Size > metadataLimit {
 		return nil, errors.New("release metadata exceeds the permitted size")
@@ -270,6 +283,18 @@ func checkedMetadata(ctx context.Context, client *http.Client, item release, nam
 func Check(ctx context.Context, current, channel, product string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	client := httpClient()
+	result, err := check(ctx, client, current, channel, product, false)
+	if errors.Is(err, errRateLimited) {
+		result, err = check(ctx, client, current, channel, product, true)
+		if err != nil {
+			err = fmt.Errorf("GitHub limited API requests and the public release could not be verified: %w", err)
+		}
+	}
+	return result, err
+}
+
+func check(ctx context.Context, client *http.Client, current, channel, product string, publicWeb bool) (Result, error) {
 	result := Result{Current: current, Channel: channel, Status: "up_to_date"}
 	if channel != "stable" && channel != "beta" {
 		return result, errors.New("update channel must be stable or beta")
@@ -283,23 +308,46 @@ func Check(ctx context.Context, current, channel, product string) (Result, error
 		result.Checked = time.Now().UTC()
 		return result, nil
 	}
-	client := httpClient()
-	var releases []release
-	for page := 1; ; page++ {
-		var next []release
-		if err := apiJSON(ctx, client, fmt.Sprintf("/releases?per_page=30&page=%d", page), &next); err != nil {
+	var items []release
+	var truncated bool
+	if publicWeb {
+		releases, err := publicReleaseIndex(ctx, client)
+		if err != nil {
 			return result, err
 		}
-		releases = append(releases, next...)
-		if len(next) < 30 {
-			break
+		truncated = len(releases) >= 10
+		for _, item := range releases {
+			if semver.Compare(item.Tag, running) > 0 && (channel == "beta" || !item.Prerelease) {
+				items = append(items, item)
+			}
 		}
-		if page == 10 {
-			return result, errors.New("release feed exceeded the supported page limit")
+		slices.SortFunc(items, func(a, b release) int { return semver.Compare(b.Tag, a.Tag) })
+	} else {
+		var releases []release
+		for page := 1; ; page++ {
+			var next []release
+			if err := apiJSON(ctx, client, fmt.Sprintf("/releases?per_page=30&page=%d", page), &next); err != nil {
+				return result, err
+			}
+			releases = append(releases, next...)
+			if len(next) < 30 {
+				break
+			}
+			if page == 10 {
+				return result, errors.New("release feed exceeded the supported page limit")
+			}
 		}
+		items = eligible(releases, running, channel)
 	}
-	items := eligible(releases, running, channel)
 	for _, item := range items {
+		if publicWeb {
+			var err error
+			item, err = loadPublicRelease(ctx, client, item)
+			if err != nil {
+				return result, err
+			}
+		}
+
 		name := packageFor(runtime.GOOS, runtime.GOARCH, product, strings.TrimPrefix(item.Tag, "v"))
 		available := slices.ContainsFunc(item.Assets, func(a remoteAsset) bool { return a.Name == name })
 		if !available {
@@ -320,6 +368,9 @@ func Check(ctx context.Context, current, channel, product string) (Result, error
 		result.Signing = map[string]string{"darwin": "Ad-hoc signing; Apple notarization unavailable", "windows": "Trusted Authenticode signing unavailable", "linux": "Release attestation and signed manifest"}[runtime.GOOS]
 		result.Checked = time.Now().UTC()
 		return result, nil
+	}
+	if truncated {
+		return result, errors.New("the public feed only lists recent releases. Try again after the GitHub API limit resets")
 	}
 	if err := checkReplay(ctx, channel, running); err != nil {
 		return result, err
@@ -346,13 +397,23 @@ func VerifyPackage(ctx context.Context, current, channel, product, path string) 
 	}
 	client := httpClient()
 	var item release
-	if err := apiJSON(ctx, client, "/releases/tags/"+tag, &item); err != nil {
+	err := apiJSON(ctx, client, "/releases/tags/"+tag, &item)
+	if errors.Is(err, errRateLimited) {
+		item, err = loadPublicRelease(ctx, client, release{Tag: tag})
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	if item.Tag != tag || len(eligible([]release{item}, "", channel)) != 1 {
 		return Result{}, errors.New("package must belong to a published, immutable release")
 	}
 	asset, commit, err := authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+	if errors.Is(err, errRateLimited) && !item.publicWeb {
+		item, err = loadPublicRelease(ctx, client, release{Tag: tag, Published: item.Published})
+		if err == nil {
+			asset, commit, err = authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+		}
+	}
 	if err != nil {
 		return Result{}, err
 	}
