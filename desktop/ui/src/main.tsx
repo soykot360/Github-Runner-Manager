@@ -381,7 +381,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
       {action?.kind === 'browser' && <Modal open passiveModal hasScrollingContent modalHeading="Connect with GitHub" onRequestClose={close}>
         <BrowserConnection onConnected={async (account) => { close(); await reload(); select(account.id); }} />
       </Modal>}
-      {action && action.kind !== 'browser' && <Modal open hasScrollingContent
+      {action && action.kind !== 'browser' && <Modal key={action.kind} open hasScrollingContent
         danger={action.kind === 'remove'}
         modalHeading={verb}
         primaryButtonText={verb}
