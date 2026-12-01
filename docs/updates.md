@@ -8,16 +8,31 @@ checks every six or 24 hours while Desktop is open. Checks require internet
 access and use no account credentials.
 
 1. Check for an update and review its platform, size, signatures and notes.
-2. Choose **Download update** and select a directory. The app saves the file
-   only after verification succeeds. Choose a local filesystem with hard link
-   support. If the file already exists, choose another directory or use
-   **Verify downloaded package** to select and authenticate it against its
-   own immutable release. A newer release does not affect this check.
-3. Install the verified package manually using the native instructions.
-   On Mac, quit the current app before copying its replacement. On Windows,
-   run the x64 installer or replace the ARM64 portable files as a set. On
-   Ubuntu, install the verified DEB with APT. Preserve your local state and
-   credential vault entries. [Installation](installation.md)
+2. Choose **Install update**. The app downloads the package, verifies it,
+   replaces the installed version and restarts. Local state and credential
+   vault entries stay in place.
+
+| Installed copy | What happens |
+| --- | --- |
+| macOS Desktop | Replaces the bundle in Applications or your personal Applications folder. Run the app from one of those folders, with permission to write to it. |
+| macOS CLI | Replaces the running executable in place. |
+| Ubuntu DEB | APT installs the verified package. Ubuntu asks for administrator approval. |
+| Ubuntu portable | Replaces the running executable in place. |
+| Windows installer | Runs the verified installer silently for your user. The CLI in that folder updates Desktop with it. |
+| Windows portable | Replaces the executables and DLLs together. |
+
+A failed replacement restores the previous version, except on the Ubuntu DEB
+path where APT manages the package state. Windows keeps replaced files in
+`.ghrunner-previous` beside the application until the next update.
+
+Automatic checks only report an available release. Installation starts when you
+choose it because it restarts the app and can require administrator approval.
+
+**Download only** saves the verified package to a directory you select. Choose a
+local filesystem with hard link support. If the file already exists, choose
+another directory or use **Verify downloaded package** to authenticate it against
+its own immutable release. A newer release does not affect this check. To
+install a saved package yourself, see [Installation](installation.md).
 
 ## Command line
 
@@ -26,6 +41,7 @@ ghrunner version
 ghrunner update preferences
 ghrunner update preferences set beta 24
 ghrunner update check --channel beta
+ghrunner update install --channel beta
 ghrunner update download ~/Downloads --channel beta
 ghrunner update verify ~/Downloads/PACKAGE --channel beta
 ```
@@ -35,7 +51,7 @@ package. When GitHub rate-limits its release API, the app can check the public r
 feed and verify the immutable tag, advertised digests, signatures, and build
 provenance. If that fallback cannot establish the release, try again when the
 API limit resets or use the GitHub Releases installation instructions.
-A missing or invalid release proof blocks package selection and download.
+A missing or invalid release proof blocks package selection, download and installation.
 The app checks the immutable release and annotated tag, Fulcio identities
 for the release and native-build workflows, repository and source commit,
 the Cosign signature, build attestation, package type, and digest. It also

@@ -15,8 +15,9 @@ The macOS DMG includes an Applications shortcut, a Finder layout and
 installation instructions. Desktop includes a fine-grained and classic PAT
 permission guide, resource-specific read-only access validation, and signed
 application update checks. The CLI provides equivalent access probes and
-verified update checks, downloads and file verification. Update installation
-remains a separate user action.
+verified update checks, downloads and file verification. Desktop **Install
+update** and `ghrunner update install` verify and install a release without a
+manual installation step. Versions before this one need one manual upgrade.
 
 Use the desktop or CLI to manage GitHub Cloud profiles, discover repositories,
 organizations and runners, check the encrypted local database, back up profile

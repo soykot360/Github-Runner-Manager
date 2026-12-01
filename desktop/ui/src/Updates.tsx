@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, InlineLoading, InlineNotification, Select, SelectItem } from '@carbon/react';
-import { Browser } from '@wailsio/runtime';
+import { Application, Browser } from '@wailsio/runtime';
 import { api } from './backend';
 import type { UpdatePreferences, UpdateResult } from './backend';
 
@@ -11,7 +11,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
   const [result, setResult] = useState<UpdateResult>();
   const [failure, setFailure] = useState('');
   const [operation, setOperation] = useState('');
-  const [failedAction, setFailedAction] = useState<'check' | 'download' | 'verify'>();
+  const [failedAction, setFailedAction] = useState<'check' | 'install' | 'download' | 'verify'>();
   const running = useRef(false);
   const reportError = (value: unknown) => setFailure(value instanceof Error ? value.message : String(value));
   const loadPreferences = useCallback(async () => {
@@ -28,18 +28,21 @@ export function Updates({ current, request, onAvailable }: { current: string; re
 
   useEffect(() => { void loadPreferences(); }, [loadPreferences]);
 
-  const run = useCallback(async (action: 'check' | 'download' | 'verify') => {
+  const run = useCallback(async (action: 'check' | 'install' | 'download' | 'verify') => {
     if (running.current) return;
     running.current = true;
     setFailure('');
     setFailedAction(undefined);
-    setOperation(action === 'download' ? 'Downloading and verifying package…' :
+    setOperation(action === 'install' ? 'Downloading, verifying and installing. The app restarts when it finishes…' :
+      action === 'download' ? 'Downloading and verifying package…' :
       action === 'verify' ? 'Verifying selected package…' : 'Checking and authenticating releases…');
     try {
-      const reply = action === 'check' ? await api.checkUpdate() : await api.updatePackage(action === 'download');
+      const reply = action === 'check' ? await api.checkUpdate() :
+        action === 'install' ? await api.installUpdate() : await api.updatePackage(action === 'download');
       if (reply.status) {
         setResult(reply);
         if (action !== 'verify') onAvailable(reply.status === 'available' && !reply.artifact_verified);
+        if (reply.status === 'installed') await Application.Quit();
       }
     } catch (error) {
       setFailedAction(action);
@@ -101,8 +104,10 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       {prefs && <Button kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>}
       {failedAction && <Button kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
       {result?.artifact && <>
+        {result.status === 'available' && failedAction !== 'install' &&
+          <Button kind="tertiary" disabled={!!operation} onClick={() => void run('install')}>Install update</Button>}
         {result.status === 'available' && !result.artifact_verified && !failedAction &&
-          <Button kind="tertiary" disabled={!!operation} onClick={() => void run('download')}>Download update</Button>}
+          <Button kind="ghost" disabled={!!operation} onClick={() => void run('download')}>Download only</Button>}
         <Button kind="ghost" onClick={() => void Browser.OpenURL(result.release_url ?? install)}>View release notes</Button>
       </>}
     </div>
@@ -114,10 +119,10 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       {result.status === 'unsupported_platform' && <p>Package selection is unavailable for this operating system or architecture.</p>}
       {result.status === 'no_compatible_package' && <p>The selected channel has newer releases without a compatible package.</p>}
       {result.artifact && <>
-        <h2>{result.artifact_verified ? 'Verified package ready to install' : 'Update available'} · {result.version}</h2>
+        <h2>{result.status === 'installed' ? 'Update installed' : result.artifact_verified ? 'Verified package' : 'Update available'} · {result.version}</h2>
         <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB{result.published && Date.parse(result.published) > 0 && ' · Published ' + new Date(result.published).toLocaleDateString()}</p>
         <p>Release signatures and build provenance verified. {result.native_signing && ' ' + result.native_signing + '.'}</p>
-        {result.path && <p>Verified file <code>{result.path}</code>. Install it using the platform instructions. System-wide changes require your approval.</p>}
+        {result.path && <p>Verified file <code>{result.path}</code>.</p>}
         <Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button>
         {result.notes && <details><summary>Release notes</summary><p className="release-notes">{result.notes}</p></details>}
       </>}

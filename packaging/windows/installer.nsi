@@ -48,6 +48,7 @@ Section "Uninstall"
   !include "${DELETE_PAYLOAD}"
   Delete "$SMPROGRAMS\GitHub Runner Manager.lnk"
   Delete "$INSTDIR\uninstall.exe"
+  RMDir /r "$INSTDIR\.ghrunner-previous"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd

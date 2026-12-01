@@ -11,7 +11,7 @@ import (
 )
 
 func updateCommand() *cobra.Command {
-	command := &cobra.Command{Use: "update", Short: "Check and verify GitHub Runner Manager application updates"}
+	command := &cobra.Command{Use: "update", Short: "Check, verify and install GitHub Runner Manager application updates"}
 	var channel string
 	command.PersistentFlags().StringVar(&channel, "channel", "", "Override the configured stable or beta channel")
 	for _, sub := range []struct {
@@ -19,6 +19,7 @@ func updateCommand() *cobra.Command {
 		args       cobra.PositionalArgs
 	}{
 		{"check", "Check for a newer authenticated application release", cobra.NoArgs},
+		{"install", "Download, verify and install the newest release over this one", cobra.NoArgs},
 		{"download DIRECTORY", "Download and verify the compatible CLI package", cobra.ExactArgs(1)},
 		{"verify FILE", "Verify a local file against its signed release", cobra.ExactArgs(1)},
 	} {
@@ -46,6 +47,8 @@ func updateCommand() *cobra.Command {
 				}
 				if cmd.Name() == "download" {
 					result, err = appupdate.Download(ctx, result, args[0])
+				} else if cmd.Name() == "install" && result.Status == "available" {
+					result, err = appupdate.Install(ctx, result, "cli")
 				}
 				if err != nil {
 					return err

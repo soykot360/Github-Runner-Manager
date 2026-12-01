@@ -33,7 +33,8 @@ contents are external input.
 | Substituted upstream runner | Pinned SHA-256 and byte length, restricted HTTPS redirect targets, bounded extraction and rooted file writes. | A reviewed update is needed when the upstream pin becomes obsolete. |
 | Malicious job or runner process | The preview stages files without starting a service or executing jobs. | A manually started runner has its configured OS account's access. Keep workloads isolated from the manager and its credentials. |
 | Stolen portable backup | Argon2id derives the backup key. AES-GCM authenticates and encrypts profile metadata. | Weak passphrases remain susceptible to offline guesses. The backup does not include vault credentials. |
-| Substituted manager package | Production CI attaches GitHub build provenance to preview files. The installation guide pins verification to the repository, workflow and source commit. | Automatic updates, authenticated release channels and Cosign release signatures are pending. |
+| Substituted manager package | Production CI attaches GitHub build provenance to preview files. The installation guide pins verification to the repository, workflow and source commit. | Native signing trust is limited to the disclosed platform signatures. |
+| Update installation misuse | The installer downloads into a private directory and accepts only bytes matching the signed manifest of a newer release. On Ubuntu the root process repeats the release verification and ignores proxy settings. | A process running as the same user can replace user-writable copies of the app without the updater. |
 
 For stable acceptance, the daemon and privileged helper must enforce caller
 identity and typed authorization at their native IPC boundaries. Runner

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -25,7 +26,13 @@ import (
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	if err := command().ExecuteContext(ctx); err != nil {
+	var err error
+	if len(os.Args) == 4 && os.Args[1] == "--system-update" {
+		err = appupdate.RunSystemUpdate(ctx, buildinfo.Version, os.Args[3], os.Args[2], "cli")
+	} else {
+		err = command().ExecuteContext(ctx)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -67,6 +67,15 @@ func (c *Console) UpdatePackage(ctx context.Context, download bool) (appupdate.R
 	return appupdate.Download(ctx, result, path)
 }
 
+// InstallUpdate relaunches the updated Desktop. The UI then closes this process.
+func (c *Console) InstallUpdate(ctx context.Context) (appupdate.Result, error) {
+	result, err := c.CheckUpdate(ctx)
+	if err != nil || result.Status != "available" {
+		return result, err
+	}
+	return appupdate.Install(ctx, result, "desktop")
+}
+
 func (c *Console) BrowserAuthorizationConfigured() bool {
 	return accounts.DeviceConfigured()
 }
