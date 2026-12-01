@@ -57,3 +57,26 @@ func TestClassifyGitHubAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestIdentityReportsLimitedDiscoveryWithoutRejectingConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprint(w, `{"id":1,"login":"tester"}`)
+		case "/user/repos":
+			fmt.Fprint(w, "[]")
+		case "/user/orgs":
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected probe %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client := &Client{base: server.URL, token: "test-token", http: server.Client()}
+	report, err := client.ValidateAccess(context.Background(), "identity", "", "")
+	if err != nil || len(report.Capabilities) < 3 || report.Capabilities[1].Status != "available" ||
+		report.Capabilities[2].Status != "missing_permission" {
+		t.Fatalf("limited discovery did not produce the expected report: %+v, %v", report, err)
+	}
+}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.1.0-beta.2
+
+- Connect a named GitHub CLI account and host without persisting a second
+  credential. Add opt-in device authorization for configured OAuth Apps.
+- Simplify token validation, copy permission recommendations, rename profiles,
+  and choose a default account in Desktop or CLI.
+- Search visible repositories and organizations when selecting a runner target.
+
 ## 0.1.0-beta.1
 
 - Add drag-and-drop macOS installation with a Finder layout.

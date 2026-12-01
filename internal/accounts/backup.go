@@ -107,17 +107,17 @@ func (p *Profiles) restoreProfiles(ctx context.Context, profiles []state.Account
 	if err != nil {
 		return 0, err
 	}
-	identities := make(map[string]int64, len(current))
+	identities := make(map[string]state.Account, len(current))
 	for _, profile := range current {
-		identities[profile.ID] = profile.GitHubID
+		identities[profile.ID] = profile
 	}
 	add := make([]state.Account, 0, len(profiles))
 	for _, profile := range profiles {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		if id, exists := identities[profile.ID]; exists {
-			if id != profile.GitHubID {
+		if identity, exists := identities[profile.ID]; exists {
+			if identity.GitHubID != profile.GitHubID || identity.Host != profile.Host || identity.Method != profile.Method {
 				return 0, errors.New("a backup profile conflicts with an existing GitHub identity")
 			}
 			continue
@@ -152,6 +152,13 @@ func validateProfiles(profiles []state.Account) error {
 			strings.TrimSpace(profile.Login) == "" || len(profile.Login) > 100 ||
 			strings.ContainsAny(profile.Login, "\x00\r\n") {
 			return errors.New("backup contains an invalid profile")
+		}
+		if !NameValid(profile.DisplayName) {
+			return errors.New("backup contains an invalid local profile name")
+		}
+		if profile.Method == "gh" && !validCLISelection(profile.Host, profile.Login) ||
+			profile.Method != "gh" && (profile.Method != "" || profile.Host != "") {
+			return errors.New("backup contains an invalid account provider")
 		}
 		if _, exists := seen[profile.ID]; exists {
 			return errors.New("backup contains a duplicate profile ID")

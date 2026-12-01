@@ -104,3 +104,62 @@ func TestIntegrityCheckDetectsTamperedPage(t *testing.T) {
 		t.Fatal("integrity check accepted a tampered page")
 	}
 }
+
+func TestAccountPreferencesPersistAndDefaultMoves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	key := bytes.Repeat([]byte{42}, 32)
+	db, err := Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"one", "two"} {
+		if err := db.AddAccount(Account{ID: id, Login: id, GitHubID: 50}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.RenameAccount("one", "On-call"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"one", "two"} {
+		if err := db.SetDefaultAccount(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	items, err := db.Accounts()
+	if err != nil || len(items) != 2 || items[0].DisplayName != "On-call" || items[0].Default || !items[1].Default {
+		t.Fatalf("preferences: %+v, %v", items, err)
+	}
+}
+
+func TestPreviewSchemaMigratesWithoutChangingProfileIdentity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "previous.db")
+	key := bytes.Repeat([]byte{12}, 32)
+	db, err := Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.exec("DROP TABLE accounts; " + accountSchema + "INSERT INTO accounts(id, login, github_id) VALUES('saved-id','saved-login',12);")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Accounts()
+	if err != nil || len(rows) != 1 || rows[0] != (Account{ID: "saved-id", Login: "saved-login", GitHubID: 12}) {
+		t.Fatalf("earlier profile changed during migration: %#v, %v", rows, err)
+	}
+}

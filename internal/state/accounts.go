@@ -24,15 +24,32 @@ import (
 )
 
 type Account struct {
-	ID       string `json:"id"`
-	Login    string `json:"login"`
-	GitHubID int64  `json:"github_id"`
+	ID          string `json:"id"`
+	Login       string `json:"login"`
+	GitHubID    int64  `json:"github_id"`
+	Host        string `json:"host,omitempty"`
+	Method      string `json:"method,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	Default     bool   `json:"default,omitempty"`
 }
 
 type DB struct {
 	mu sync.Mutex
 	db *C.sqlite3
 }
+
+const profileMigration = `
+ALTER TABLE accounts ADD COLUMN host TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN method TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 2;
+`
+
+const accountPreferences = `
+ALTER TABLE accounts ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE accounts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1));
+CREATE UNIQUE INDEX accounts_one_default ON accounts(is_default) WHERE is_default = 1;
+PRAGMA user_version = 3;
+`
 
 const accountSchema = `
 CREATE TABLE accounts (
@@ -120,7 +137,17 @@ func (d *DB) initialize(key []byte) error {
 		if err := d.exec(accountSchema); err != nil {
 			return err
 		}
+		fallthrough
 	case 1:
+		if err := d.exec(profileMigration); err != nil {
+			return err
+		}
+		fallthrough
+	case 2:
+		if err := d.exec(accountPreferences); err != nil {
+			return err
+		}
+	case 3:
 	default:
 		return fmt.Errorf("unsupported database schema version %d", int(current))
 	}
@@ -199,7 +226,7 @@ func (d *DB) insertAccount(account Account) error {
 	if account.ID == "" || account.Login == "" || account.GitHubID <= 0 {
 		return errors.New("account ID, login and GitHub identity are required")
 	}
-	stmt, err := d.prepare("INSERT INTO accounts(id, login, github_id) VALUES(?, ?, ?)")
+	stmt, err := d.prepare("INSERT INTO accounts(id, login, github_id, host, method, display_name) VALUES(?, ?, ?, ?, ?, ?)")
 	if err != nil {
 		return err
 	}
@@ -213,6 +240,15 @@ func (d *DB) insertAccount(account Account) error {
 	if rc := C.sqlite3_bind_int64(stmt, 3, C.sqlite3_int64(account.GitHubID)); rc != C.SQLITE_OK {
 		return databaseError("bind GitHub ID", rc)
 	}
+	if err := bindText(stmt, 4, account.Host); err != nil {
+		return err
+	}
+	if err := bindText(stmt, 5, account.Method); err != nil {
+		return err
+	}
+	if err := bindText(stmt, 6, account.DisplayName); err != nil {
+		return err
+	}
 	if rc := C.sqlite3_step(stmt); rc != C.SQLITE_DONE {
 		return databaseError("add account", rc)
 	}
@@ -222,7 +258,7 @@ func (d *DB) insertAccount(account Account) error {
 func (d *DB) Accounts() ([]Account, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	stmt, err := d.prepare("SELECT id, login, github_id FROM accounts ORDER BY login, id")
+	stmt, err := d.prepare("SELECT id, login, github_id, host, method, display_name, is_default FROM accounts ORDER BY login, id")
 	if err != nil {
 		return nil, err
 	}
@@ -236,11 +272,60 @@ func (d *DB) Accounts() ([]Account, error) {
 			accounts = append(accounts, Account{
 				ID: textColumn(stmt, 0), Login: textColumn(stmt, 1),
 				GitHubID: int64(C.sqlite3_column_int64(stmt, 2)),
+				Host:     textColumn(stmt, 3), Method: textColumn(stmt, 4),
+				DisplayName: textColumn(stmt, 5), Default: C.sqlite3_column_int(stmt, 6) == 1,
 			})
 		default:
 			return nil, databaseError("list accounts", rc)
 		}
 	}
+}
+
+func (d *DB) RenameAccount(id, name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.updateAccount("UPDATE accounts SET display_name = ? WHERE id = ?", name, id)
+}
+
+func (d *DB) SetDefaultAccount(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.db == nil {
+		return errors.New("database is closed")
+	}
+	if err := d.exec("BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	defer d.exec("ROLLBACK")
+	if err := d.exec("UPDATE accounts SET is_default = 0 WHERE is_default = 1"); err != nil {
+		return err
+	}
+	if id != "" {
+		if err := d.updateAccount("UPDATE accounts SET is_default = 1 WHERE id = ?", id); err != nil {
+			return err
+		}
+	}
+	return d.exec("COMMIT")
+}
+
+func (d *DB) updateAccount(query string, values ...string) error {
+	stmt, err := d.prepare(query)
+	if err != nil {
+		return err
+	}
+	defer C.sqlite3_finalize(stmt)
+	for index, value := range values {
+		if err := bindText(stmt, C.int(index+1), value); err != nil {
+			return err
+		}
+	}
+	if rc := C.sqlite3_step(stmt); rc != C.SQLITE_DONE {
+		return databaseError("update account", rc)
+	}
+	if C.sqlite3_changes(d.db) == 0 {
+		return errors.New("account not found")
+	}
+	return nil
 }
 
 func (d *DB) RemoveAccount(id string) error {

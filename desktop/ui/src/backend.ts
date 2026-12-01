@@ -1,6 +1,9 @@
 import { Call } from '@wailsio/runtime';
 
-export type Account = { id: string; login: string; github_id: number };
+export type Account = { id: string; login: string; github_id: number; host?: string; method?: string; display_name?: string; default?: boolean };
+export type DevicePrompt = {id: string; user_code: string; expires_at: string};
+type NativeCall<T> = ReturnType<typeof Call.ByName> & Promise<T>;
+export type CLISession = {host: string; login: string; state: string; active: boolean};
 export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'packages' | 'updates';
 export type InventoryView = 'repositories' | 'organizations' | 'runners' | 'groups';
 export type InventoryItem = {
@@ -60,7 +63,14 @@ export const api = {
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,
   checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,
   accounts: () => Call.ByName(service + '.Accounts') as Promise<Account[]>,
+  browserConfigured: () => Call.ByName(service + '.BrowserAuthorizationConfigured') as Promise<boolean>,
+  browserStart: (privateRepos: boolean) => Call.ByName(service + '.StartBrowserAuthorization', privateRepos) as NativeCall<DevicePrompt>,
+  browserFinish: (id: string) => Call.ByName(service + '.FinishBrowserAuthorization', id) as NativeCall<Account>,
+  cliSessions: () => Call.ByName(service + '.CLISessions') as Promise<CLISession[]>,
+  connectCLI: (host: string, login: string) => Call.ByName(service + '.ConnectCLI', host, login) as Promise<Account>,
   add: (token: string) => Call.ByName(service + '.AddAccount', token) as Promise<Account>,
+  rename: (id: string, name: string) => Call.ByName(service + '.RenameAccount', id, name) as Promise<void>,
+  setDefault: (id: string) => Call.ByName(service + '.SetDefaultAccount', id) as Promise<void>,
   remove: (id: string) => Call.ByName(service + '.RemoveAccount', id) as Promise<void>,
   rotate: (id: string, token: string) => Call.ByName(service + '.RotateAccount', id, token) as Promise<void>,
   verify: (id: string) => Call.ByName(service + '.VerifyAccount', id) as Promise<{login: string; id: number}>,
