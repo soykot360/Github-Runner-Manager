@@ -53,6 +53,7 @@ func command() *cobra.Command {
 		groupsCommand(&profile),
 		databaseCommand(),
 		backupCommand(),
+		updateCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository, organization or enterprise runners",
@@ -188,6 +189,33 @@ func accountCommand(selected *string) *cobra.Command {
 				return p.Remove(args[0])
 			})
 		}},
+		&cobra.Command{
+			Use: "check-access SCOPE [OWNER [REPOSITORY]]", Args: cobra.RangeArgs(1, 3),
+			Short: "Probe identity and read-only GitHub access without changing any runner",
+			RunE: func(cmd *cobra.Command, args []string) error {
+				var owner, repo string
+				switch {
+				case args[0] == "identity" && len(args) == 1:
+				case args[0] == "repo" && len(args) == 3:
+					owner, repo = args[1], args[2]
+				case (args[0] == "org" || args[0] == "enterprise") && len(args) == 2:
+					owner = args[1]
+				default:
+					return errors.New("use identity, repo OWNER REPOSITORY, org ORGANIZATION, or enterprise SLUG")
+				}
+				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
+				defer cancel()
+				client, err := githubClient(ctx, *selected)
+				if err != nil {
+					return err
+				}
+				report, err := client.ValidateAccess(ctx, args[0], owner, repo)
+				if err != nil {
+					return err
+				}
+				return output(cmd, report)
+			},
+		},
 		&cobra.Command{Use: "verify", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()

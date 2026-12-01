@@ -14,7 +14,7 @@ updates:
       - dependency-type: all
     groups:
       native-security-go:
-        patterns: ["github.com/wailsapp/*", "github.com/gofrs/flock", "github.com/*/go-keyring", "github.com/danieljoos/*", "github.com/godbus/*", "github.com/go-ole/*", "github.com/ebitengine/purego", "golang.org/x/crypto", "golang.org/x/sys", "golang.org/x/term"]
+        patterns: ["github.com/sigstore/*", "github.com/theupdateframework/*", "github.com/in-toto/*", "github.com/wailsapp/*", "github.com/gofrs/flock", "github.com/*/go-keyring", "github.com/danieljoos/*", "github.com/godbus/*", "github.com/go-ole/*", "github.com/ebitengine/purego", "golang.org/x/crypto", "golang.org/x/sys", "golang.org/x/term"]
         update-types: [minor, patch]
       cli-flags:
         patterns: ["github.com/spf13/pflag"]
@@ -66,4 +66,15 @@ updates:
     commit-message:
       prefix: fix
       prefix-development: chore
+      include: scope
+  - package-ecosystem: pip
+    directory: "/packaging/macos"
+    schedule:
+      interval: cron
+      cronjob: "27 4 * * *"
+    open-pull-requests-limit: 3
+    rebase-strategy: auto
+    labels: [dependencies]
+    commit-message:
+      prefix: build
       include: scope

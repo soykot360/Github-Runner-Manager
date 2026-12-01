@@ -56,6 +56,10 @@ codesign --force --sign - --timestamp=none --identifier io.github.soykot360.ghru
 
 suffix="${version}_macos_${architecture}"
 tar -C "$work" -czf "$work/ghrunner-cli_$suffix.tar.gz" ghrunner-cli
+ln -s /Applications "$work/image/Applications"
+printf '%s\n' 'Drag GitHub Runner Manager to Applications.' \
+    'Open the app from Applications, then eject this disk image.' > "$work/image/Drag App to Applications.txt"
+"${GHRUNNER_DMG_PYTHON:-python3}" "$repository/packaging/macos/finder-layout.py" "$work/image"
 hdiutil create -fs HFS+ -format UDZO -volname 'GitHub Runner Manager' -srcfolder "$work/image" "$work/ghrunner-desktop_$suffix.dmg"
 mv "$work/ghrunner-cli_$suffix.tar.gz" "$work/ghrunner-desktop_$suffix.dmg" "$dist/"
 install -m644 "$GHRUNNER_SQLCIPHER_NOTICES/native-sqlcipher.cdx.json" "$dist/"

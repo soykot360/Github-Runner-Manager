@@ -24,6 +24,8 @@ On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory 
 
 ## Connect a GitHub Cloud account
 
+See [token permissions and troubleshooting](docs/authentication.md) and [application updates](docs/updates.md).
+
 ```sh
 ./ghrunner account add
 ./ghrunner account list

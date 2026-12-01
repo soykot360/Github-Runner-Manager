@@ -16,6 +16,7 @@ CI_FILES = {f".github/workflows/{name}" for name in WORKFLOWS}
 ACTIONS = {"actions/checkout", "actions/setup-go", "actions/setup-node", "actions/upload-artifact",
            "actions/download-artifact", "actions/dependency-review-action"}
 GO_REVIEW = (
+    "github.com/sigstore/", "github.com/theupdateframework/", "github.com/in-toto/",
     "github.com/wailsapp/", "github.com/zalando/go-keyring", "github.com/danieljoos/wincred",
     "github.com/godbus/", "github.com/go-ole/", "github.com/ebitengine/purego", "github.com/gofrs/flock",
     "golang.org/x/crypto", "golang.org/x/sys", "golang.org/x/term",

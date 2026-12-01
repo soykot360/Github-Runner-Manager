@@ -152,3 +152,38 @@ code {
     color-scheme: dark;
   }
 }
+
+.credential-wizard, .update-settings {
+  display: grid;
+  gap: .9rem;
+}
+
+.token-help summary {
+  cursor: pointer;
+  padding: .5rem 0;
+  color: var(--cds-link-primary);
+}
+
+.token-help summary svg {
+  margin-inline-end: .35rem;
+  vertical-align: middle;
+}
+
+.permission-list > div, .capability-list > li {
+  margin: .65rem 0;
+  padding: .5rem 0;
+  border-block-start: 1px solid var(--cds-border-subtle);
+}
+
+.permission-list dt {
+  font-weight: 600;
+}
+
+.permission-list dd {
+  margin: .25rem 0;
+}
+
+.release-notes {
+  white-space: pre-wrap;
+  margin-block: .5rem;
+}

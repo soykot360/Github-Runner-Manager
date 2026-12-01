@@ -79,37 +79,46 @@ func (c *Client) Get(ctx context.Context, endpoint string, dst any) error {
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, expectedStatus int, dst any) error {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(endpoint, "//") {
-		return errors.New("invalid GitHub API endpoint")
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, nil)
+	body, _, err := c.exchange(ctx, method, endpoint, expectedStatus)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
-	req.Header.Set("User-Agent", "ghrunner-development")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("GitHub request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != expectedStatus {
-		return fmt.Errorf("GitHub API HTTP %d; check credentials, access or rate limits", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
-	if err != nil {
-		return err
-	}
-	if len(body) > maxResponse {
-		return errors.New("GitHub response exceeds size limit")
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
 		return errors.New("invalid GitHub response")
 	}
 	return nil
+}
+
+func (c *Client) exchange(ctx context.Context, method, endpoint string, expectedStatus int) ([]byte, http.Header, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(endpoint, "//") {
+		return nil, nil, errors.New("invalid GitHub API endpoint")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
+	req.Header.Set("User-Agent", "GitHub-Runner-Manager")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("GitHub connection failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != expectedStatus {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		return nil, resp.Header, &AccessError{HTTP: resp.StatusCode, Status: accessStatus(resp.StatusCode, resp.Header, body)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return nil, resp.Header, err
+	}
+	if len(body) > maxResponse {
+		return nil, resp.Header, errors.New("GitHub response exceeds size limit")
+	}
+	return body, resp.Header, nil
 }
 
 func (c *Client) List(ctx context.Context, endpoint string, runners bool) ([]json.RawMessage, error) {
