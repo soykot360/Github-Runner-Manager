@@ -20,12 +20,13 @@ mkdir debian
 printf 'Source: github-runner-manager\nSection: utils\nPriority: optional\nMaintainer: GitHub Runner Manager contributors\n' > debian/control
 
 make_package() {
-    local name=$1 executable=$2 description=$3 stage dependencies
+    local name=$1 executable=$2 description=$3 recommends=gnome-keyring stage dependencies
     stage="$work/$name"
     install -Dm755 "$dist/$executable" "$stage/usr/bin/$executable"
     install -Dm644 "$repository/LICENSE" "$stage/usr/share/doc/$name/copyright"
     install -Dm644 "$dist/third-party-notices.tar.gz" "$stage/usr/share/doc/$name/third-party-notices.tar.gz"
     if [[ "$name" = ghrunner-desktop ]]; then
+        recommends+=', pkexec'
         install -Dm644 "$repository/desktop/branding/icon-256.png"             "$stage/usr/share/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png"
         install -Dm644 "$repository/packaging/ubuntu/io.github.soykot360.GitHubRunnerManager.desktop" \
             "$stage/usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop"
@@ -41,7 +42,7 @@ Priority: optional
 Architecture: $architecture
 Maintainer: GitHub Runner Manager contributors <github+package@users.noreply.github.com>
 Depends: ${dependencies#shlibs:Depends=}, ca-certificates
-Recommends: gnome-keyring
+Recommends: $recommends
 Homepage: https://github.com/soykot360/Github-Runner-Manager
 Description: $description
  Development preview for account discovery and verified runner staging.

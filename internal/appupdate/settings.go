@@ -72,24 +72,35 @@ func checkReplay(ctx context.Context, channel, current string) error {
 	})
 }
 
-func modifySettings(ctx context.Context, modify func(*settings) (bool, error)) error {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return err
+func settingsDirectory() (string, error) {
+	dir := "/var/lib/github-runner-manager/updates"
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		if runtime.GOOS == "windows" && filepath.IsAbs(os.Getenv("LOCALAPPDATA")) {
+			base = os.Getenv("LOCALAPPDATA")
+		}
+		dir = filepath.Join(base, "GitHubRunnerManager", "updates")
 	}
-	if runtime.GOOS == "windows" && filepath.IsAbs(os.Getenv("LOCALAPPDATA")) {
-		base = os.Getenv("LOCALAPPDATA")
-	}
-	dir := filepath.Join(base, "GitHubRunnerManager", "updates")
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return "", err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
-		return errors.New("updates require a private settings directory")
+		return "", errors.New("updates require a private settings directory")
+	}
+	return dir, nil
+}
+
+func modifySettings(ctx context.Context, modify func(*settings) (bool, error)) error {
+	dir, err := settingsDirectory()
+	if err != nil {
+		return err
 	}
 	lock := flock.New(filepath.Join(dir, "preferences.lock"))
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)

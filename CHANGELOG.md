@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Install verified updates from Desktop and with `ghrunner update install`,
+  without a manual installation step. Replacements that fail are rolled back,
+  except for DEB packages managed by APT.
+- Select the portable package for Windows x64 folders that were not installed
+  by the installer.
+
 ## 0.1.0-beta.3
 
 - Verify updates via public GitHub release metadata when the anonymous REST
