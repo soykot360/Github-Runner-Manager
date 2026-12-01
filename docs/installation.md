@@ -50,6 +50,8 @@ For the CLI, extract the matching `ghrunner-cli_*.tar.gz`, run
 `./ghrunner-cli/ghrunner version`. Copy the executable to a directory on your
 user PATH if desired. To uninstall, remove the app and the CLI copy.
 
+![The mounted macOS beta DMG in Finder showing the app, Applications shortcut and drag-and-drop instructions](images/macos-dmg-finder.png)
+
 ## Ubuntu 26.04
 
 Choose both DEBs for your architecture, `amd64` or `arm64`. Install the
