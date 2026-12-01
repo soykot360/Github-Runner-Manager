@@ -41,3 +41,5 @@ func compatibleHost(ctx context.Context) bool {
 		return false
 	}
 }
+
+func installedProduct(product string) string { return product }

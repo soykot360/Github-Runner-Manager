@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
 )
@@ -25,6 +27,12 @@ var frontend embed.FS
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println(buildinfo.Version)
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "--system-update" {
+		if err := appupdate.RunSystemUpdate(context.Background(), buildinfo.Version, os.Args[3], os.Args[2], "desktop"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if err := launch(); err != nil {

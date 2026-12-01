@@ -42,7 +42,7 @@ operating-system service are planned work.
 - Treat staged runner working folders as ordinary files on the host. Protect
   them separately with OS access controls and disk encryption.
 
-Use [Application updates](updates.md) to check, download and verify packages.
+Use [Application updates](updates.md) to check, verify and install releases.
 
 ## First connection
 

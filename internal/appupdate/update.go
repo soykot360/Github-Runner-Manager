@@ -113,7 +113,7 @@ func platformKey(goos, arch string) string {
 }
 
 func packageFor(goos, arch, product, version string) string {
-	if arch != "amd64" && arch != "arm64" || (product != "desktop" && product != "cli") {
+	if arch != "amd64" && arch != "arm64" || product != "desktop" && product != "cli" && (product != "portable" || goos != "windows") {
 		return ""
 	}
 	name := "ghrunner-" + product + "_" + version + "_"
@@ -125,8 +125,8 @@ func packageFor(goos, arch, product, version string) string {
 		}
 		return name + "macos_" + arch + ext
 	case "windows":
-		if product == "desktop" && arch == "arm64" {
-			return "ghrunner-portable_" + version + "_windows_arm64.zip"
+		if product == "portable" || product == "desktop" && arch == "arm64" {
+			return "ghrunner-portable_" + version + "_windows_" + arch + ".zip"
 		}
 		ext := ".zip"
 		if product == "desktop" {
@@ -170,7 +170,11 @@ func copyPayload(writer io.Writer, reader io.Reader, size int64, digest string) 
 }
 
 func httpClient() *http.Client {
-	return &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
+		transport.Proxy = nil
+	}
+	return &http.Client{Transport: transport, Timeout: 3 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) < 5 && req.URL.Scheme == "https" && req.URL.User == nil && req.URL.Port() == "" &&
 			(req.URL.Host == "release-assets.githubusercontent.com" || req.URL.Host == "objects.githubusercontent.com") {
 			return nil
@@ -299,6 +303,7 @@ func check(ctx context.Context, client *http.Client, current, channel, product s
 	if channel != "stable" && channel != "beta" {
 		return result, errors.New("update channel must be stable or beta")
 	}
+	product = installedProduct(product)
 	running := "v" + current
 	if !semver.IsValid(running) {
 		return result, errors.New("a versioned application build is required for update checks")
@@ -392,6 +397,10 @@ func VerifyPackage(ctx context.Context, current, channel, product, path string) 
 	}
 	name := filepath.Base(path)
 	tag := packageTag(name, runtime.GOOS, runtime.GOARCH, product)
+	if tag == "" {
+		// An update the app itself offers may be the package for a shared folder.
+		tag = packageTag(name, runtime.GOOS, runtime.GOARCH, installedProduct(product))
+	}
 	if tag == "" || (channel == "stable" && semver.Prerelease(tag) != "") {
 		return Result{}, errors.New("select a package for this system, product and release channel")
 	}
