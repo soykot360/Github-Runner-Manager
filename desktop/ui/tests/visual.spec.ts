@@ -9,12 +9,14 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   accounts: async () => {},
   'runners-picker': async (page) => {
     await openView(page, 'Runners');
+    await expect(page.getByText('linux-build-01', { exact: true })).toBeVisible(); // the local list loads separately and shifts the page
     await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
     await page.getByRole('combobox', { name: 'Repository' }).click();
     await expect(page.getByRole('listbox')).toBeVisible();
   },
   'runners-table': async (page) => {
     await openView(page, 'Runners');
+    await expect(page.getByText('linux-build-01', { exact: true })).toBeVisible(); // the local list loads separately and shifts the page
     await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
     await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
     await page.keyboard.press('ArrowDown');
@@ -29,10 +31,12 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   },
   'runners-local': async (page) => {
     await openView(page, 'Runners');
+    await expect(page.getByText('linux-build-01', { exact: true })).toBeVisible(); // the local list loads separately and shifts the page
     await expect(page.getByRole('table', { name: 'Runners on this computer' })).toBeVisible();
   },
   'add-runner-review': async (page) => {
     await openView(page, 'Runners');
+    await expect(page.getByText('linux-build-01', { exact: true })).toBeVisible(); // the local list loads separately and shifts the page
     await page.getByRole('button', { name: 'Add runner' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByText('Paste a registration token from GitHub').click();

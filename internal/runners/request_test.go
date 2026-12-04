@@ -1,6 +1,7 @@
 package runners
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,10 @@ func TestValidate(t *testing.T) {
 		"invalid runner":  func(r *Request) { r.Target.Scope = "org" },
 		"absolute":        func(r *Request) { r.Workspace = "work" },
 		"at most 20":      func(r *Request) { r.Folders = make([]FolderGrant, 21) },
+	}
+	if runtime.GOOS == "windows" { // host setup is Linux and macOS only; Windows rejects these as not absolute
+		delete(cases, "system location")
+		delete(cases, "manager's own")
 	}
 	for want, mutate := range cases {
 		r := valid()

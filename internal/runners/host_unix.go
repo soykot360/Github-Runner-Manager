@@ -50,16 +50,22 @@ func lookupAccount(name string, adminGroups ...string) (Account, bool, error) {
 	if err != nil {
 		return Account{}, false, err
 	}
-	uid, _ := strconv.Atoi(u.Uid)
-	gid, _ := strconv.Atoi(u.Gid)
-	a := Account{Name: name, UID: uid, GID: gid, Home: u.HomeDir}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return Account{}, false, fmt.Errorf("user %s has an unusable user ID", name) // never fall back to 0, which is root
+	}
+	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	if err != nil {
+		return Account{}, false, fmt.Errorf("user %s has an unusable group ID", name)
+	}
+	a := Account{Name: name, UID: int(uid), GID: int(gid), Home: u.HomeDir}
 	ids, _ := u.GroupIds()
 	for _, id := range ids {
-		n, err := strconv.Atoi(id)
+		n, err := strconv.ParseUint(id, 10, 32)
 		if err != nil {
 			continue
 		}
-		a.Groups = append(a.Groups, n)
+		a.Groups = append(a.Groups, int(n))
 		if g, err := user.LookupGroupId(id); err == nil {
 			for _, admin := range adminGroups {
 				a.Admin = a.Admin || g.Name == admin
