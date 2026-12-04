@@ -225,6 +225,8 @@ go.work.sum
 .env.*
 /desktop/ui/node_modules/
 /desktop/ui/dist/
+/desktop/ui/test-results/
+/desktop/ui/playwright-report/
 /ghrunner
 /ghrunner.exe
 

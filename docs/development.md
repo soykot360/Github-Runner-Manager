@@ -14,6 +14,40 @@ go build -tags desktop,production ./desktop
 actionlint
 ```
 
+## Desktop interface
+
+The interface uses IBM Carbon React components, Carbon tokens and IBM Plex.
+`desktop/ui/src/app.scss` holds the theme, shell and layout rules, and
+`desktop/ui/src/ui.tsx` the shared dialog, notice, empty state and resource
+picker. Follow these rules instead of styling individual screens:
+
+- The Carbon theme lives on `<html>` (`data-theme` for a user choice, the
+  system setting otherwise), so the body, native window and portalled overlays
+  always share it. Use Carbon tokens, never hard-coded colours.
+- The shell fills the window. Only the content area and navigation scroll.
+- Page actions are `md` buttons in a `.toolbar` with one primary action.
+  Table and dialog actions are `sm`. Fields sit in a `.form-row` and wrap.
+- Open dialogs with `Dialog`: it renders on `<body>`, makes the application
+  inert behind it and returns focus to the control that opened it.
+- Pick repositories and organizations with `ResourcePicker`. It searches
+  case-insensitively and renders at most 100 matching options.
+
+The minimum supported window is 760 × 520 points; layouts are tested at that
+size, at the default 1120 × 760 and at 1680 × 1050.
+
+```sh
+npm --prefix desktop/ui run build
+npm --prefix desktop/ui test           # layout, theme, keyboard and axe checks in Chromium and WebKit
+npm --prefix desktop/ui run test:visual  # pixel comparison in the pinned Playwright container (Docker)
+```
+
+Chromium stands in for WebView2 and WebKit for WKWebView and WebKitGTK. The
+tests answer Wails calls with fixtures from `desktop/ui/tests/fixtures.ts`.
+The CI smoke tests still launch the native application on every platform.
+Pixel baselines live in `desktop/ui/tests/__screenshots__`. After an
+intended visual change, run `npm run test:visual -- --update-snapshots=all`,
+then review every changed image before committing it.
+
 The desktop build embeds the frontend bundle. The CLI can be built separately
 with `go build ./cmd/ghrunner`. The CI matrix checks native vault integration,
 SQLCipher, desktop startup, and the staged upstream runner executable.

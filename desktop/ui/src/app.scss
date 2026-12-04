@@ -1,0 +1,360 @@
+@use '@carbon/react' as carbon with ($css--font-face: false);
+
+// Themes live on <html>, not on a wrapper, so <body>, the native window gaps and overlays that
+// Carbon portals into <body> all share the active theme. Carbon already emits the white theme on
+// :root; dark applies when the system asks for it unless the user chose light, or when the user chose dark.
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    @include carbon.theme(carbon.$g100);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  @include carbon.theme(carbon.$g100);
+
+  color-scheme: dark;
+}
+
+// Inline theme for the always-dark application header (Carbon <Theme theme="g100">).
+.cds--g100 {
+  @include carbon.theme(carbon.$g100);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+// The window is the viewport: the shell fills it exactly and only the content area scrolls.
+html, body, #root {
+  block-size: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html {
+  background-color: carbon.$background;
+}
+
+code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.shell {
+  display: grid;
+  block-size: 100%;
+  grid-template:
+    'header header' auto
+    'nav main' minmax(0, 1fr) / 13rem minmax(0, 1fr);
+  color: carbon.$text-primary;
+}
+
+.topbar {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: carbon.$spacing-05;
+  min-block-size: 3rem;
+  padding-inline: carbon.$spacing-05 carbon.$spacing-03;
+  border-block-end: 1px solid carbon.$border-subtle;
+  background-color: carbon.$background;
+  color: carbon.$text-primary;
+
+  @include carbon.type-style('heading-compact-01');
+}
+
+.app-brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: carbon.$spacing-04;
+}
+
+// Carbon ghost buttons use link blue; in the application header they read as plain controls.
+.topbar .cds--btn--ghost {
+  color: carbon.$text-primary;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  min-inline-size: 0;
+  gap: carbon.$spacing-02;
+}
+
+.release-channel {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: carbon.$text-secondary;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @include carbon.type-style('body-compact-01');
+}
+
+.navigation {
+  grid-area: nav;
+  overflow-y: auto;
+  padding-block: carbon.$spacing-05;
+  border-inline-end: 1px solid carbon.$border-subtle-01;
+  background-color: carbon.$layer-01;
+}
+
+.navigation button {
+  display: flex;
+  align-items: center;
+  gap: carbon.$spacing-04;
+  min-block-size: 2.5rem;
+  inline-size: 100%;
+  padding-inline: carbon.$spacing-05;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  background: transparent;
+  color: carbon.$text-secondary;
+  cursor: pointer;
+  text-align: start;
+
+  @include carbon.type-style('body-compact-01');
+}
+
+.navigation button:hover {
+  background-color: carbon.$layer-hover-01;
+  color: carbon.$text-primary;
+}
+
+.navigation button:focus-visible {
+  outline: 2px solid carbon.$focus;
+  outline-offset: -2px;
+}
+
+.navigation button[aria-current='page'] {
+  border-inline-start-color: carbon.$border-interactive;
+  background-color: carbon.$layer-selected-01;
+  color: carbon.$text-primary;
+  font-weight: 600;
+}
+
+.workspace {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: carbon.$spacing-05;
+  min-inline-size: 0;
+  overflow: auto;
+  padding: carbon.$spacing-06 clamp(#{carbon.$spacing-05}, 3vw, #{carbon.$spacing-07});
+  background-color: carbon.$background;
+}
+
+.workspace > * {
+  flex-shrink: 0;
+}
+
+// The heading takes focus when a dialog's opener is gone; it is not in the tab order.
+.workspace h1:focus {
+  outline: none;
+}
+
+.workspace h1 {
+  @include carbon.type-style('heading-04');
+}
+
+.workspace h2, .cds--modal h2.section-title {
+  @include carbon.type-style('heading-03');
+}
+
+.description, .feedback {
+  max-inline-size: 48rem;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('body-01');
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: carbon.$spacing-05;
+  min-inline-size: 0;
+}
+
+// Action bars: buttons keep their natural width and wrap as a group.
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: carbon.$spacing-03;
+}
+
+// Form rows: fields grow and wrap onto new lines. Actions go in a .toolbar below the row.
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: carbon.$spacing-05;
+  max-inline-size: 64rem;
+}
+
+.form-row > .field {
+  flex: 1 1 24rem;
+  min-inline-size: 0;
+}
+
+.form-row > .field--narrow {
+  flex: 0 1 12rem;
+  min-inline-size: 10rem;
+}
+
+.field--account {
+  max-inline-size: 32rem;
+}
+
+.empty-state {
+  display: grid;
+  gap: carbon.$spacing-03;
+  max-inline-size: 40rem;
+  padding: carbon.$spacing-06 0;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('body-01');
+}
+
+.empty-state > .empty {
+  color: carbon.$text-primary;
+
+  @include carbon.type-style('heading-compact-02');
+}
+
+// Resource picker options: owner muted, name emphasised. Long names wrap instead of truncating, so
+// the picker lets its options grow past Carbon's fixed single-line height.
+.resource-picker .cds--list-box__menu-item,
+.resource-picker .cds--list-box__menu-item__option {
+  block-size: auto;
+}
+
+.resource-picker .cds--list-box__menu-item__option {
+  min-block-size: 2.5rem;
+  padding-block: carbon.$spacing-03;
+  white-space: normal;
+}
+
+.resource-option {
+  display: flex;
+  align-items: center;
+  gap: carbon.$spacing-03;
+  min-inline-size: 0;
+}
+
+.resource-option__name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.resource-option__owner {
+  color: carbon.$text-secondary;
+}
+
+.resource-option .cds--tag {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+// Tables keep their columns inside the content area; long names and paths wrap.
+.workspace .cds--data-table-container {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.workspace .cds--data-table td {
+  overflow-wrap: break-word;
+}
+
+.workspace .cds--data-table td.actions-cell {
+  inline-size: 1%;
+}
+
+.actions-cell .toolbar {
+  flex-wrap: nowrap;
+}
+
+.details-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: carbon.$spacing-03 carbon.$spacing-06;
+  margin: 0;
+
+  @include carbon.type-style('body-01');
+}
+
+.details-list dt {
+  color: carbon.$text-secondary;
+}
+
+.details-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.permission-list > div, .capability-list > li {
+  margin-block: carbon.$spacing-03;
+  padding-block: carbon.$spacing-03;
+  border-block-start: 1px solid carbon.$border-subtle;
+}
+
+.permission-list dt {
+  font-weight: 600;
+}
+
+.permission-list dd {
+  margin: carbon.$spacing-02 0;
+}
+
+.capability-list .cds--tag {
+  margin-inline-start: carbon.$spacing-03;
+}
+
+.instructions {
+  padding-inline-start: carbon.$spacing-06;
+  list-style: decimal;
+}
+
+// Programmatic focus target for passive dialogs; it is not in the tab order.
+.dialog-body:focus {
+  outline: none;
+}
+
+.release-notes {
+  white-space: pre-wrap;
+}
+
+// A button (it opens a dialog) shown as a Carbon link inside table cells.
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: carbon.$link-primary;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+
+.link-button:hover {
+  color: carbon.$link-primary-hover;
+  text-decoration: underline;
+}
+
+.link-button:focus-visible {
+  outline: 1px solid carbon.$focus;
+}

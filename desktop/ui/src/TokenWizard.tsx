@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, InlineLoading, InlineNotification, Select, SelectItem, Tag, TextInput } from '@carbon/react';
-import { Information, Launch } from '@carbon/icons-react';
+import { Accordion, AccordionItem, Button, InlineLoading, InlineNotification, PasswordInput, Select, SelectItem, Tag, TextInput } from '@carbon/react';
+import { Launch } from '@carbon/icons-react';
 import { Browser, Clipboard } from '@wailsio/runtime';
 import { api } from './backend';
 import type { AccessReport } from './backend';
@@ -29,10 +29,10 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
   const [owner, setOwner] = useState('');
   const [repo, setRepo] = useState('');
   const [capability, setCapability] = useState('inventory');
-  const [visible, setVisible] = useState(false);
   const [result, setResult] = useState<AccessReport>();
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [clears, setClears] = useState(0);
   const attached = useRef(false);
   useEffect(() => { attached.current = true; return () => { attached.current = false; }; }, []);
   const repository = scope === 'repo' || scope === 'org-repo';
@@ -103,17 +103,17 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
   });
 
   return (
-    <div className="credential-wizard">
+    <div className="stack">
       {!account && <>
         <Select id="token-method" labelText="Authentication method" value={method} disabled={checking}
           onChange={(event) => reset(() => setMethod(event.target.value === 'classic' ? 'classic' : 'fine'))}>
           <SelectItem value="fine" text="Fine-grained personal access token (recommended)" />
           <SelectItem value="classic" text="Personal access token (classic)" />
         </Select>
-        <details className="token-help"><summary><Information size={16} /> Authentication methods</summary>
+        <Accordion><AccordionItem title="About authentication methods">
           <p>Choose a fine-grained token for selected repositories or an organization. A classic token may be required for enterprise runner endpoints and can cover more resources.</p>
           <p>Short-lived runner registration and removal tokens are separate from account credentials. This token form connects to GitHub.com. Use GitHub CLI for a configured enterprise host.</p>
-        </details>
+        </AccordionItem></Accordion>
       </>}
       {(account || scope !== 'identity') && <Select id="token-scope" labelText="Resource to validate" value={scope} disabled={checking}
         onChange={(event) => reset(() => { setScope(event.target.value); setCapability('inventory'); })}>
@@ -125,14 +125,10 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
       </Select>}
       {scope !== 'identity' && <TextInput id="token-owner" disabled={checking} labelText={scope === 'enterprise' ? 'Enterprise slug' : scope === 'org' || scope === 'org-repo' ? 'Organization' : 'Resource owner'} value={owner}
         onChange={(event) => reset(() => setOwner(event.target.value))} />}
-      {repository && <>
-        <TextInput id="token-repository" disabled={checking} labelText="Repository name" value={repo}
-          onChange={(event) => reset(() => setRepo(event.target.value))} />
-
-      </>}
+      {repository && <TextInput id="token-repository" disabled={checking} labelText="Repository name" value={repo}
+        onChange={(event) => reset(() => setRepo(event.target.value))} />}
       {!account && <>
-        <details className="token-help">
-          <summary><Information size={16} /> Token permission guide</summary>
+        <Accordion><AccordionItem title="Token permission guide"><div className="stack">
           <Select id="permission-resource" labelText="Runner scope" value={guide} onChange={(event) => { setGuide(event.target.value); setCapability('inventory'); setCopyStatus(''); }}>
             <SelectItem value="repo" text="Repository" /><SelectItem value="org" text="Organization" /><SelectItem value="enterprise" text="Enterprise Cloud on GitHub.com" />
           </Select>
@@ -150,7 +146,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
           </div>)}</dl>
           {method === 'classic' && guideRepository &&
             <p>GitHub documents <code>repo</code> for this runner endpoint, including public repositories. Fine-grained Administration read limits exposure.</p>}
-          <ol>
+          <ol className="instructions">
             <li>In GitHub, open Settings → Developer settings → Personal access tokens.</li>
             <li>Select {method === 'fine' ? 'Fine-grained tokens' : 'Tokens (classic)'} and generate a new token.</li>
             <li>Use an identifiable name and an expiration appropriate for your work.</li>
@@ -160,15 +156,17 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
           </ol>
           <p>Organizations can require approval or SAML SSO authorization. Rotate credentials before they expire and revoke unused tokens.</p>
           <p>Leave deletion, GitHub secrets, webhooks, keys, billing, package deletion, Copilot, deployment, issues, pull requests, enterprise administration, and Contents write unselected for ordinary runner inventory.</p>
+          <div className="toolbar">
           <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL((guide === 'enterprise' ? 'https://docs.github.com/en/enterprise-cloud@latest/rest/actions/' : docs) +
             ({groups: 'self-hosted-runner-groups', monitor: 'workflow-jobs#list-jobs-for-a-workflow-run', workflow: 'workflows#create-a-workflow-dispatch-event'}[capability] ?? 'self-hosted-runners'))}>Official API permissions</Button>
           <Button size="sm" kind="ghost" onClick={() => void Clipboard.SetText(permissions.map((p) =>
             p.name + ' · ' + p.level + ' · ' + p.classification + '\n' + p.endpoint).join('\n')).then(
             () => setCopyStatus('Permission checklist copied.'), () => setCopyStatus('Clipboard unavailable. You can select and copy the checklist.'))}>Copy permission checklist</Button>
+          </div>
           {copyStatus && <p role="status">{copyStatus}</p>}
-        </details>
-        <Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button>
-        <TextInput type={visible ? 'text' : 'password'} value={token} id="token" labelText="Personal access token"
+        </div></AccordionItem></Accordion>
+        <div><Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button></div>
+        <PasswordInput key={clears} value={token} id="token" labelText="Personal access token" showPasswordLabel="Reveal token" hidePasswordLabel="Hide token"
           autoComplete="off" spellCheck={false} disabled={checking} data-modal-primary-focus
           onChange={(event) => reset(() => {
             const value = event.target.value.trim();
@@ -176,14 +174,15 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
             if (value.startsWith('github_pat_')) setMethod('fine');
             if (value.startsWith('ghp_')) setMethod('classic');
           })} />
-        <Button size="sm" kind="ghost" disabled={!token || checking} onClick={() => reset(() => { onToken(''); setVisible(false); })}>Clear token</Button>
-        <Button size="sm" kind="ghost" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? 'Hide token' : 'Reveal token'}</Button>
+        <div><Button size="sm" kind="ghost" disabled={!token || checking} onClick={() => reset(() => { onToken(''); setClears(clears + 1); })}>Clear token</Button></div>
       </>}
-      {account && <p>For permission requirements and SSO troubleshooting, see the <button type="button" className="cds--link" onClick={() => void Browser.OpenURL('https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/authentication.md')}>GitHub authentication guide</button>.</p>}
+      {account && <p>For permission requirements and SSO troubleshooting, see the <button type="button" className="link-button" onClick={() => void Browser.OpenURL('https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/authentication.md')}>GitHub authentication guide</button>.</p>}
       {!account && <p>Validate the token to discover your account and check basic access. You can check a specific runner scope after connecting.</p>}
-      <Button size="sm" kind="tertiary" disabled={!canProbe || checking} onClick={() => void probe()}>Validate connection and access</Button>
-      {checking && <InlineLoading description="Checking GitHub access…" />}
-      {error && <InlineNotification kind="error" title="GitHub validation failed" subtitle={error} hideCloseButton />}
+      <div className="toolbar">
+        <Button size="sm" kind="tertiary" disabled={!canProbe || checking} onClick={() => void probe()}>Validate connection and access</Button>
+        {checking && <InlineLoading description="Checking GitHub access…" />}
+      </div>
+      {error && <InlineNotification kind="error" lowContrast title="GitHub validation failed" subtitle={error} hideCloseButton />}
       {result && <section aria-label="GitHub capability report" aria-live="polite">
         <p>Authenticated as <strong>{result.user.login}</strong>.</p>
         {result.expires_at && <p>Token expires {new Date(result.expires_at).toLocaleString()}.{Date.parse(result.expires_at) - Date.now() < 7 * 86400000 && ' Rotate this token soon.'}</p>}
