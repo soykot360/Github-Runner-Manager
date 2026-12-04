@@ -1,6 +1,12 @@
 package runners
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// errHostUnsupported explains the Windows gap in both interfaces.
+var errHostUnsupported = errors.New("setting up runners on this computer is not supported on Windows yet; GitHub-side actions still work, and the upstream config.cmd can configure Windows hosts")
 
 // Account is an operating-system user that runs a runner.
 type Account struct {

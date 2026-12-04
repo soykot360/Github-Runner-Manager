@@ -34,6 +34,10 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		var coded *exitError
+		if errors.As(err, &coded) {
+			os.Exit(coded.code)
+		}
 		os.Exit(1)
 	}
 }
@@ -45,6 +49,7 @@ func command() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return invalid(err) })
 	var profile string
 	root.PersistentFlags().StringVar(&profile, "account", "", "Look up GitHub resources using the given account profile ID")
 	root.AddCommand(
@@ -62,6 +67,7 @@ func command() *cobra.Command {
 		databaseCommand(),
 		backupCommand(),
 		updateCommand(),
+		helperCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository, organization or enterprise runners",
@@ -79,7 +85,8 @@ func command() *cobra.Command {
 }
 
 func runnerCommand(profile *string) *cobra.Command {
-	runner := &cobra.Command{Use: "runner", Short: "Inspect runners and prepare runner packages"}
+	runner := &cobra.Command{Use: "runner", Short: "Set up, operate and remove self-hosted runners"}
+	runner.AddCommand(runnerLifecycleCommands(profile)...)
 	pkg := &cobra.Command{Use: "package", Short: "Work with official GitHub Actions runner packages"}
 	pkg.AddCommand(
 		packageCommand("download", "Download and verify the pinned runner archive for this platform", runnerpkg.Download),
@@ -121,7 +128,7 @@ func databaseCommand() *cobra.Command {
 }
 
 func groupsCommand(selected *string) *cobra.Command {
-	group := &cobra.Command{Use: "groups", Short: "Discover GitHub runner groups"}
+	group := &cobra.Command{Use: "groups", Short: "List runner groups and manage their runners and repositories"}
 	group.AddCommand(&cobra.Command{
 		Use:   "list SCOPE TARGET",
 		Short: "List runner groups in an organization or enterprise",
@@ -140,6 +147,7 @@ func groupsCommand(selected *string) *cobra.Command {
 			return output(cmd, groups)
 		},
 	})
+	group.AddCommand(groupMembershipCommands(selected)...)
 	return group
 }
 

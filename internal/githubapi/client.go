@@ -2,6 +2,7 @@
 package githubapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -93,8 +94,13 @@ func (c *Client) Get(ctx context.Context, endpoint string, dst any) error {
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, expectedStatus int, dst any) error {
-	body, _, err := c.exchange(ctx, method, endpoint, expectedStatus)
-	if err != nil {
+	return c.send(ctx, method, endpoint, expectedStatus, nil, dst)
+}
+
+// send performs a request with an optional JSON payload; dst may be nil.
+func (c *Client) send(ctx context.Context, method, endpoint string, expectedStatus int, payload, dst any) error {
+	body, _, err := c.exchange(ctx, method, endpoint, expectedStatus, payload)
+	if err != nil || dst == nil {
 		return err
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
@@ -103,14 +109,25 @@ func (c *Client) request(ctx context.Context, method, endpoint string, expectedS
 	return nil
 }
 
-func (c *Client) exchange(ctx context.Context, method, endpoint string, expectedStatus int) ([]byte, http.Header, error) {
+func (c *Client) exchange(ctx context.Context, method, endpoint string, expectedStatus int, payload any) ([]byte, http.Header, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(endpoint, "//") {
 		return nil, nil, errors.New("invalid GitHub API endpoint")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, nil)
+	var reqBody io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return nil, nil, err
+		}
+		reqBody = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, reqBody)
 	if err != nil {
 		return nil, nil, err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")

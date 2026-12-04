@@ -85,7 +85,7 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 		}
 		prefix = strings.TrimSuffix(endpoint, "/actions/runners")
 	}
-	body, headers, err := c.exchange(ctx, http.MethodGet, "/user", http.StatusOK)
+	body, headers, err := c.exchange(ctx, http.MethodGet, "/user", http.StatusOK, nil)
 	if err != nil {
 		return report, err
 	}
@@ -100,7 +100,7 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 	}
 	report.Capabilities = []Capability{{Feature: "GitHub identity", Status: "available"}}
 	probe := func(feature, endpoint string) {
-		_, headers, err := c.exchange(ctx, http.MethodGet, endpoint, http.StatusOK)
+		_, headers, err := c.exchange(ctx, http.MethodGet, endpoint, http.StatusOK, nil)
 		result := Capability{Feature: feature, Status: "available"}
 		var denied *AccessError
 		switch {
@@ -121,8 +121,8 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 		probe("View organizations", "/user/orgs?per_page=1")
 		report.Capabilities = append(report.Capabilities,
 			Capability{Feature: "View runners and groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
-			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unsupported"},
-			Capability{Feature: "Monitor jobs or manage workflow execution", Status: "unsupported"})
+			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
+			Capability{Feature: "Runner job activity", Status: "unverified", Detail: "Check access to a specific repository"})
 		return report, nil
 	}
 	if scope != "enterprise" {
@@ -135,6 +135,7 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 	if scope != "repo" {
 		probe("Runner group inventory", prefix+"/actions/runner-groups?per_page=1")
 	}
-	report.Capabilities = append(report.Capabilities, Capability{Feature: "Runner lifecycle and workflow mutations", Status: "unsupported"})
+	report.Capabilities = append(report.Capabilities, Capability{Feature: "Register, remove and relabel runners", Status: "unverified", Required: RequiredPermission(scope),
+		Detail: "Read-only probes cannot prove write access. GitHub checks it when a token is requested"})
 	return report, nil
 }

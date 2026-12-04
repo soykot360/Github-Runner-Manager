@@ -4,12 +4,8 @@ package runners
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 )
-
-// errHostUnsupported explains the Windows gap in both interfaces.
-var errHostUnsupported = errors.New("setting up runners on this computer is not supported on Windows yet; GitHub-side actions still work, and the upstream config.cmd can configure Windows hosts")
 
 // NativeHost returns the host implementation for this operating system.
 func NativeHost() Host { return unsupportedHost{} }
