@@ -1,0 +1,309 @@
+//go:build linux || darwin
+
+package runners
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeHost struct {
+	users      map[string]Account
+	created    int
+	grants     map[string]string
+	busy       bool
+	failToken  bool
+	registered []string // env passed to config.sh
+	service    ServiceState
+	dockerAdds int
+}
+
+func newFake() *fakeHost {
+	return &fakeHost{users: map[string]Account{}, grants: map[string]string{}}
+}
+
+func (f *fakeHost) OS() string { return "linux" }
+func (f *fakeHost) LookupUser(name string) (Account, bool, error) {
+	a, ok := f.users[name]
+	return a, ok, nil
+}
+func (f *fakeHost) CreateUser(name, home string) (Account, error) {
+	f.created++
+	a := Account{Name: name, UID: os.Getuid(), GID: os.Getgid(), Home: home}
+	f.users[name] = a
+	return a, nil
+}
+func (f *fakeHost) DeleteUser(a Account) error { delete(f.users, a.Name); return nil }
+func (f *fakeHost) Grant(p string, _ Account, access string) error {
+	f.grants[p] = access
+	return nil
+}
+func (f *fakeHost) Revoke(p string, _ Account, _ string) error { delete(f.grants, p); return nil }
+func (f *fakeHost) CanAccess(_ context.Context, _ Account, p, mode string) bool {
+	if mode == "traverse" {
+		return !strings.HasSuffix(p, "locked")
+	}
+	return mode != "read" || !strings.HasPrefix(p, os.Getenv("HOME")) || f.grants[p] != ""
+}
+func (f *fakeHost) Docker() (DockerInfo, error) {
+	return DockerInfo{Supported: true, Mode: "rootful", Grant: "docker group"}, nil
+}
+func (f *fakeHost) DockerGroup(_ Account, add bool) (bool, error) {
+	if add {
+		f.dockerAdds++
+	}
+	return true, nil
+}
+func (f *fakeHost) MissingDependencies() ([]string, error)              { return nil, nil }
+func (f *fakeHost) InstallDependencies(context.Context, []string) error { return nil }
+func (f *fakeHost) Stage(_ context.Context, dir string) error {
+	return os.WriteFile(filepath.Join(dir, "config.sh"), []byte("#!/bin/sh\n"), 0o755)
+}
+func (f *fakeHost) RunAs(_ context.Context, _ Account, _ string, env []string, name string, args ...string) (string, error) {
+	if name == "./config.sh" {
+		f.registered = append(f.registered, strings.Join(append(env, args...), " "))
+		if f.failToken {
+			return "Http response code: NotFound from 'POST https://api.github.com/actions/runner-registration' " + strings.TrimPrefix(env[0], "ACTIONS_RUNNER_INPUT_TOKEN="), errors.New("exit 1")
+		}
+	}
+	return "", nil
+}
+func (f *fakeHost) InstallService(*Record, Account) error {
+	f.service = ServiceState{Installed: true, Running: true}
+	return nil
+}
+func (f *fakeHost) RemoveService(string) error { f.service = ServiceState{}; return nil }
+func (f *fakeHost) ControlService(_, action string) error {
+	f.service.Running = action == "start" || action == "restart"
+	return nil
+}
+func (f *fakeHost) ServiceState(string) (ServiceState, error) { return f.service, nil }
+func (f *fakeHost) Busy(Account) bool                         { return f.busy }
+func (f *fakeHost) Logs(*Record, int) (string, error) {
+	return "token AABBCCDDEEFFGGHHIIJJKKLLMMNNO in log", nil
+}
+
+const token = "AAAAABBBBBCCCCCDDDDDEEEEEFFFF"
+
+func setupBase(t *testing.T) Request {
+	t.Helper()
+	old := Base
+	Base = t.TempDir()
+	t.Cleanup(func() { Base = old })
+	r := valid()
+	r.Docker = true
+	return r
+}
+
+func TestInstallRetryAndRemove(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	h.failToken = true
+	var seen []Step
+	rec, err := Install(context.Background(), h, req, token, os.Getuid(), func(s Step) { seen = append(seen, s) })
+	if err == nil || !strings.Contains(err.Error(), "registration failed") || strings.Contains(err.Error(), token) {
+		t.Fatalf("Install error = %v; want a redacted registration failure", err)
+	}
+	if rec.step(StepRegister).Status != Failed || rec.step(StepUser).Status != Done || len(seen) == 0 {
+		t.Fatalf("steps after failure = %+v", rec.Steps)
+	}
+	data, _ := os.ReadFile(recordPath(req.Name))
+	if strings.Contains(string(data), token) {
+		t.Fatal("the journal contains the registration token")
+	}
+	if !strings.HasPrefix(h.registered[0], "ACTIONS_RUNNER_INPUT_TOKEN="+token+" --unattended") {
+		t.Fatalf("token must travel in the environment, not as an argument: %s", h.registered[0])
+	}
+
+	other := req
+	other.Labels = []string{"different"}
+	if _, err := Install(context.Background(), h, other, token, os.Getuid(), nil); err == nil || !strings.Contains(err.Error(), "different settings") {
+		t.Fatalf("conflicting setup accepted: %v", err)
+	}
+	if _, err := Install(context.Background(), h, req, "", os.Getuid(), nil); err == nil || !strings.Contains(err.Error(), "registration token is needed") {
+		t.Fatalf("retry without token: %v", err)
+	}
+	h.failToken = false
+	rec, err = Install(context.Background(), h, req, token, os.Getuid(), nil)
+	if err != nil || !rec.Installed || !rec.Complete() || h.created != 1 || h.dockerAdds != 1 {
+		t.Fatalf("retry = %v, installed=%v created=%d docker=%d steps=%+v", err, rec.Installed, h.created, h.dockerAdds, rec.Steps)
+	}
+	if err := Control(context.Background(), h, req.Name, "stop", false, os.Getuid()); err != nil || h.service.Running {
+		t.Fatalf("stop = %v", err)
+	}
+	h.busy = true
+	if err := Control(context.Background(), h, req.Name, "restart", false, os.Getuid()); err == nil || !strings.Contains(err.Error(), "running a job") {
+		t.Fatalf("busy restart allowed: %v", err)
+	}
+	if err := Control(context.Background(), h, req.Name, "restart", false, os.Getuid()+1); err == nil || !strings.Contains(err.Error(), "another user") {
+		t.Fatalf("other user controlled the runner: %v", err)
+	}
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{Unregister: true, Token: token, DeleteUser: true, DeleteWorkspace: true}, os.Getuid(), nil); err == nil {
+		t.Fatal("removed a busy runner without force")
+	}
+	h.busy = false
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{Unregister: true}, os.Getuid(), nil); err == nil || !strings.Contains(err.Error(), "removal token") {
+		t.Fatalf("unregister without a token: %v", err)
+	}
+	rec, err = Remove(context.Background(), h, req.Name, RemoveOptions{Unregister: true, Token: token, DeleteUser: true, DeleteWorkspace: true}, os.Getuid(), nil)
+	if err != nil {
+		t.Fatalf("Remove = %v (%+v)", err, rec.Steps)
+	}
+	if _, ok := h.users[req.User]; ok || h.dockerAdds != 1 || len(h.grants) != 0 {
+		t.Fatalf("leftovers: users=%v grants=%v", h.users, h.grants)
+	}
+	if _, err := LoadRecord(req.Name); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal kept after full removal: %v", err)
+	}
+	if _, err := os.Stat(InstallDir(req.Name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("runner files kept")
+	}
+}
+
+func TestExistingUserIsKeptOnRemoval(t *testing.T) {
+	req := setupBase(t)
+	req.CreateUser, req.Docker = false, false
+	h := newFake()
+	h.users[req.User] = Account{Name: req.User, UID: os.Getuid(), GID: os.Getgid()}
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Remove(context.Background(), h, req.Name, RemoveOptions{DeleteUser: true}, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.users[req.User]; !ok || !strings.Contains(rec.step("remove: user").Detail, "existed before") {
+		t.Fatalf("pre-existing user deleted or not explained: %+v", rec.Steps)
+	}
+	if rec.step("remove: unregister").Status != Skipped {
+		t.Fatalf("GitHub record should be kept without --unregister: %+v", rec.step("remove: unregister"))
+	}
+	admin := Account{Name: "boss", UID: 501, Admin: true}
+	h.users["boss"] = admin
+	req.Name, req.User = "other", "boss"
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err == nil || !strings.Contains(err.Error(), "administrator") {
+		t.Fatalf("admin account accepted: %v", err)
+	}
+}
+
+func TestCancelAndLock(t *testing.T) {
+	req := setupBase(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec, err := Install(ctx, newFake(), req, token, 0, nil)
+	if !errors.Is(err, context.Canceled) || rec.step(StepUser).Status != Cancelled {
+		t.Fatalf("cancelled install = %v %+v", err, rec.Steps)
+	}
+	unlock, err := lockRunner(req.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if _, err := Install(context.Background(), newFake(), req, token, 0, nil); err == nil || !strings.Contains(err.Error(), "in progress") {
+		t.Fatalf("concurrent operation allowed: %v", err)
+	}
+}
+
+func TestGrantProblem(t *testing.T) {
+	setupBase(t)
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not t.TempDir: macOS keeps it under /private, which is never grantable.
+	wd, _ := os.Getwd()
+	home, err := os.MkdirTemp(wd, "grant-home-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	me.HomeDir = home
+	for _, d := range []string{"project", ".ssh", ".config/github-runner-manager"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := GrantProblem(filepath.Join(home, "project"), me); err != nil || got == "" {
+		t.Fatalf("own project folder refused: %v", err)
+	}
+	link := filepath.Join(home, "etc-link")
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		link:                           "system location",
+		home:                           "not the whole home",
+		filepath.Join(home, ".ssh"):    "credentials",
+		filepath.Join(home, ".config"): "credentials",
+		filepath.Join(home, "missing"): "no such file",
+		"/Users/somebody-else/x":       "no such file",
+	} {
+		if _, err := GrantProblem(path, me); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("GrantProblem(%s) = %v; want %q", path, err, want)
+		}
+	}
+}
+
+func TestDispatchAndProtocol(t *testing.T) {
+	setupBase(t)
+	if r := Dispatch(context.Background(), newFake(), HelperRequest{Op: "shell"}, 0, nil); r.Error != "unknown helper operation" {
+		t.Fatalf("unknown op = %+v", r)
+	}
+	if r := Dispatch(context.Background(), newFake(), HelperRequest{Op: "install"}, 0, nil); r.Error == "" {
+		t.Fatal("install without settings accepted")
+	}
+	h := newFake()
+	req := valid()
+	if r := Dispatch(context.Background(), h, HelperRequest{Op: "install", Request: &req, Token: token}, 0, nil); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if r := Dispatch(context.Background(), h, HelperRequest{Op: "logs", Name: req.Name}, 0, nil); strings.Contains(r.Text, "AABBCCDDEEFFGGHHIIJJKKLLMMNNO") {
+		t.Fatalf("logs not redacted: %s", r.Text)
+	}
+
+	client, server := net.Pipe()
+	go func() {
+		var got HelperRequest
+		_ = json.NewDecoder(server).Decode(&got)
+		enc := json.NewEncoder(server)
+		_ = enc.Encode(message{Step: &Step{Name: StepUser, Status: Done}})
+		_ = enc.Encode(message{Result: &HelperResult{Text: got.Op}})
+	}()
+	var steps []Step
+	res, err := exchange(client, HelperRequest{Op: "logs"}, func(s Step) { steps = append(steps, s) })
+	if err != nil || res.Text != "logs" || len(steps) != 1 {
+		t.Fatalf("exchange = %+v %v %v", res, err, steps)
+	}
+
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", filepath.Join(dir, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if _, err := socketOwner(filepath.Join(dir, "s")); err == nil || !strings.Contains(err.Error(), "private folder") {
+		t.Fatalf("socket in a shared folder accepted: %v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if uid, err := socketOwner(filepath.Join(dir, "s")); err != nil || uid != os.Getuid() {
+		t.Fatalf("socketOwner = %d %v", uid, err)
+	}
+	if got := shellQuote([]string{"/Applications/My App.app/x", "it's"}); got != `'/Applications/My App.app/x' 'it'\''s'` {
+		t.Fatalf("shellQuote = %s", got)
+	}
+	if got := appleScriptString(`a "b" \c`); got != `"a \"b\" \\c"` {
+		t.Fatalf("appleScriptString = %s", got)
+	}
+}
