@@ -210,6 +210,6 @@ test('removal shows what it changes and keeps a shared user', async ({ app: page
   await openView(page, 'Runners');
   await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
-  const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'linux-build-02 still use it' });
+  const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'other runners use it (linux-build-02)' });
   await expect(plan).toBeVisible();
 });

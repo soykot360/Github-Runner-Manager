@@ -48,7 +48,7 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
   }),
   PlanRunnerRemoval: ([name]) => [
     { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
-    { title: 'User', detail: name === 'shared-runner' ? 'Keep builder: linux-build-02 still use it' : 'Keep the user' },
+    { title: 'User', detail: name === 'shared-runner' ? 'Keep builder: other runners use it (linux-build-02)' : 'Keep the user' },
   ],
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {

@@ -282,7 +282,7 @@ func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 	docker := "No Docker access was added"
 	switch {
 	case (rec.DockerAdded || rec.Rootless != nil) && len(others) > 0:
-		docker = "Kept for " + names(others) + ", which use the same user"
+		docker = "Keep it: other runners of this user use it (" + names(others) + ")"
 	case rec.Rootless != nil:
 		docker = "Stop and delete rootless Docker for " + rec.Request.User + ", including its images"
 	case rec.DockerAdded:
@@ -302,12 +302,16 @@ func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 			}
 		}
 	}
-	access := "No folder access was added"
+	var parts []string
 	if len(restored) > 0 {
-		access = "Restore the original permissions of " + strings.Join(restored, ", ")
+		parts = append(parts, "Restore the original permissions of "+strings.Join(restored, ", "))
 	}
 	if len(kept) > 0 {
-		access += "; keep what " + names(others) + " still need on " + strings.Join(kept, ", ")
+		parts = append(parts, "keep the access other runners of this user need on "+strings.Join(kept, ", ")+" ("+names(others)+")")
+	}
+	access := strings.Join(parts, "; ")
+	if access == "" {
+		access = "No folder access was added"
 	}
 	items = append(items, ReviewItem{Title: "Folder access", Detail: access}, ReviewItem{Title: "Runner files", Detail: "Delete " + InstallDir(name)})
 	ws := firstSet(rec.Workspace, rec.Request.WorkspaceFor())
@@ -322,7 +326,7 @@ func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 	user := "Keep " + rec.Request.User
 	switch {
 	case len(others) > 0:
-		user += ": " + names(others) + " still use it"
+		user += ": other runners use it (" + names(others) + ")"
 	case opts.DeleteUser && rec.UserCreated:
 		user = "Delete " + rec.Request.User + " and its home folder"
 	case opts.DeleteUser:

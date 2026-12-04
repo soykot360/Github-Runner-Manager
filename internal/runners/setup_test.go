@@ -459,7 +459,7 @@ func TestSharedUser(t *testing.T) {
 		t.Fatalf("shared path snapshotted %d times (want once), logins %v, outbound %v", h.snapshots, h.logins, h.outbound)
 	}
 	plan, err := PlanRemoval(first.Name, RemoveOptions{DeleteUser: true})
-	if err != nil || !strings.Contains(fmt.Sprint(plan), "build-02 still use it") {
+	if err != nil || !strings.Contains(fmt.Sprint(plan), "other runners use it (build-02)") {
 		t.Fatalf("removal plan does not explain the shared user: %v %v", plan, err)
 	}
 	rec, err := Remove(context.Background(), h, first.Name, RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, 0, nil)

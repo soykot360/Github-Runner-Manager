@@ -720,7 +720,7 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 				}
 				rec.UserCreated = false
 			}
-			return "Kept " + req.User + ": runners " + names(others) + " still use it", errSkip
+			return "Kept " + req.User + ": other runners use it (" + names(others) + ")", errSkip
 		}
 		if !opts.DeleteUser {
 			return "Kept user " + req.User, errSkip
@@ -830,7 +830,7 @@ func releaseGrants(h Host, rec *Record, acct Account) (string, error) {
 	rec.Grants = kept
 	detail := "Restored the original folder access"
 	if len(shared) > 0 {
-		detail += "; kept access runners " + names(others) + " still need on " + strings.Join(shared, ", ")
+		detail += "; kept the access other runners of this user need on " + strings.Join(shared, ", ") + " (" + names(others) + ")"
 	}
 	return detail, errors.Join(problems...)
 }
