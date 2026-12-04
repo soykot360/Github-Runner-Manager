@@ -640,8 +640,8 @@ func (linuxHost) Controls(ctx context.Context, r *Record, a Account) []Isolation
 	}
 	cs = append(cs, access)
 	if r.Request.Outbound == OutboundWeb {
-		out, err := command(ctx, "/usr/sbin/nft", "list", "table", "inet", nftTable)
-		ok := err == nil && regexp.MustCompile(`skuid != \{[^}]*\b`+strconv.Itoa(a.UID)+`\b`).MatchString(out)
+		out, err := command(ctx, "/usr/sbin/nft", "-n", "list", "table", "inet", nftTable)
+		ok := err == nil && outboundCovers(out, a.UID)
 		c := Isolation{Name: "Outbound network", Available: true, Enforced: ok, Detail: "Only DNS, HTTP and HTTPS leave this computer as " + a.Name}
 		if !ok {
 			c.Detail = "the nftables rule for " + a.Name + " is not loaded"
@@ -649,6 +649,13 @@ func (linuxHost) Controls(ctx context.Context, r *Record, a Account) []Isolation
 		cs = append(cs, c)
 	}
 	return cs
+}
+
+// outboundCovers reports whether the listed table filters uid; nft prints a
+// one-element set as a bare value.
+func outboundCovers(table string, uid int) bool {
+	id := strconv.Itoa(uid)
+	return regexp.MustCompile(`skuid != (\{[^}]*\b` + id + `\b[^}]*\}|` + id + `\b)`).MatchString(table)
 }
 
 func intsToStrings(ns []int) []string {

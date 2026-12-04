@@ -47,3 +47,12 @@ func TestSandboxUnit(t *testing.T) {
 		t.Fatal("the standard profile must not be sandboxed")
 	}
 }
+
+func TestOutboundCovers(t *testing.T) {
+	if !outboundCovers("meta skuid != 999 accept", 999) || !outboundCovers("meta skuid != { 998, 999 } accept", 999) {
+		t.Fatal("listed uid not recognized")
+	}
+	if outboundCovers("meta skuid != 9990 accept", 999) || outboundCovers("meta skuid != { 998, 1999 } accept", 999) {
+		t.Fatal("another uid taken for this one")
+	}
+}
