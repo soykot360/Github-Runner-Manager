@@ -393,8 +393,11 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 			return done, err
 		}
 	}
-	if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "install"); err != nil {
-		return done, fmt.Errorf("Docker's rootless setup failed: %s", tail(out, 6))
+	// Already set up for another runner of this user: leave its daemon, and the jobs using it, alone.
+	if !exists(filepath.Join(a.Home, ".config", "systemd", "user", "docker.service")) {
+		if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "install"); err != nil {
+			return done, fmt.Errorf("Docker's rootless setup failed: %s", tail(out, 6))
+		}
 	}
 	var err error
 	for i := 0; i < 30; i++ {
@@ -595,12 +598,15 @@ func (linuxHost) RestrictOutbound(ctx context.Context, uids []int) error {
 	if err := os.WriteFile(unit, []byte(service), 0o644); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", outboundUnit}, {"restart", outboundUnit}} {
+	// Runner units require this one, so restarting it would restart every
+	// runner and cancel their jobs: start it if needed, then swap the table.
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", outboundUnit}, {"start", outboundUnit}} {
 		if _, err := command(ctx, "/usr/bin/systemctl", args...); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := command(ctx, "/usr/sbin/nft", "-f", outboundRules)
+	return err
 }
 
 // Controls checks each isolation control against the live system, as the
