@@ -204,6 +204,16 @@ jobs:
           go build -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o "dist/ghrunner$suffix" ./cmd/ghrunner
           test "$(./dist/ghrunner"$suffix" version)" = "$APP_VERSION"
           "./dist/ghrunner$suffix" doctor
+          # Runner setup: a dry run plans without a token or changes; the privileged helper refuses to run unelevated.
+          if [ "$RUNNER_OS" = Windows ]; then
+            set +e; ./dist/ghrunner.exe runner add --url https://github.com/octo/app --dry-run </dev/null; status=$?; set -e
+            test "$status" = 2
+          else
+            plan="$(./dist/ghrunner runner add --url https://github.com/octo/app --name ci-dry-run --dry-run </dev/null)"
+            grep -q '"Operating-system user"' <<<"$plan"
+            if out="$(./dist/ghrunner helper --socket /nonexistent/s 2>&1)"; then exit 1; fi
+            grep -q 'administrator authorization' <<<"$out"
+          fi
       - name: Verify staged official runner
         shell: bash
         run: |

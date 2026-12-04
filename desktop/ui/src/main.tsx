@@ -509,6 +509,7 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
   const [runnerID, setRunnerID] = useState('');
+  const [group, setGroup] = useState<InventoryItem>();
   const [choices, setChoices] = useState<Resource[]>([]);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryFailure, setDiscoveryFailure] = useState(false);
@@ -656,7 +657,9 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
                     {record.cells.map((cell) => <TableCell key={cell.id}>
                       {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
-                        : cell.value}
+                        : view === 'groups' && cell.info.header === 'name'
+                          ? <button type="button" className="link-button" onClick={() => setGroup(records.find((item) => String(item.id) === record.id))}>{cell.value}</button>
+                          : cell.value}
                     </TableCell>)}
                   </TableRow>)}
                 </TableBody>
@@ -667,17 +670,84 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
           }}
         </DataTable>
       ))}
-      {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
-        runnerID={runnerID} onClose={() => setRunnerID('')} />}
+      {runnerID && <RunnerInspection profile={profile} host={host} scope={query.scope} target={query.target}
+        runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
+      {group && <GroupAccess profile={profile} host={host} scope={query.scope} target={query.target} group={group} onClose={() => setGroup(undefined)} />}
     </section>
   );
 }
 
-function RunnerInspection({profile, scope, target, runnerID, onClose}: {
-  profile: string; scope: string; target: string; runnerID: string; onClose: () => void;
+function GroupAccess({ profile, host, scope, target, group, onClose }: {
+  profile: string; host: string; scope: string; target: string; group: InventoryItem; onClose: () => void;
+}) {
+  const [repository, setRepository] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const selectable = scope === 'org' && group.visibility === 'selected';
+  async function change(allowed: boolean) {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await api.setGroupRepository(profile, host, target, group.id, repository.trim(), allowed);
+      setFeedback(`${repository.trim()} ${allowed ? 'can now use' : 'can no longer use'} ${group.name ?? 'this group'}.`);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Dialog passiveModal size="sm" modalHeading={group.name ?? 'Runner group'} modalLabel={target} onRequestClose={onClose}>
+    <div className="stack">
+      <dl className="details-list">
+        <dt>Repository access</dt><dd>{group.visibility === 'all' ? 'All repositories' : group.visibility === 'selected' ? 'Selected repositories' : group.visibility ?? 'Unknown'}</dd>
+        <dt>Public repositories</dt><dd>{group.allows_public_repositories ? 'Allowed' : 'Not allowed'}</dd>
+      </dl>
+      {selectable ? <>
+        <TextInput id="group-repository" labelText="Repository (owner/name)" value={repository} onChange={(event) => setRepository(event.target.value)} />
+        <div className="toolbar">
+          <Button size="sm" disabled={busy || !repository.trim()} onClick={() => void change(true)}>Allow repository</Button>
+          <Button size="sm" kind="ghost" disabled={busy || !repository.trim()} onClick={() => void change(false)}>Remove repository</Button>
+        </div>
+      </> : <p className="description">{scope === 'org' ? 'Repository access can be edited for groups limited to selected repositories.' : 'Enterprise groups are shared with organizations in the enterprise settings on GitHub.'} Move runners into this group from a runner’s details.</p>}
+      {busy && <InlineLoading description="Updating the group…" />}
+      <ErrorNotice error={error} />
+      {feedback && <p role="status" className="feedback">{feedback}</p>}
+    </div>
+  </Dialog>;
+}
+
+function RunnerInspection({profile, host, scope, target, runnerID, onClose}: {
+  profile: string; host: string; scope: string; target: string; runnerID: string; onClose: (changed: boolean) => void;
 }) {
   const [details, setDetails] = useState<RunnerDetails>();
   const [error, setError] = useState('');
+  const [groups, setGroups] = useState<InventoryItem[]>([]);
+  const [group, setGroup] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (scope === 'repo') return;
+    let active = true;
+    api.inventory(profile, 'groups', scope, target).then((items) => { if (active) setGroups(items); }, () => {});
+    return () => { active = false; };
+  }, [profile, scope, target]);
+  async function act(label: string, operation: () => Promise<void>, close = false) {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await operation();
+      if (close) { onClose(true); return; }
+      setFeedback(label);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -689,7 +759,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
   }, [profile, scope, target, runnerID]);
 
   return (
-    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
+    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={() => onClose(Boolean(feedback))}>
       <ErrorNotice error={error} title="Couldn’t load runner details" />
       {!details && !error && <InlineLoading description="Retrieving runner details…" />}
       {details && <dl className="details-list">
@@ -702,6 +772,25 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
         <dt>Labels</dt><dd>{details.labels.length ? details.labels.map((label) =>
           `${label.name} (${label.type})`).join(', ') : 'None'}</dd>
       </dl>}
+      {details && scope !== 'repo' && groups.length > 0 && <div className="form-row">
+        <div className="field"><Select id="runner-move-group" labelText="Move to runner group" value={group} onChange={(event) => setGroup(event.target.value)}>
+          <SelectItem value="" text="Choose a group" />
+          {groups.map((item) => <SelectItem key={item.id} value={String(item.id)} text={item.name ?? String(item.id)} />)}
+        </Select></div>
+        <div className="toolbar"><Button size="md" kind="tertiary" disabled={busy || !group}
+          onClick={() => void act('Moved to ' + (groups.find((item) => String(item.id) === group)?.name ?? 'the group'),
+            () => api.setRunnerGroup(profile, host, scope, target, Number(group), Number(runnerID), true))}>Move</Button></div>
+      </div>}
+      {details && !confirmDelete && <div className="toolbar"><Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete on GitHub…</Button></div>}
+      {details && confirmDelete && <div className="stack">
+        <p>Delete {details.name} from GitHub? Use this when its computer is gone. If the runner still runs somewhere, it stops receiving jobs and its local service keeps failing until you remove it there.</p>
+        <div className="toolbar">
+          <Button size="sm" kind="danger" disabled={busy} onClick={() => void act('Deleted', () => api.deleteRemoteRunner(profile, host, scope, target, runnerID), true)}>Delete runner</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep it</Button>
+        </div>
+      </div>}
+      {busy && <InlineLoading description="Updating GitHub…" />}
+      {feedback && <p role="status" className="feedback">{feedback}</p>}
     </Dialog>
   );
 }

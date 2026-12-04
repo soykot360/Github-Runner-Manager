@@ -21,8 +21,49 @@ scopes require a token with access to the selected target.
 
 Use **Runner packages** to download or prepare the verified upstream archive.
 The CLI equivalents are `ghrunner runner package download DIRECTORY` and
-`ghrunner runner package stage DIRECTORY`. Registration and management of the
-operating-system service are planned work.
+`ghrunner runner package stage DIRECTORY`.
+
+## Set up a runner on this computer
+
+In **Runners → On this computer**, choose **Add runner**. Without an account,
+choose **Add runner with a token** under Accounts. The wizard asks for:
+
+1. **Where it registers**: a saved account (the default account is
+   preselected and its repositories and organizations are searchable), or a
+   registration token you copy from the target's *New self-hosted runner* page.
+   Enter any repository, organization, enterprise or GitHub Enterprise Server
+   URL by hand.
+2. **Runner settings**: name, extra labels, runner group, ephemeral, automatic
+   updates and start at boot.
+3. **User and permissions**: a new dedicated user (default) or an existing
+   non-admin user, the work folder, extra folders with read or read/write
+   access, and Docker access (off by default).
+4. **Review**: every change, including dependencies to install. Then your
+   computer asks for administrator authorization and the progress view shows
+   each step. Stop after any step and choose Retry later to continue.
+
+The CLI does the same:
+
+```sh
+ghrunner runner add --url https://github.com/OWNER/REPO --dry-run
+ghrunner runner add --url https://github.com/OWNER/REPO --read /srv/data --yes
+gh api -X POST repos/OWNER/REPO/actions/runners/registration-token --jq .token |
+  ghrunner runner add --url https://github.com/OWNER/REPO --registration-token-stdin --yes
+ghrunner runner list --github
+ghrunner runner stop|start|restart|enable|disable|logs|repair NAME
+ghrunner runner remove NAME --unregister --delete-workspace --delete-user --yes
+```
+
+Without `--url` in a terminal, `runner add` asks for each setting and hides
+the token as you type. Removal choices are separate: Stop and Don't start at
+boot keep everything; Remove uninstalls the service and files and revokes the
+access setup added; unregistering, deleting the work folder and deleting the
+user are extra choices, and only things setup created are deleted. If the
+computer is gone, delete the runner from GitHub in its details or with
+`ghrunner runner delete-remote SCOPE TARGET RUNNER_ID`.
+
+See the [capability matrix](runner-capabilities.md) for every operation, the
+GitHub permissions each needs, and what Windows and macOS support.
 
 ## Local administration and recovery
 

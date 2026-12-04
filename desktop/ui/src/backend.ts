@@ -126,6 +126,10 @@ export const api = {
     Call.ByName(service + '.SetRunnerLabels', accountID, host, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
   deleteRemoteRunner: (accountID: string, host: string, scope: string, target: string, runnerID: string) =>
     Call.ByName(service + '.DeleteRemoteRunner', accountID, host, scope, target, runnerID) as Promise<void>,
+  setRunnerGroup: (accountID: string, host: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
+    Call.ByName(service + '.SetRunnerGroup', accountID, host, scope, target, groupID, runnerID, member) as Promise<void>,
+  setGroupRepository: (accountID: string, host: string, org: string, groupID: number, repository: string, allowed: boolean) =>
+    Call.ByName(service + '.SetGroupRepository', accountID, host, org, groupID, repository, allowed) as Promise<void>,
   runnerJobs: (accountID: string, host: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, host, repository, runner) as Promise<Job[]>,
 };

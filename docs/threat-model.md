@@ -31,16 +31,15 @@ contents are external input.
 | Cross-account requests | The app resolves the selected profile to its vault credential and validates identity on token rotation. | Someone using the same unlocked OS account can act as that user. |
 | Credential exfiltration in transit | HTTPS to the GitHub API, rejected redirects and redacted API and vault errors. | GitHub token permissions and the OS trust store determine exposure. |
 | Substituted upstream runner | Pinned SHA-256 and byte length, restricted HTTPS redirect targets, bounded extraction and rooted file writes. | A reviewed update is needed when the upstream pin becomes obsolete. |
-| Malicious job or runner process | The preview stages files without starting a service or executing jobs. | A manually started runner has its configured OS account's access. Keep workloads isolated from the manager and its credentials. |
+| Malicious job or runner process | Jobs run as a dedicated non-admin user (or a chosen non-admin user; administrators and the manager's own account are refused). Its files and work folder are private to it. Extra folders are granted by ACL only after resolving links, never for the home folder itself, credential folders (`.ssh`, `.gnupg`, `.config`, `Library`, `.docker`, cloud CLIs), system locations or other users' data. Setup verifies the runner user can reach its grants and cannot list the manager user's home. Runner journals are not readable by runner users. | Granted folders and any Docker access are the job's to use. Rootful Docker access is administrator-equivalent and needs explicit consent. A job can read its own runner's registration file. |
+| Privileged helper misuse | The helper runs only after OS authorization, from an executable others cannot modify, for the user who owns the private request socket, and verifies peer IDs from the kernel. It accepts one typed request without shell text or free paths, checks runner ownership, and never runs a shell. | Anyone who can authorize as an administrator can run any helper operation, as they could with `sudo`. |
+| Runner token exposure | Registration and removal tokens are requested or pasted only at the last step, held in memory, passed over the helper socket and to `config.sh` through upstream's protected environment input, and redacted from errors and logs. | During `config.sh` (seconds), root and the runner user can read its environment. A pasted token stays valid on GitHub for up to an hour. |
 | Stolen portable backup | Argon2id derives the backup key. AES-GCM authenticates and encrypts profile metadata. | Weak passphrases remain susceptible to offline guesses. The backup does not include vault credentials. |
 | Substituted manager package | Production CI attaches GitHub build provenance to preview files. The installation guide pins verification to the repository, workflow and source commit. | Native signing trust is limited to the disclosed platform signatures. |
 | Update installation misuse | The installer downloads into a private directory and accepts only bytes matching the signed manifest of a newer release. On Ubuntu the root process repeats the release verification and ignores proxy settings. | A process running as the same user can replace user-writable copies of the app without the updater. |
 
-For stable acceptance, the daemon and privileged helper must enforce caller
-identity and typed authorization at their native IPC boundaries. Runner
-accounts need independent filesystem and credential access, and the service
-must distinguish runner-controlled files from manager-controlled files.
-Privileged lifecycle actions require evidence of caller authorization,
-audit integrity and rollback behavior.
+The privileged helper is described in
+[architecture](architecture.md#privileged-runner-helper). macOS service setup
+still needs native acceptance before a stable release.
 
 See [the security policy](../SECURITY.md) for private vulnerability reporting.

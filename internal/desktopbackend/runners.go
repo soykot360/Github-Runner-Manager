@@ -231,3 +231,12 @@ func (c *Console) SetRunnerGroup(ctx context.Context, accountID, host, scope, ta
 	})
 	return err
 }
+
+// SetGroupRepository lets a repository use an organization runner group with
+// selected-repository access, or removes it.
+func (c *Console) SetGroupRepository(ctx context.Context, accountID, host, org string, groupID int64, repository string, allowed bool) error {
+	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+		return struct{}{}, cl.SetGroupRepository(ctx, org, groupID, repository, allowed)
+	})
+	return err
+}

@@ -110,3 +110,53 @@ test('without an account, onboarding offers the token path', async ({ page }) =>
   await expect(dialog.getByRole('radio', { name: /Paste a registration token/ })).toBeChecked();
   await expect(dialog.getByRole('radio', { name: 'Use a saved account' })).toBeDisabled();
 });
+
+test('a runner on GitHub can move groups and be deleted when its computer is gone', async ({ page }) => {
+  const calls: string[] = [];
+  await mockBackend(page, {
+    SetRunnerGroup: (args) => { calls.push('group ' + args.join(' ')); return null; },
+    DeleteRemoteRunner: (args) => { calls.push('delete ' + args.join(' ')); return null; },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
+  await page.getByLabel('Scope').selectOption('org');
+  await page.getByRole('combobox', { name: 'Organization' }).fill('organization-29');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runners' }).click();
+  await page.getByRole('button', { name: /macos-arm64-build-runner/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Move to runner group').selectOption({ label: 'Production deployment runners' });
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(dialog.getByText('Moved to Production deployment runners')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete on GitHub…' }).click();
+  await axe(page, 'remote runner dialog');
+  await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
+  await dialog.getByRole('button', { name: 'Delete runner' }).click();
+  await expect(dialog).toBeHidden();
+  expect(calls).toEqual([
+    'group 0a1b2c3d-0000-4000-8000-000000000001 github.com org organization-29 2 100 true',
+    'delete 0a1b2c3d-0000-4000-8000-000000000001 github.com org organization-29 100',
+  ]);
+});
+
+test('runner groups limited to selected repositories can grant repository access', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { SetGroupRepository: (args) => { calls.push(args); return null; } });
+  await page.goto('/');
+  await openView(page, 'Runner groups');
+  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
+  await page.getByRole('combobox', { name: 'Organization' }).fill('organization-29');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runner groups' }).click();
+  await page.getByRole('button', { name: 'Production deployment runners' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Repository (owner/name)').fill('octo/app');
+  await dialog.getByRole('button', { name: 'Allow repository' }).click();
+  await expect(dialog.getByText('octo/app can now use Production deployment runners.')).toBeVisible();
+  expect(calls).toEqual([['0a1b2c3d-0000-4000-8000-000000000001', 'github.com', 'organization-29', 2, 'octo/app', true]]);
+  await axe(page, 'group dialog');
+});

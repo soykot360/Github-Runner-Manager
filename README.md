@@ -9,7 +9,7 @@
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It currently supports GitHub Cloud account profiles and discovery.
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It supports GitHub account profiles and discovery, and sets up and operates self-hosted runners on Linux and macOS from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md)).
 
 ## Build and test
 
