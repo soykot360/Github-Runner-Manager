@@ -87,7 +87,9 @@ function App() {
     try {
       const updated = await api.accounts();
       setProfiles(updated);
-      setProfile((selected) => updated.some((account) => selected === account.id) ? selected : '');
+      setProfile((selected) => updated.some((account) => selected === account.id)
+        ? selected
+        : updated.find((account) => account.default)?.id ?? '');
     } catch (failure) {
       setError(message(failure));
     } finally {

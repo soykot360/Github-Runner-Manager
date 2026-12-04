@@ -28,7 +28,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
 
   useEffect(() => { void loadPreferences(); }, [loadPreferences]);
 
-  const run = useCallback(async (action: 'check' | 'install' | 'download' | 'verify') => {
+  const run = useCallback(async (action: 'check' | 'install' | 'download' | 'verify', reviewed?: UpdateResult) => {
     if (running.current) return;
     running.current = true;
     setFailure('');
@@ -38,7 +38,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       action === 'verify' ? 'Verifying selected package…' : 'Checking and authenticating releases…');
     try {
       const reply = action === 'check' ? await api.checkUpdate() :
-        action === 'install' ? await api.installUpdate() : await api.updatePackage(action === 'download');
+        action === 'install' ? await api.installUpdate(reviewed?.version ?? '', reviewed?.source_commit ?? '', reviewed?.artifact?.sha256 ?? '') : await api.updatePackage(action === 'download');
       if (reply.status) {
         setResult(reply);
         if (action !== 'verify') onAvailable(reply.status === 'available' && !reply.artifact_verified);
@@ -46,7 +46,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       }
     } catch (error) {
       setFailedAction(action);
-      if (action === 'check') {
+      if (action === 'check' || action === 'install') {
         setResult(undefined);
         onAvailable(false);
       }
@@ -87,7 +87,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
     }
   }
 
-  const installable = result?.artifact && result.status === 'available' && failedAction !== 'install';
+  const installable = result?.artifact && result.status === 'available' && !result.artifact_verified;
   return <section className="stack" aria-label="Application update settings">
     <p className="description">Installed application version {current || 'unknown'}. Update checks query public GitHub Releases and Sigstore without using your GitHub account.</p>
     {prefs && <div className="form-row">
@@ -101,10 +101,10 @@ export function Updates({ current, request, onAvailable }: { current: string; re
       </Select></div>
     </div>}
     <div className="toolbar">
-      {installable && <Button size="md" disabled={!!operation} onClick={() => void run('install')}>Install update</Button>}
+      {installable && <Button size="md" disabled={!!operation} onClick={() => void run('install', result)}>Install update</Button>}
       <Button size="md" kind={installable ? 'secondary' : 'primary'} disabled={!current || !!operation} onClick={() => prefs ? void run('check') : void loadPreferences()}>{prefs ? 'Check now' : 'Retry loading preferences'}</Button>
       {prefs && <Button size="md" kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>}
-      {failedAction && <Button size="md" kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
+      {failedAction && failedAction !== 'install' && <Button size="md" kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
       {result?.artifact && <>
         {result.status === 'available' && !result.artifact_verified && !failedAction &&
           <Button size="md" kind="ghost" disabled={!!operation} onClick={() => void run('download')}>Download only</Button>}

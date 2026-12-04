@@ -41,7 +41,7 @@ export type AccessReport = {
 export type UpdatePreferences = {channel: string; hours: number};
 export type UpdateResult = {
   current: string; channel: string; status: string; checked: string; version?: string;
-  published?: string; notes?: string; release_url?: string; native_signing?: string;
+  source_commit?: string; published?: string; notes?: string; release_url?: string; native_signing?: string;
   artifact?: {name: string; size: number; platform: string; sha256: string};
   artifact_verified: boolean; path?: string;
 };
@@ -58,7 +58,8 @@ export const api = {
     Call.ByName(service + '.SaveUpdatePreferences', channel, hours) as Promise<void>,
   checkUpdate: () => Call.ByName(service + '.CheckUpdate') as Promise<UpdateResult>,
   updatePackage: (download: boolean) => Call.ByName(service + '.UpdatePackage', download) as Promise<UpdateResult>,
-  installUpdate: () => Call.ByName(service + '.InstallUpdate') as Promise<UpdateResult>,
+  installUpdate: (version: string, source: string, digest: string) =>
+    Call.ByName(service + '.InstallUpdate', version, source, digest) as Promise<UpdateResult>,
   version: () => Call.ByName(service + '.Version') as Promise<string>,
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,

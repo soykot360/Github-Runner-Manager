@@ -68,12 +68,22 @@ func (c *Console) UpdatePackage(ctx context.Context, download bool) (appupdate.R
 }
 
 // InstallUpdate relaunches the updated Desktop. The UI then closes this process.
-func (c *Console) InstallUpdate(ctx context.Context) (appupdate.Result, error) {
+func (c *Console) InstallUpdate(ctx context.Context, version, source, digest string) (appupdate.Result, error) {
 	result, err := c.CheckUpdate(ctx)
-	if err != nil || result.Status != "available" {
+	if err != nil {
 		return result, err
 	}
+	if !matchesReviewedUpdate(result, version, source, digest) {
+		return result, errors.New("the available update changed. Check for updates and review it before installing")
+	}
 	return appupdate.Install(ctx, result, "desktop")
+}
+
+func matchesReviewedUpdate(result appupdate.Result, version, source, digest string) bool {
+	return result.Status == "available" && result.Artifact != nil &&
+		version != "" && version == result.Version &&
+		source != "" && source == result.Source &&
+		digest != "" && digest == result.Artifact.SHA256
 }
 
 func (c *Console) BrowserAuthorizationConfigured() bool {
