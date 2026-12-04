@@ -37,7 +37,11 @@ choose **Add runner with a token** under Accounts. The wizard asks for:
    updates and start at boot.
 3. **User and permissions**: a new dedicated user (default) or an existing
    non-admin user, the work folder, extra folders with read or read/write
-   access, and Docker access (off by default).
+   access, and Docker access (off by default). The **restricted** profile is the
+   default: the runner user cannot log in, use SSH or SFTP, or gain root
+   through sudo; its service runs in a systemd sandbox; Docker is rootless.
+   Optionally allow only DNS, HTTP and HTTPS out. Choose **standard** only for
+   rootful Docker, which is administrator-equivalent.
 4. **Review**: every change, including dependencies to install. Then your
    computer asks for administrator authorization and the progress view shows
    each step. Stop after any step and choose Retry later to continue.
@@ -46,11 +50,12 @@ The CLI does the same:
 
 ```sh
 ghrunner runner add --url https://github.com/OWNER/REPO --dry-run
-ghrunner runner add --url https://github.com/OWNER/REPO --read /srv/data --yes
+ghrunner runner add --url https://github.com/OWNER/REPO --read /srv/data --docker --outbound web --yes
+ghrunner runner add --url https://github.com/OWNER/REPO --profile standard --docker-rootful --yes
 gh api -X POST repos/OWNER/REPO/actions/runners/registration-token --jq .token |
   ghrunner runner add --url https://github.com/OWNER/REPO --registration-token-stdin --yes
 ghrunner runner list --github
-ghrunner runner stop|start|restart|enable|disable|logs|repair NAME
+ghrunner runner stop|start|restart|enable|disable|logs|repair NAME [--dry-run] [--force]
 ghrunner runner remove NAME --unregister --delete-workspace --delete-user --yes
 ```
 
@@ -61,6 +66,14 @@ access setup added; unregistering, deleting the work folder and deleting the
 user are extra choices, and only things setup created are deleted. If the
 computer is gone, delete the runner from GitHub in its details or with
 `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID`.
+
+Runners can share one user with `--existing-user`. They then share its folder
+access, Docker daemon and policies, so the settings must match; removal keeps
+what another runner of that user still needs, and the last removal restores
+the computer. Each runner's service sandbox still limits it to its own
+folders. Repair, stop, restart and removal refuse while a job is running, or
+when the app can't tell, unless you pass `--force`; `--dry-run` shows what
+would happen, including whether a job is running.
 
 See the [capability matrix](runner-capabilities.md) for every operation, the
 GitHub permissions each needs, and what Windows and macOS support.

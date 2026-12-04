@@ -13,6 +13,9 @@ Evidence keys:
   (`internal/githubapi`), on macOS and Linux.
 - **UI**: Playwright tests of the Desktop screens with a mocked backend, in
   Chromium and WebKit, light and dark, minimum and default window sizes, axe.
+- **Live R**: restricted-profile acceptance on the same kind of host, 2026-12-05:
+  two runners on one restricted user, rootless Docker jobs, login and outbound
+  controls, busy guard, interrupted setup, removing one then the last runner.
 - **Pending**: implemented, native acceptance not yet run.
 
 ## Credentials and what they can do
@@ -63,11 +66,18 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | No (1) | Live, Go, UI |
 | Add | JIT configuration | Not offered | Not offered | | | | | Unsupported (2) |
 | Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Reports unsupported | Live, Go, UI, CI smoke |
-| Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell | Hidden account, own group | No (1) | Live; macOS Pending |
-| Users | Existing non-admin user (admins and your own account refused) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | No (1) | Live, Go |
+| Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell, locked password | Hidden account, own group | No (1) | Live, Live R; macOS Pending |
+| Users | Existing non-admin user (admins, your own account, login shells, usable passwords and sudo rules refused for the restricted profile) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | No (1) | Live, Live R, Go |
+| Users | Restricted profile (default) or standard | Profile choice | `--profile restricted\|standard` | — | Yes | Login and SSH only (6) | No (1) | Live R, Go, UI |
+| Users | Several runners on one user: shared access shown, mismatched policies refused, shared resources handed over on removal | Note under *Run jobs as*; runner table shows who shares; removal review | `--existing-user NAME`; `remove --dry-run` | OS authorization | Yes | Yes | No (1) | Live R, Go, UI |
+| Isolation | SSH and SFTP denied (sshd `DenyGroups`), no interactive login, sudo cannot elevate; checked with `sshd -T`, `passwd -S`, `sudo -l` | Runner actions → Security controls | `runner list` (`controls`) | OS authorization | Yes | Yes (Pending) | No (1) | Live R (ssh, sftp, su, sudo refused; control user allowed) |
+| Isolation | Service sandbox: read-only system, private /tmp, other homes and the manager's state hidden, no privilege gain; effective access checked as the service | Security controls | `runner list` | OS authorization | systemd | No (6) | No (1) | Live R, Go |
+| Isolation | Outbound limited to DNS, HTTP and HTTPS per runner user | *Only allow DNS, HTTP and HTTPS out* | `--outbound web` | OS authorization | nftables by port (8), boot unit the services require | No (6) | No (1) | Live R (SSH out blocked, HTTPS open) |
 | Workspace | Outside home folders, including another volume | Work folder field | `--workspace PATH` | OS authorization | Yes | Yes | No (1) | Live (second volume) |
 | Folders | Extra read-only or read/write folder; symlinks resolved; credentials, system and others' folders refused; parents get traverse only | Add folder | `--read PATH`, `--write PATH` | OS authorization | POSIX ACL with default ACL | ACL with inheritance | No (1) | Live (grant and denial checked by a job), Go |
-| Docker | Off by default; rootful socket only with explicit consent and risk shown | Docker checkbox | `--docker` | OS authorization | `docker` group, verified as runner user, revoked on removal | No (3) | No (1) | Live |
+| Folders | Existing ACLs kept: prior entries and masks saved before the first change and restored on removal; a grant that would widen a masked entry is refused | — | — | OS authorization | Yes | Top folder only (7) | No (1) | Live R (byte-identical after refusal and after removal), Go |
+| Docker | Rootless Docker (default when Docker is on): the user's own daemon, set up, verified and removed by the manager | *Docker for jobs: Rootless* | `--docker` | OS authorization | Docker CE rootless extras, subordinate IDs, linger | No (3) | No (1) | Live R (`docker run`, container job, service container) |
+| Docker | Rootful Docker (`docker` group): standard profile only, with explicit consent and risk shown | *Docker for jobs: Rootful* | `--profile standard --docker-rootful` | OS authorization | `docker` group, verified, revoked on removal | No (3) | No (1) | Live (earlier build), Go |
 | Dependencies | Detect and install runtime libraries from apt | Review lists them; installed during setup | Automatic in `runner add`; `ghrunner runner deps` | OS authorization | apt hosts | None needed | No (1) | Live (libicu, acl) |
 | Setup | Progress, cancel, retry from the failed step, idempotent | Progress view: Stop after this step, Retry | Ctrl+C; rerun the same command (exit code 3) | Token only if not yet registered | Yes | Yes | No (1) | Live (interrupt + retry), Go, UI |
 | Inventory | Runners set up on this computer | Runners → On this computer | `ghrunner runner list [--github]` | None; account for GitHub state | Yes | Yes | Lists none | Live, UI |
@@ -82,7 +92,8 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Groups | Repository access of a selected-repositories group | Runner groups → group → Allow or Remove repository | `ghrunner groups allow-repo\|deny-repo ORG GROUP_ID OWNER/REPO` | Account | Yes | Yes | Yes | Go, UI |
 | Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | No (1) | Live (installed 2.338.2, GitHub reports version) |
 | Updates | Manager-controlled runner update | Not offered | Not offered | | | | | Unsupported (5) |
-| Repair | Reinstall service, reapply folder and Docker access, recheck | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME` | OS authorization | Yes | Yes | No (1) | Live (deleted unit and stripped ACL restored) |
+| Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | No (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected) |
+| Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | No (1) | Live R, Go, UI |
 | Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | No (1) | Live (both credential paths), Go, UI |
 | Removal | Delete from GitHub when the computer is gone | GitHub runner details → Delete on GitHub | `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID` | Account | Yes | Yes | Yes | Live, Go, UI |
 | Jobs | Recent jobs a runner ran in a repository | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
@@ -111,3 +122,14 @@ command again to continue). Non-interactive runs need `--yes`; without
    once it falls more than 30 days behind an available release; update by
    removing and adding the runner, which installs the version this app pins
    (shown in `runner list` as `runner_version`, and by GitHub as `version`).
+6. **Restricted profile on macOS.** The runner user has no login shell or
+   password and is denied SSH, but launchd has no equivalent of the systemd
+   sandbox or per-user outbound filtering; *Security controls* shows them as
+   not available. Native macOS acceptance is pending.
+7. **ACL conflict check on macOS** inspects the granted folder itself, not
+   every file below it.
+8. **Outbound limit is by port, not host.** Anything reachable on ports 80 and
+   443 stays reachable. Rootless Docker containers reach the network through
+   the runner user's own slirp4netns process, so the limit should apply to
+   them too; that was not tested separately. They run outside the service
+   sandbox.
