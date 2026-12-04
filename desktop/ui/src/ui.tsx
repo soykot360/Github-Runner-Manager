@@ -27,6 +27,12 @@ document.addEventListener('pointerdown', (event) => {
 
 let lastOpener: Element | null = null;
 let openDialogs = 0;
+let toHeading = false;
+
+// Call before closing a dialog whose action moves the user elsewhere: focus goes to the page heading.
+export function returnFocusToHeading() {
+  toHeading = true;
+}
 
 // A Carbon modal mounted only while open. It renders on <body> and makes the application inert behind it,
 // so no engine can tab to background controls, and gives focus back to the control that opened it
@@ -36,6 +42,7 @@ export function Dialog(props: Omit<ComponentProps<typeof Modal>, 'open'>) {
     const active = document.activeElement;
     if (active?.closest('.cds--modal')) return lastOpener;
     lastOpener = !active || active === document.body ? lastPressed : control(active);
+    lastPressed = null;
     return lastOpener;
   });
   useEffect(() => {
@@ -45,7 +52,11 @@ export function Dialog(props: Omit<ComponentProps<typeof Modal>, 'open'>) {
       if (--openDialogs) return;
       document.getElementById('root')?.removeAttribute('inert');
       requestAnimationFrame(() => {
-        if (opener instanceof HTMLElement && opener.isConnected && !openDialogs) opener.focus();
+        if (openDialogs) return;
+        // A removed or (while saving) disabled opener cannot take focus; the page heading can.
+        const usable = !toHeading && opener instanceof HTMLElement && opener.isConnected && !opener.matches(':disabled');
+        toHeading = false;
+        (usable ? opener : document.querySelector<HTMLElement>('main h1'))?.focus();
       });
     };
   }, [opener]);

@@ -162,6 +162,11 @@ code {
   flex-shrink: 0;
 }
 
+// The heading takes focus when a dialog's opener is gone; it is not in the tab order.
+.workspace h1:focus {
+  outline: none;
+}
+
 .workspace h1 {
   @include carbon.type-style('heading-04');
 }

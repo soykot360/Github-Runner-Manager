@@ -32,6 +32,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
   const [result, setResult] = useState<AccessReport>();
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [clears, setClears] = useState(0);
   const attached = useRef(false);
   useEffect(() => { attached.current = true; return () => { attached.current = false; }; }, []);
   const repository = scope === 'repo' || scope === 'org-repo';
@@ -165,7 +166,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
           {copyStatus && <p role="status">{copyStatus}</p>}
         </div></AccordionItem></Accordion>
         <div><Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button></div>
-        <PasswordInput value={token} id="token" labelText="Personal access token" showPasswordLabel="Reveal token" hidePasswordLabel="Hide token"
+        <PasswordInput key={clears} value={token} id="token" labelText="Personal access token" showPasswordLabel="Reveal token" hidePasswordLabel="Hide token"
           autoComplete="off" spellCheck={false} disabled={checking} data-modal-primary-focus
           onChange={(event) => reset(() => {
             const value = event.target.value.trim();
@@ -173,7 +174,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
             if (value.startsWith('github_pat_')) setMethod('fine');
             if (value.startsWith('ghp_')) setMethod('classic');
           })} />
-        <div><Button size="sm" kind="ghost" disabled={!token || checking} onClick={() => reset(() => onToken(''))}>Clear token</Button></div>
+        <div><Button size="sm" kind="ghost" disabled={!token || checking} onClick={() => reset(() => { onToken(''); setClears(clears + 1); })}>Clear token</Button></div>
       </>}
       {account && <p>For permission requirements and SSO troubleshooting, see the <button type="button" className="link-button" onClick={() => void Browser.OpenURL('https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/authentication.md')}>GitHub authentication guide</button>.</p>}
       {!account && <p>Validate the token to discover your account and check basic access. You can check a specific runner scope after connecting.</p>}

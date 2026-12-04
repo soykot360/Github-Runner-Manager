@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, layoutProblems, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { test, expect, fixtures, layoutProblems, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 const views = ['Accounts', 'Repositories', 'Organizations', 'Runners', 'Runner groups', 'Runner packages', 'Application updates'];
 
@@ -190,6 +190,32 @@ test('account dialogs fit the smallest window, trap focus and restore it', async
   await expect(page.getByRole('dialog', { name: 'Remove account' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(more).toBeFocused();
+});
+
+test('removing an account moves focus to the page heading, not the document', async ({ page }) => {
+  let removed = false;
+  await mockBackend(page, {
+    Accounts: () => (fixtures.Accounts([]) as { login: string }[]).filter((account) => !removed || account.login === 'octo-operator'),
+    RemoveAccount: () => { removed = true; },
+  });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Actions for platform-automation-service-account' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  await page.getByRole('dialog', { name: 'Remove account' }).getByRole('button', { name: 'Remove account' }).click();
+  await expect(page.getByRole('group', { name: 'Actions for platform-automation-service-account' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeFocused();
+});
+
+test('clearing a revealed token hides the next one', async ({ app: page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Connect account' }).click();
+  await page.getByRole('button', { name: 'Use a personal access token' }).click();
+  const token = page.getByLabel('Personal access token', { exact: true });
+  await token.fill('github_pat_example');
+  await page.getByRole('button', { name: 'Reveal token' }).click();
+  await expect(token).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Clear token' }).click();
+  await expect(page.getByLabel('Personal access token', { exact: true })).toHaveAttribute('type', 'password');
 });
 
 test('loading, empty and error states explain what to do', async ({ page }) => {

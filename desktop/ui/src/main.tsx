@@ -15,7 +15,7 @@ import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { api } from './backend';
 import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
 
 const items = [
   { id: 'accounts', title: 'Accounts', icon: UserMultiple },
@@ -68,6 +68,7 @@ function App() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateRequest, requestUpdate] = useState(0);
   function openUpdates() {
+    returnFocusToHeading();
     setAbout(false);
     setView('updates');
     requestUpdate((value) => value + 1);
@@ -133,7 +134,7 @@ function App() {
         ))}
       </nav>
       <main className="workspace">
-        <h1>{items.find((item) => item.id === view)?.title}</h1>
+        <h1 tabIndex={-1}>{items.find((item) => item.id === view)?.title}</h1>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
         {view === 'updates' ? null : view === 'accounts' ? (
