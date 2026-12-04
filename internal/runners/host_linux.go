@@ -235,9 +235,9 @@ func (linuxHost) RestoreACL(path string, a Account, prior ACLSnapshot) error {
 			return err
 		}
 	}
-	known := map[string]bool{}
+	before := map[string]ACLRecord{}
 	for _, f := range prior.Files {
-		known[f.Path] = true
+		before[f.Path] = f
 		var err error
 		if f.Access != "" {
 			err = errors.Join(err, setfacl("-m", who+":"+f.Access, "--", f.Path))
@@ -259,16 +259,15 @@ func (linuxHost) RestoreACL(path string, a Account, prior ACLSnapshot) error {
 	if err != nil {
 		return err
 	}
+	// Drop a mask or default ACL the grant created and nothing uses any more.
 	for _, f := range parseACLs(out, a.Name) {
-		if known[f.Path] {
-			continue
-		}
-		if f.Mask != "" && !f.named {
+		was := before[f.Path]
+		if f.Mask != "" && was.Mask == "" && !f.named {
 			if err := setfacl("-x", "m::", "--", f.Path); err != nil {
 				return err
 			}
 		}
-		if f.HasDefault && !f.namedDefault {
+		if f.HasDefault && !was.HasDefault && !f.namedDefault {
 			if err := setfacl("-k", "--", f.Path); err != nil {
 				return err
 			}
