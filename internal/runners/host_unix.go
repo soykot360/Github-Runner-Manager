@@ -112,8 +112,8 @@ func canAccess(ctx context.Context, a Account, path, mode string) bool {
 }
 
 // stage downloads and verifies the pinned runner and moves it into dir.
-func stage(ctx context.Context, dir string) error {
-	bundle, err := runnerpkg.Stage(ctx, filepath.Dir(dir), runtime.GOOS, runtime.GOARCH)
+func stage(ctx context.Context, dir string, asset runnerpkg.Asset) error {
+	bundle, err := runnerpkg.StageAsset(ctx, filepath.Dir(dir), asset, runtime.GOOS)
 	if err != nil {
 		return err
 	}

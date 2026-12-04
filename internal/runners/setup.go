@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -190,7 +191,11 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 			}
 			return "Runner files already in place", nil
 		}
-		if err := h.Stage(ctx, InstallDir(req.Name)); err != nil {
+		asset, err := runnerpkg.ForPlatform(runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			return "", err
+		}
+		if err := h.Stage(ctx, InstallDir(req.Name), asset); err != nil {
 			return "", err
 		}
 		rec.Version = runnerpkg.Version

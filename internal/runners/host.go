@@ -2,6 +2,7 @@ package runners
 
 import (
 	"context"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
 
 // Account is an operating-system user that runs a runner.
@@ -62,7 +63,8 @@ type Host interface {
 	Controls(ctx context.Context, r *Record, a Account) []Isolation
 	MissingDependencies(req *Request) ([]string, error)
 	InstallDependencies(ctx context.Context, packages []string) error
-	Stage(ctx context.Context, dir string) error
+	// Stage downloads, verifies and unpacks asset into dir, private to root.
+	Stage(ctx context.Context, dir string, asset runnerpkg.Asset) error
 	RunAs(ctx context.Context, a Account, dir string, env []string, name string, args ...string) (string, error)
 	InstallService(r *Record, a Account) error
 	RemoveService(name string) error

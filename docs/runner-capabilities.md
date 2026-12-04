@@ -91,7 +91,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Groups | Move a runner between groups | GitHub runner details → Move to runner group | `ghrunner groups add-runner\|remove-runner SCOPE TARGET GROUP_ID RUNNER_ID` | Account | Yes | Yes | Yes | Go, UI |
 | Groups | Repository access of a selected-repositories group | Runner groups → group → Allow or Remove repository | `ghrunner groups allow-repo\|deny-repo ORG GROUP_ID OWNER/REPO` | Account | Yes | Yes | Yes | Go, UI |
 | Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | Yes (1) | Live (installed 2.338.2, GitHub reports version) |
-| Updates | Manager-controlled runner update | Not offered | Not offered | | | | | Unsupported (5) |
+| Updates | Manager-controlled version: install a chosen or the latest official version beside the current one, switch while stopped (busy guard), keep the replaced version, roll back | Runner actions → Change runner version…, Roll back to … | `ghrunner runner update NAME [--version V\|latest] [--force] [--dry-run]`, `ghrunner runner rollback NAME` | OS authorization; none for the release lookup | Yes | Yes | Yes (1) | Go (swap, rollback, busy refusal, registration kept), UI; live Pending |
 | Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | Yes (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected) |
 | Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | Yes (1) | Live R, Go, UI |
 | Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | Yes (1) | Live (both credential paths), Go, UI |
@@ -133,11 +133,14 @@ command again to continue). Non-interactive runs need `--yes`; without
 4. **Adopting existing installations.** Their credentials and files were not
    created by the manager, so removal could not tell what is safe to undo. The
    app lists only runners it set up; existing ones keep working untouched.
-5. **Manager-controlled runner updates.** Runners keep GitHub's built-in
-   automatic update. If you turn it off, GitHub stops sending jobs to a runner
-   once it falls more than 30 days behind an available release; update by
-   removing and adding the runner, which installs the version this app pins
-   (shown in `runner list` as `runner_version`, and by GitHub as `version`).
+5. **Runner versions.** The pinned version is verified against a digest
+   compiled into this app; any other version against the SHA-256 that
+   actions/runner publishes in its release notes, read from GitHub over HTTPS,
+   so trust for those rests on GitHub's release page. Only `bin` and
+   `externals` are switched; the registration, `_diag` and `_work` stay. One
+   earlier version is kept for rollback. With GitHub's automatic updates on, the
+   runner may update itself again later; turn them off at setup to pin a
+   version. GitHub stops sending jobs to runners more than 30 days behind.
 6. **Restricted profile on macOS.** The runner user has no login shell or
    password and is denied SSH, but launchd has no equivalent of the systemd
    sandbox or per-user outbound filtering; *Security controls* shows them as

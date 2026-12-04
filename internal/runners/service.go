@@ -151,6 +151,16 @@ func RepairRunner(ctx context.Context, name string, force bool, progress Progres
 	return result(Call(ctx, HelperRequest{Op: "repair", Name: name, Force: force}, progress))
 }
 
+// UpdateRunnerVersion installs an official runner version ("" = the pinned one).
+func UpdateRunnerVersion(ctx context.Context, name, version string, force bool, progress Progress) (*Record, error) {
+	return result(Call(ctx, HelperRequest{Op: "update", Name: name, Runner: version, Force: force}, progress))
+}
+
+// RollbackRunnerVersion goes back to the version an update replaced.
+func RollbackRunnerVersion(ctx context.Context, name string, force bool, progress Progress) (*Record, error) {
+	return result(Call(ctx, HelperRequest{Op: "rollback", Name: name, Force: force}, progress))
+}
+
 // ControlRunner starts, stops, restarts, enables or disables a runner.
 func ControlRunner(ctx context.Context, name, action string, force bool) error {
 	_, err := result(Call(ctx, HelperRequest{Op: "control", Name: name, Action: action, Force: force}, nil))

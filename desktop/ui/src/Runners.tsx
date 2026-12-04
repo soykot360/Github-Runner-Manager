@@ -454,7 +454,44 @@ function Jobs({ runner, account, onClose }: { runner: LocalRunner; account: stri
   </Dialog>;
 }
 
-type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'controls'; runner: LocalRunner }
+function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rollback: boolean; onClose: (changed: boolean) => void }) {
+  const name = runner.record.request.name;
+  const [version, setVersion] = useState('latest');
+  const [plan, setPlan] = useState<ReviewItem[]>();
+  const [force, setForce] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const risky = runner.service.busy || Boolean(runner.problem?.startsWith('Could not tell'));
+  async function review() {
+    setBusy(true); setError(''); setPlan(undefined);
+    try { setPlan(await api.planRunnerUpdate(name, version.trim(), rollback)); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
+  }
+  useEffect(() => { if (rollback) void review(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function apply() {
+    setBusy(true); setError('');
+    try { await api.updateRunner(name, version.trim(), rollback, force); onClose(true); } catch (failure) { setError(message(failure)); setBusy(false); }
+  }
+  const heading = rollback ? 'Roll back ' + name : 'Change the runner version of ' + name;
+  return <Dialog modalHeading={heading} primaryButtonText={rollback ? 'Roll back' : 'Switch version'} secondaryButtonText="Cancel"
+    primaryButtonDisabled={busy || !plan || (risky && !force)} onRequestClose={() => !busy && onClose(false)} onRequestSubmit={() => void apply()}>
+    <div className="stack">
+      <p>Current version: {runner.record.runner_version ?? 'unknown'}. The replaced version stays beside the new one, so you can roll back.</p>
+      {!rollback && <div className="toolbar">
+        <TextInput id="runner-version" labelText="Version" helperText="latest, an exact version such as 2.338.2, or empty for the version this app pins"
+          value={version} disabled={busy} onChange={(event) => { setVersion(event.target.value); setPlan(undefined); }} />
+        <div><Button size="md" kind="tertiary" disabled={busy} onClick={() => void review()}>Review</Button></div>
+      </div>}
+      {busy && <InlineLoading description={plan ? 'Switching versions…' : 'Checking the release on GitHub…'} />}
+      {plan && <dl className="details-list">{plan.map((item) => <div key={item.title} className="details-row"><dt>{item.title}</dt>
+        <dd>{item.detail}{item.risk && <> · <strong className="risk">{item.risk}</strong></>}</dd></div>)}</dl>}
+      {risky && <Checkbox id="runner-version-force" labelText={(runner.service.busy ? 'A job is running.' : 'The app couldn’t tell whether a job is running.') + ' Cancel it and switch now'}
+        checked={force} disabled={busy} onChange={(_, { checked }) => setForce(checked)} />}
+      <ErrorNotice error={error} />
+    </div>
+  </Dialog>;
+}
+
+type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'controls' | 'update' | 'rollback'; runner: LocalRunner }
   | { kind: 'force'; runner: LocalRunner; verb: 'stop' | 'restart' | 'repair'; label: string };
 
 export function LocalRunners({ profiles, profile, addRequest }: { profiles: Account[]; profile: string; addRequest: number }) {
@@ -548,6 +585,9 @@ export function LocalRunners({ profiles, profile, addRequest }: { profiles: Acco
                 <MenuItem label="Recent jobs" disabled={!canRemote || r.target.scope !== 'repo'} onClick={() => setAction({ kind: 'jobs', runner })} />
                 <MenuItem label="Logs" onClick={() => setAction({ kind: 'logs', runner })} />
                 <MenuItem label="Security controls" onClick={() => setAction({ kind: 'controls', runner })} />
+                <MenuItem label="Change runner version…" disabled={!runner.record.installed} onClick={() => setAction({ kind: 'update', runner })} />
+                {runner.record.previous_runner_version && <MenuItem label={'Roll back to ' + runner.record.previous_runner_version + '…'}
+                  onClick={() => setAction({ kind: 'rollback', runner })} />}
                 <MenuItem label={runner.record.registered ? 'Repair' : 'Finish setup'} onClick={() => runner.record.registered
                   ? control(runner, 'repair', 'Repaired') : setAction({ kind: 'resume', runner })} />
                 <MenuItemDivider />
@@ -572,6 +612,8 @@ export function LocalRunners({ profiles, profile, addRequest }: { profiles: Acco
       onRequestSubmit={() => { const { runner, verb, label } = action; setAction(undefined); control(runner, verb, label, true); }}>
       <p>{action.runner.service.busy ? 'A job is running.' : 'The app couldn’t tell whether a job is running.'} {{ stop: 'Stopping', restart: 'Restarting', repair: 'Repairing' }[action.verb]} now cancels a running job, and GitHub marks it as cancelled.</p>
     </Dialog>}
+    {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'}
+      onClose={(changed) => { setAction(undefined); if (changed) reload(); }} />}
     {action?.kind === 'controls' && <Dialog passiveModal modalHeading={'Security controls of ' + action.runner.record.request.name}
       modalLabel={'Runs as ' + action.runner.record.request.user} onRequestClose={() => setAction(undefined)}>
       {action.runner.record.controls?.length ? <dl className="details-list">

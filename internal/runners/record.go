@@ -70,6 +70,7 @@ type Record struct {
 	Registered       bool           `json:"registered"`
 	Installed        bool           `json:"installed"`
 	Version          string         `json:"runner_version,omitempty"`
+	PreviousVersion  string         `json:"previous_runner_version,omitempty"` // kept beside the current one for rollback
 	Steps            []Step         `json:"steps"`
 	Updated          time.Time      `json:"updated"`
 

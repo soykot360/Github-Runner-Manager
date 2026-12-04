@@ -24,7 +24,18 @@ const (
 // Stage downloads the pinned asset, prepares a private runner directory and
 // checks for the required runner files. It does not execute extracted files.
 func Stage(ctx context.Context, parent, goos, goarch string) (string, error) {
-	archive, err := Download(ctx, parent, goos, goarch)
+	asset, err := ForPlatform(goos, goarch)
+	if err != nil {
+		return "", err
+	}
+	return StageAsset(ctx, parent, asset, goos)
+}
+
+// StageAsset is Stage for a verified asset of any version (see Release).
+func StageAsset(ctx context.Context, parent string, asset Asset, goos string) (string, error) {
+	transport := newTransport()
+	defer transport.CloseIdleConnections()
+	archive, err := download(ctx, parent, asset, transport)
 	if err != nil {
 		return "", err
 	}

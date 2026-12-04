@@ -18,9 +18,10 @@ import (
 const Version = "2.338.2"
 
 type Asset struct {
-	Name   string
-	Size   int64
-	SHA256 [sha256.Size]byte
+	Version string // empty means the pinned Version
+	Name    string
+	Size    int64
+	SHA256  [sha256.Size]byte
 }
 
 // These sizes and digests are from the official actions/runner v2.338.2 release.
@@ -57,6 +58,13 @@ func ForPlatform(goos, goarch string) (Asset, error) {
 	}, nil
 }
 
+func (a Asset) version() string {
+	if a.Version == "" {
+		return Version
+	}
+	return a.Version
+}
+
 // Download saves the pinned asset for the selected OS and architecture in a new
 // private directory under parent. A path is returned only after verification.
 func Download(ctx context.Context, parent, goos, goarch string) (string, error) {
@@ -74,6 +82,15 @@ func Download(ctx context.Context, parent, goos, goarch string) (string, error) 
 	return download(ctx, parent, asset, transport)
 }
 
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		DisableCompression:    true,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+}
+
 func download(ctx context.Context, parent string, asset Asset, transport http.RoundTripper) (string, error) {
 	client := &http.Client{
 		Transport: transport,
@@ -88,7 +105,7 @@ func download(ctx context.Context, parent string, asset Asset, transport http.Ro
 		},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://github.com/actions/runner/releases/download/v"+Version+"/"+asset.Name, nil)
+		"https://github.com/actions/runner/releases/download/v"+asset.version()+"/"+asset.Name, nil)
 	if err != nil {
 		return "", err
 	}

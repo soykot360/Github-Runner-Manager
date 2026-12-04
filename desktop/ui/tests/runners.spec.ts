@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { test, expect, layoutProblems, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -212,4 +212,36 @@ test('removal shows what it changes and keeps a shared user', async ({ app: page
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
   const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'other runners use it (linux-build-02)' });
   await expect(plan).toBeVisible();
+});
+
+test('changing the runner version reviews the release, needs consent on a busy runner, and offers rollback', async ({ page }) => {
+  const plans: unknown[][] = [];
+  const updates: unknown[][] = [];
+  await mockBackend(page, {
+    PlanRunnerUpdate: (args) => { plans.push(args); return [{ title: 'Runner version', detail: '2.338.2 → 2.340.0' }, { title: 'Service', detail: 'Stopped, switched and started again', risk: 'Forcing cancels a running job' }]; },
+    UpdateRunner: (args) => { updates.push(args); return { steps: [] }; },
+    LocalRunners: () => localRunners.map((r, i) => i === 0 ? { ...r, record: { ...r.record, runner_version: '2.338.2', previous_runner_version: '2.337.0' } } : r),
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const actions = page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Change runner version…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change the runner version of linux-build-01' });
+  const apply = dialog.getByRole('button', { name: 'Switch version' });
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByText('2.338.2 → 2.340.0')).toBeVisible();
+  expect(plans).toEqual([['linux-build-01', 'latest', false]]);
+  await expect(apply).toBeDisabled(); // the runner is busy
+  await dialog.getByText(/Cancel it and switch now/).click();
+  await axe(page, 'version dialog');
+  await apply.click();
+  await expect.poll(() => updates).toEqual([['linux-build-01', 'latest', false, true]]);
+
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Roll back to 2.337.0…' }).click();
+  const back = page.getByRole('dialog', { name: 'Roll back linux-build-01' });
+  await expect(back.getByText('2.338.2 → 2.340.0')).toBeVisible();
+  expect(plans.at(-1)).toEqual(['linux-build-01', 'latest', true]);
 });

@@ -325,8 +325,8 @@ func (windowsHost) Controls(ctx context.Context, r *Record, a Account) []Isolati
 func (windowsHost) MissingDependencies(*Request) ([]string, error)      { return []string{}, nil }
 func (windowsHost) InstallDependencies(context.Context, []string) error { return nil }
 
-func (windowsHost) Stage(ctx context.Context, dir string) error {
-	bundle, err := runnerpkg.Stage(ctx, filepath.Dir(dir), runtime.GOOS, runtime.GOARCH)
+func (windowsHost) Stage(ctx context.Context, dir string, asset runnerpkg.Asset) error {
+	bundle, err := runnerpkg.StageAsset(ctx, filepath.Dir(dir), asset, runtime.GOOS)
 	if err != nil {
 		return err
 	}

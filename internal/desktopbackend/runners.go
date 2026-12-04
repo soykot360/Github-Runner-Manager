@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"os"
 	"regexp"
 	"runtime"
@@ -167,6 +168,28 @@ func (c *Console) ControlRunner(ctx context.Context, name, action string, force 
 // RepairRunner reapplies setup; force goes ahead while a job may be running.
 func (c *Console) RepairRunner(ctx context.Context, name string, force bool) (*runners.Record, error) {
 	return runners.RepairRunner(ctx, name, force, c.progress(name))
+}
+
+// PlanRunnerUpdate reviews an update to version ("latest", exact, or "" for
+// the pinned one) or a rollback, changing nothing.
+func (c *Console) PlanRunnerUpdate(ctx context.Context, name, version string, rollback bool) ([]runners.ReviewItem, error) {
+	return runners.PlanUpdate(ctx, name, version, rollback)
+}
+
+// UpdateRunner switches a runner to another verified official version, or
+// back to the one the last update replaced.
+func (c *Console) UpdateRunner(ctx context.Context, name, version string, rollback, force bool) (*runners.Record, error) {
+	if rollback {
+		return runners.RollbackRunnerVersion(ctx, name, force, c.progress(name))
+	}
+	if version == "latest" {
+		v, err := runnerpkg.Latest(ctx)
+		if err != nil {
+			return nil, err
+		}
+		version = v
+	}
+	return runners.UpdateRunnerVersion(ctx, name, version, force, c.progress(name))
 }
 
 // PlanRunnerRemoval lists what removal would change and keep, changing nothing.

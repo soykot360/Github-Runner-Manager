@@ -66,7 +66,7 @@ export type RunnerRecord = {
   request: RunnerRequest; owner_uid: number; user_created: boolean; workspace_created: boolean;
   grants?: {path: string; access: string; traverse?: string[]}[]; docker_group_added?: boolean;
   rootless?: {subids?: string; linger?: boolean}; controls?: Isolation[];
-  registered: boolean; installed: boolean; runner_version?: string; steps: SetupStep[]; updated: string;
+  registered: boolean; installed: boolean; runner_version?: string; previous_runner_version?: string; steps: SetupStep[]; updated: string;
 };
 export type LocalRunner = {
   record: RunnerRecord;
@@ -128,6 +128,8 @@ export const api = {
   localRunners: (accountID: string) => Call.ByName(service + '.LocalRunners', accountID) as Promise<LocalRunner[]>,
   controlRunner: (name: string, action: string, force: boolean) => Call.ByName(service + '.ControlRunner', name, action, force) as Promise<void>,
   repairRunner: (name: string, force: boolean) => Call.ByName(service + '.RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  planRunnerUpdate: (name: string, version: string, rollback: boolean) => Call.ByName(service + '.PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
+  updateRunner: (name: string, version: string, rollback: boolean, force: boolean) => Call.ByName(service + '.UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
   planRunnerRemoval: (name: string, options: RemoveOptions) => Call.ByName(service + '.PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
     Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,

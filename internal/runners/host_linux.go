@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"os"
 	"os/exec"
 	"os/user"
@@ -866,7 +867,9 @@ func (linuxHost) InstallDependencies(ctx context.Context, families []string) err
 	return nil
 }
 
-func (linuxHost) Stage(ctx context.Context, dir string) error { return stage(ctx, dir) }
+func (linuxHost) Stage(ctx context.Context, dir string, asset runnerpkg.Asset) error {
+	return stage(ctx, dir, asset)
+}
 
 func (linuxHost) RunAs(ctx context.Context, a Account, dir string, env []string, name string, args ...string) (string, error) {
 	return runAs(ctx, a, dir, env, name, args...)

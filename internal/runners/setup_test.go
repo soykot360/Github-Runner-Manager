@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"net"
 	"os"
 	"os/user"
@@ -18,6 +19,8 @@ import (
 
 type fakeHost struct {
 	users      map[string]Account
+	staged     []string
+	stageHook  func(dir string)
 	created    int
 	grants     map[string]string
 	snapshots  int
@@ -105,7 +108,14 @@ func (f *fakeHost) DockerGroup(_ Account, add bool) (bool, error) {
 }
 func (f *fakeHost) MissingDependencies(*Request) ([]string, error)      { return nil, nil }
 func (f *fakeHost) InstallDependencies(context.Context, []string) error { return nil }
-func (f *fakeHost) Stage(_ context.Context, dir string) error {
+func (f *fakeHost) Stage(_ context.Context, dir string, _ runnerpkg.Asset) error {
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		return err
+	}
+	f.staged = append(f.staged, dir)
+	if f.stageHook != nil {
+		f.stageHook(dir)
+	}
 	return os.WriteFile(filepath.Join(dir, "config.sh"), []byte("#!/bin/sh\n"), 0o755)
 }
 func (f *fakeHost) RunAs(_ context.Context, _ Account, _ string, env []string, name string, args ...string) (string, error) {
@@ -576,4 +586,58 @@ func rootFolder(t *testing.T) string {
 	}
 	t.Skip("no root-owned folder outside system locations on this host")
 	return ""
+}
+
+func TestUpdateAndRollback(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	old := releaseFor
+	t.Cleanup(func() { releaseFor = old })
+	releaseFor = func(_ context.Context, v string) (runnerpkg.Asset, error) { return runnerpkg.Asset{Version: v}, nil }
+	install := InstallDir(req.Name)
+	if err := os.WriteFile(filepath.Join(install, ".runner"), []byte("registration"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := func(name string) string { b, _ := os.ReadFile(filepath.Join(install, "bin", name)); return string(b) }
+	_ = os.WriteFile(filepath.Join(install, "bin", "v"), []byte("pinned"), 0o644)
+	_ = os.MkdirAll(filepath.Join(install, "externals"), 0o755)
+
+	h.busy = true
+	if _, err := UpdateRunner(context.Background(), h, req.Name, "9.9.9", 0, false, nil); err == nil || !strings.Contains(err.Error(), "running a job") {
+		t.Fatalf("update of a busy runner allowed: %v", err)
+	}
+	h.busy = false
+	h.stageHook = func(dir string) {
+		_ = os.MkdirAll(filepath.Join(dir, "externals"), 0o755)
+		_ = os.WriteFile(filepath.Join(dir, "bin", "v"), []byte("new"), 0o644)
+	}
+	rec, err := UpdateRunner(context.Background(), h, req.Name, "9.9.9", 0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Version != "9.9.9" || rec.PreviousVersion != runnerpkg.Version || marker("v") != "new" || !h.service.Running {
+		t.Fatalf("after update: %+v %q running=%v", rec, marker("v"), h.service.Running)
+	}
+	if b, _ := os.ReadFile(filepath.Join(install, ".runner")); string(b) != "registration" {
+		t.Fatal("the registration must survive an update")
+	}
+	if loaded, _ := LoadRecord(req.Name); loaded.Version != "9.9.9" {
+		t.Fatal("the journal must record the new version")
+	}
+	rec, err = RollbackRunner(context.Background(), h, req.Name, 0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Version != runnerpkg.Version || rec.PreviousVersion != "9.9.9" || marker("v") != "pinned" {
+		t.Fatalf("after rollback: %+v %q", rec, marker("v"))
+	}
+	if _, err := os.Stat(filepath.Join(install, "bin.9.9.9")); err != nil {
+		t.Fatal("the rolled-back version must stay available to roll forward")
+	}
+	if _, err := UpdateRunner(context.Background(), h, req.Name, "", 0, false, nil); err != nil {
+		t.Fatal("updating to the current version is a no-op:", err)
+	}
 }

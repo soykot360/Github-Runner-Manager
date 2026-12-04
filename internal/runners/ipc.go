@@ -22,6 +22,7 @@ type HelperRequest struct {
 	Force   bool           `json:"force,omitempty"`
 	Remove  *RemoveOptions `json:"remove,omitempty"`
 	Lines   int            `json:"lines,omitempty"`
+	Runner  string         `json:"runner_version,omitempty"` // update: the official version to install
 }
 
 // HelperResult is the helper's final answer.
@@ -37,7 +38,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 2
+const helperProtocol = 3
 
 // maxRequest bounds a helper request; the largest real one is a few kilobytes.
 const maxRequest = 1 << 20
@@ -102,6 +103,10 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		result.Record, err = Remove(ctx, h, req.Name, *req.Remove, owner, progress)
 	case "control":
 		err = Control(ctx, h, req.Name, req.Action, req.Force, owner)
+	case "update":
+		result.Record, err = UpdateRunner(ctx, h, req.Name, req.Runner, owner, req.Force, progress)
+	case "rollback":
+		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":
 		result.Text, err = Logs(h, req.Name, req.Lines, owner)
 	case "deps":

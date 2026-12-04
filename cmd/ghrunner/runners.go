@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"io"
 	"os"
 	"regexp"
@@ -415,6 +416,54 @@ func runnerLifecycleCommands(profile *string) []*cobra.Command {
 	repair.Flags().BoolVar(&repairForce, "force", false, "Repair even if a job is running or its state is unknown; a running job is cancelled")
 	repair.Flags().BoolVar(&repairDry, "dry-run", false, "Show what would be reapplied without changing anything")
 
+	var updateVersion string
+	var updateForce, updateDry bool
+	update := &cobra.Command{Use: "update NAME", Short: "Install another official runner version beside the current one and switch to it",
+		Long: `Download and verify an official actions/runner release, stop the service, switch
+bin and externals to it and start again. The replaced version is kept for
+rollback. --version takes an exact version, "latest", or nothing for the
+version this app pins. Versions other than the pinned one are verified
+against the SHA-256 published in their release notes.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if updateDry {
+				return review(cmd, func() ([]runners.ReviewItem, error) {
+					return runners.PlanUpdate(cmd.Context(), args[0], updateVersion, false)
+				})
+			}
+			version := updateVersion
+			if version == "latest" {
+				v, err := runnerpkg.Latest(cmd.Context())
+				if err != nil {
+					return err
+				}
+				version = v
+			}
+			rec, err := runners.UpdateRunnerVersion(cmd.Context(), args[0], version, updateForce, printStep(cmd))
+			if err != nil {
+				return err
+			}
+			return output(cmd, rec)
+		}}
+	update.Flags().StringVar(&updateVersion, "version", "", `Exact version such as 2.338.2, or "latest"; default: the pinned version`)
+	update.Flags().BoolVar(&updateForce, "force", false, "Update even if a job is running or its state is unknown; a running job is cancelled")
+	update.Flags().BoolVar(&updateDry, "dry-run", false, "Show the versions, verification and effects without changing anything")
+
+	var rollbackForce, rollbackDry bool
+	rollback := &cobra.Command{Use: "rollback NAME", Short: "Switch back to the runner version the last update replaced", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if rollbackDry {
+				return review(cmd, func() ([]runners.ReviewItem, error) { return runners.PlanUpdate(cmd.Context(), args[0], "", true) })
+			}
+			rec, err := runners.RollbackRunnerVersion(cmd.Context(), args[0], rollbackForce, printStep(cmd))
+			if err != nil {
+				return err
+			}
+			return output(cmd, rec)
+		}}
+	rollback.Flags().BoolVar(&rollbackForce, "force", false, "Roll back even if a job is running or its state is unknown; a running job is cancelled")
+	rollback.Flags().BoolVar(&rollbackDry, "dry-run", false, "Show the switch without changing anything")
+
 	var opts runners.RemoveOptions
 	var removalStdin, yes, removeDry bool
 	remove := &cobra.Command{Use: "remove NAME", Short: "Uninstall the service and files; optionally unregister, delete the workspace or the user",
@@ -503,7 +552,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, update, rollback, remove, deps, labels, deleteRemote, jobs}
 }
 
 // review prints a dry-run plan; invalid requests exit with code 2.

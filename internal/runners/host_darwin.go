@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"html"
 	"os"
 	"os/exec"
@@ -297,7 +298,9 @@ func (h darwinHost) Controls(ctx context.Context, r *Record, a Account) []Isolat
 
 func (darwinHost) InstallDependencies(context.Context, []string) error { return nil }
 
-func (darwinHost) Stage(ctx context.Context, dir string) error { return stage(ctx, dir) }
+func (darwinHost) Stage(ctx context.Context, dir string, asset runnerpkg.Asset) error {
+	return stage(ctx, dir, asset)
+}
 
 func (darwinHost) RunAs(ctx context.Context, a Account, dir string, env []string, name string, args ...string) (string, error) {
 	return runAs(ctx, a, dir, env, name, args...)
