@@ -557,6 +557,8 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
       {requiresTarget && (
         <form className="stack" aria-label={'Choose where to list ' + resource} onSubmit={(event) => {
           event.preventDefault();
+          // The button stays enabled while loading so keyboard focus stays on it; repeat submits are ignored.
+          if (status === 'loading') return;
           setTargetError('');
           let name = target.trim();
           if (scope === 'repo' && name.includes('://')) {
@@ -599,7 +601,7 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
           </div>
           </div>
           <div className="toolbar">
-            <Button size="md" disabled={!target.trim() || status === 'loading'} type="submit">List {resource}</Button>
+            <Button size="md" disabled={!target.trim()} type="submit">List {resource}</Button>
             {scope !== 'enterprise' && <Button size="md" kind="ghost" onClick={() => { setManual(!manual); setTarget(''); setTargetError(''); }}>
               {manual ? 'Search my resources' : 'Enter target manually'}
             </Button>}

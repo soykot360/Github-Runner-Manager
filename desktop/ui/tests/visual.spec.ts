@@ -47,7 +47,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.goto('/');
         await expect(page.getByRole('table', { name: 'Connected GitHub accounts' })).toBeVisible();
         await open(page);
-        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(async () => { await document.fonts.ready; if (!document.querySelector('[role=listbox], [role=dialog]')) (document.activeElement as HTMLElement | null)?.blur(); });
         await expect(page).toHaveScreenshot(`${name}-${scheme}-${size}.png`);
       });
     }
