@@ -22,7 +22,7 @@ func linuxExecutable(product string) string {
 
 // RunSystemUpdate is the fixed, root-owned executable entry point invoked by
 // the OS authorization tools. It resolves and verifies the release as root.
-func RunSystemUpdate(ctx context.Context, current, version, channel, product string) error {
+func RunSystemUpdate(ctx context.Context, current, channel, product, version, source, digest string) error {
 	path, err := executablePath()
 	if err != nil || path != filepath.Join("/usr/bin", linuxExecutable(product)) || os.Geteuid() != 0 {
 		return errors.New("system updates require the installed package and OS authorization")
@@ -31,7 +31,7 @@ func RunSystemUpdate(ctx context.Context, current, version, channel, product str
 	if err != nil {
 		return err
 	}
-	if result.Version != version || result.Artifact == nil {
+	if !result.MatchesReviewedUpdate(version, source, digest) {
 		return errors.New("the authorized update changed. Check the current release before retrying")
 	}
 	_, err = Install(ctx, result, product)
@@ -49,7 +49,7 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 		if product == "cli" {
 			authorize = "/usr/bin/sudo"
 		}
-		cmd := exec.Command(authorize, target, "--system-update", result.Channel, result.Version)
+		cmd := exec.Command(authorize, target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256)
 		// Stdout carries the CLI's JSON result.
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
@@ -126,12 +126,21 @@ func installLinuxPortable(ctx context.Context, target, product string, release R
 	if product == "cli" {
 		return os.Rename(stage, target)
 	}
+	return activateLinuxDesktop(stage, target, func() error { return relaunch(target) })
+}
+
+func activateLinuxDesktop(stage, target string, relaunch func() error) error {
 	backup, err := os.CreateTemp(filepath.Dir(target), ".ghrunner-previous-")
 	if err != nil {
 		return err
 	}
 	previous := backup.Name()
-	defer os.Remove(previous)
+	keepBackup := false
+	defer func() {
+		if !keepBackup {
+			_ = os.Remove(previous)
+		}
+	}()
 	if err := errors.Join(backup.Close(), os.Remove(previous)); err != nil {
 		return err
 	}
@@ -141,8 +150,13 @@ func installLinuxPortable(ctx context.Context, target, product string, release R
 	if err := os.Rename(stage, target); err != nil {
 		return err
 	}
-	if err := relaunch(target); err != nil {
-		return errors.Join(errors.New("updated Desktop could not relaunch"), os.Rename(previous, target))
+	if err := relaunch(); err != nil {
+		if restoreErr := os.Rename(previous, target); restoreErr != nil {
+			keepBackup = true
+			return errors.Join(fmt.Errorf("updated Desktop could not relaunch: %w", err),
+				fmt.Errorf("restore the previous executable from %s: %w", previous, restoreErr))
+		}
+		return fmt.Errorf("updated Desktop could not relaunch; the previous executable was restored: %w", err)
 	}
 	return nil
 }

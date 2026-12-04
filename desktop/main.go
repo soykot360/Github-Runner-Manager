@@ -29,8 +29,8 @@ func main() {
 		fmt.Println(buildinfo.Version)
 		return
 	}
-	if len(os.Args) == 4 && os.Args[1] == "--system-update" {
-		if err := appupdate.RunSystemUpdate(context.Background(), buildinfo.Version, os.Args[3], os.Args[2], "desktop"); err != nil {
+	if len(os.Args) == 6 && os.Args[1] == "--system-update" {
+		if err := appupdate.RunSystemUpdate(context.Background(), buildinfo.Version, os.Args[2], "desktop", os.Args[3], os.Args[4], os.Args[5]); err != nil {
 			log.Fatal(err)
 		}
 		return

@@ -73,17 +73,10 @@ func (c *Console) InstallUpdate(ctx context.Context, version, source, digest str
 	if err != nil {
 		return result, err
 	}
-	if !matchesReviewedUpdate(result, version, source, digest) {
+	if !result.MatchesReviewedUpdate(version, source, digest) {
 		return result, errors.New("the available update changed. Check for updates and review it before installing")
 	}
 	return appupdate.Install(ctx, result, "desktop")
-}
-
-func matchesReviewedUpdate(result appupdate.Result, version, source, digest string) bool {
-	return result.Status == "available" && result.Artifact != nil &&
-		version != "" && version == result.Version &&
-		source != "" && source == result.Source &&
-		digest != "" && digest == result.Artifact.SHA256
 }
 
 func (c *Console) BrowserAuthorizationConfigured() bool {
