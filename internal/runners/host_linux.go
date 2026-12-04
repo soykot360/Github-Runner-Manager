@@ -398,6 +398,8 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 		if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "install"); err != nil {
 			return done, fmt.Errorf("Docker's rootless setup failed: %s", tail(out, 6))
 		}
+	} else if out, err := runAs(ctx, a, a.Home, userBus(a), "/usr/bin/systemctl", "--user", "start", "docker.service"); err != nil {
+		return done, fmt.Errorf("could not start rootless Docker for %s: %s", a.Name, tail(out, 4))
 	}
 	var err error
 	for i := 0; i < 30; i++ {
