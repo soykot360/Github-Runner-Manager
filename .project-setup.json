@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "kit": "3.8.0",
+  "profile": "standard",
+  "branch": "production",
+  "repo": "soykot360/Github-Runner-Manager",
+  "visibility": "public",
+  "scripts": "scripts",
+  "ci": "no",
+  "skip": [],
+  "files": {
+    ".githooks/pre-push": {
+      "from": "githooks/pre-push",
+      "base": "8bea02597aaa4b9e7929acb82404e94783634aa9",
+      "sha": "8bea02597aaa4b9e7929acb82404e94783634aa9"
+    },
+    ".github/scripts/ghdl.sh": {
+      "from": "github/scripts/ghdl.sh",
+      "base": "9dfdd1b3baece4a1ed8e6c0860be3b24ad6a715e",
+      "sha": "9dfdd1b3baece4a1ed8e6c0860be3b24ad6a715e"
+    },
+    ".github/workflows/auto-assign.yml": {
+      "from": "github/workflows/auto-assign.yml",
+      "base": "f9949afed5de2d2680255404aa8755c2c7b6ced1",
+      "sha": "739acc74b63519e39bb8807fcdb9196c8b44ef89"
+    },
+    ".github/workflows/privacy.yml": {
+      "from": "github/workflows/privacy.yml",
+      "base": "e59d196f7fd432f6dcc53bb91e00d4596d854d46",
+      "sha": "43a917ee97b9b5e91222391435c9bc62e053e749"
+    },
+    "scripts/ci-plan.py": {
+      "from": "scripts/ci-plan.py",
+      "base": "3d9df4e98d4bc2ba9cdba9b3b7b96d041a5b6134",
+      "sha": "3d9df4e98d4bc2ba9cdba9b3b7b96d041a5b6134"
+    },
+    "scripts/contracts.py": {
+      "from": "scripts/contracts.py",
+      "base": "98b6eb65bd57a3c0049f1e988385317ddf6fb69d",
+      "sha": "98b6eb65bd57a3c0049f1e988385317ddf6fb69d"
+    },
+    "scripts/get-tool.sh": {
+      "from": "scripts/get-tool.sh",
+      "base": "809ad1d23d204c704c219368c3719084cf919fc7",
+      "sha": "809ad1d23d204c704c219368c3719084cf919fc7"
+    },
+    "scripts/install-git-hooks.sh": {
+      "from": "scripts/install-git-hooks.sh",
+      "base": "dca720c74d781323841a7a933bb1255132e2ef66",
+      "sha": "dca720c74d781323841a7a933bb1255132e2ef66"
+    },
+    "scripts/licenses.py": {
+      "from": "scripts/licenses.py",
+      "base": "6e3d87a66e1cb13de5e2524cc50d125474cc80a5",
+      "sha": "6e3d87a66e1cb13de5e2524cc50d125474cc80a5"
+    },
+    "scripts/lifecycle.json": {
+      "from": "scripts/lifecycle.json",
+      "base": "e14566c0ec7751505f34eb3faec88d5017a526da",
+      "sha": "e14566c0ec7751505f34eb3faec88d5017a526da"
+    },
+    "scripts/lifecycle.py": {
+      "from": "scripts/lifecycle.py",
+      "base": "bf89159b5da9faeff8501ca4cb2adcd081b130e8",
+      "sha": "bf89159b5da9faeff8501ca4cb2adcd081b130e8"
+    },
+    "scripts/local-ci.sh": {
+      "from": "scripts/local-ci.sh",
+      "base": "1702f0a79a707e71d8a3d3796284d202c2571dc9",
+      "sha": "1702f0a79a707e71d8a3d3796284d202c2571dc9"
+    },
+    "scripts/privacy-check.sh": {
+      "from": "scripts/privacy-check.sh",
+      "base": "b8066944c764d3429826ec1a7184840cc0237a49",
+      "sha": "b8066944c764d3429826ec1a7184840cc0237a49"
+    },
+    "scripts/project-checks.py": {
+      "from": "scripts/project-checks.py",
+      "base": "a7b74751a0149e2123a2d116a83bd0a5c9a5067b",
+      "sha": "a7b74751a0149e2123a2d116a83bd0a5c9a5067b"
+    },
+    "scripts/quality.py": {
+      "from": "scripts/quality.py",
+      "base": "453c227bb880cfd3685350cce560fb1f1484b008",
+      "sha": "453c227bb880cfd3685350cce560fb1f1484b008"
+    },
+    "scripts/release-check.py": {
+      "from": "scripts/release-check.py",
+      "base": "6b83eecaef0ce527a2e117bc9ab55bb827630ca3",
+      "sha": "6b83eecaef0ce527a2e117bc9ab55bb827630ca3"
+    },
+    "scripts/security-exceptions.py": {
+      "from": "scripts/security-exceptions.py",
+      "base": "0186991546b27124df73815d9190297ffffa5df2",
+      "sha": "0186991546b27124df73815d9190297ffffa5df2"
+    },
+    "scripts/tool-versions.env": {
+      "from": "scripts/tool-versions.env",
+      "base": "336008e7004f403e45b98b82bd5909ece6cd776e",
+      "sha": "336008e7004f403e45b98b82bd5909ece6cd776e"
+    }
+  },
+  "blocks": {
+    ".gitignore": "71c22343b3b2d97d485aa0f43b642405ba702971"
+  }
+}
