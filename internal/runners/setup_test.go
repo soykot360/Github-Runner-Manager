@@ -372,3 +372,14 @@ func TestTrustedExecutable(t *testing.T) {
 		t.Fatal("on Linux the elevated binary must belong to root")
 	}
 }
+
+func TestParseIDNeverDefaultsToRoot(t *testing.T) {
+	for _, bad := range []string{"", "x", "-1", "4294967296"} {
+		if n, err := parseID(bad); err == nil {
+			t.Errorf("parseID(%q) = %d; want an error, never a silent 0 (root)", bad, n)
+		}
+	}
+	if n, err := parseID("1001"); err != nil || n != 1001 {
+		t.Errorf("parseID(1001) = %d, %v", n, err)
+	}
+}

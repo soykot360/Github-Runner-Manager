@@ -50,22 +50,22 @@ func lookupAccount(name string, adminGroups ...string) (Account, bool, error) {
 	if err != nil {
 		return Account{}, false, err
 	}
-	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	uid, err := parseID(u.Uid)
 	if err != nil {
-		return Account{}, false, fmt.Errorf("user %s has an unusable user ID", name) // never fall back to 0, which is root
+		return Account{}, false, fmt.Errorf("user %s: %w", name, err) // never fall back to 0, which is root
 	}
-	gid, err := strconv.ParseUint(u.Gid, 10, 32)
+	gid, err := parseID(u.Gid)
 	if err != nil {
-		return Account{}, false, fmt.Errorf("user %s has an unusable group ID", name)
+		return Account{}, false, fmt.Errorf("user %s: %w", name, err)
 	}
-	a := Account{Name: name, UID: int(uid), GID: int(gid), Home: u.HomeDir}
+	a := Account{Name: name, UID: uid, GID: gid, Home: u.HomeDir}
 	ids, _ := u.GroupIds()
 	for _, id := range ids {
-		n, err := strconv.ParseUint(id, 10, 32)
+		n, err := parseID(id)
 		if err != nil {
 			continue
 		}
-		a.Groups = append(a.Groups, int(n))
+		a.Groups = append(a.Groups, n)
 		if g, err := user.LookupGroupId(id); err == nil {
 			for _, admin := range adminGroups {
 				a.Admin = a.Admin || g.Name == admin
@@ -73,6 +73,16 @@ func lookupAccount(name string, adminGroups ...string) (Account, bool, error) {
 		}
 	}
 	return a, true, nil
+}
+
+// parseID reads a user or group ID.
+// shortcut: IDs above 2^31-1 are refused; no runner account uses one.
+func parseID(s string) (int, error) {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("unusable user or group ID %q", s)
+	}
+	return int(n), nil
 }
 
 func runAs(ctx context.Context, a Account, dir string, env []string, name string, args ...string) (string, error) {
