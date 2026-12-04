@@ -72,7 +72,11 @@ func Preview(req Request, credential string) (Plan, error) {
 			return plan, err
 		}
 	}
-	if plan.Dependencies, _ = h.MissingDependencies(); plan.Dependencies == nil {
+	var err error
+	if plan.Dependencies, err = h.MissingDependencies(); err != nil {
+		return plan, err
+	}
+	if plan.Dependencies == nil {
 		plan.Dependencies = []string{}
 	}
 	plan.Docker, _ = h.Docker()

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -151,33 +152,41 @@ var linuxLibraries = map[string][]string{
 	"libssl.so.3":         {"libssl3t64", "libssl3"},
 }
 
+// MissingDependencies names the missing runtime libraries by their package
+// family; InstallDependencies resolves them to this release's apt packages.
 func (linuxHost) MissingDependencies() ([]string, error) {
-	cache, _ := exec.Command("/sbin/ldconfig", "-p").Output()
+	cache, err := exec.Command("/sbin/ldconfig", "-p").Output()
+	if err != nil {
+		return nil, errors.New("could not read the shared library cache")
+	}
 	var missing []string
 	for so, pkgs := range linuxLibraries {
-		if strings.Contains(string(cache), so) {
-			continue
+		if !strings.Contains(string(cache), so) {
+			missing = append(missing, pkgs[0])
 		}
-		name, err := aptPackage(pkgs)
-		if err != nil {
-			return nil, fmt.Errorf("%s is missing: %w", so, err)
-		}
-		missing = append(missing, name)
 	}
-	if _, err := exec.LookPath("setfacl"); err != nil {
+	if _, err := os.Stat("/usr/bin/setfacl"); err != nil {
 		missing = append(missing, "acl")
 	}
 	sort.Strings(missing)
+	if len(missing) > 0 {
+		if _, err := os.Stat("/usr/bin/apt-get"); err != nil {
+			return missing, fmt.Errorf("install %s with your package manager; automatic installation supports apt-based systems", strings.Join(missing, ", "))
+		}
+	}
 	return missing, nil
 }
 
-// aptPackage picks the first candidate apt knows; libicu has a versioned name.
-func aptPackage(candidates []string) (string, error) {
-	if _, err := exec.LookPath("apt-get"); err != nil {
-		return "", errors.New("automatic installation supports apt-based systems only; install it with your package manager")
+// aptPackage picks the newest available candidate; libicu has a versioned name.
+func aptPackage(family string) (string, error) {
+	candidates := []string{family}
+	for _, pkgs := range linuxLibraries {
+		if pkgs[0] == family {
+			candidates = pkgs
+		}
 	}
 	for _, c := range candidates {
-		pattern := "^" + c + "$"
+		pattern := "^" + regexp.QuoteMeta(c) + "$"
 		if c == "libicu" {
 			pattern = "^libicu[0-9]+$"
 		}
@@ -193,19 +202,22 @@ func aptPackage(candidates []string) (string, error) {
 			return names[len(names)-1], nil
 		}
 	}
-	return "", errors.New("no package found; run apt-get update first")
+	return "", fmt.Errorf("no apt package provides %s", family)
 }
 
-func (linuxHost) InstallDependencies(ctx context.Context, packages []string) error {
-	for _, p := range packages {
-		if strings.HasPrefix(p, "-") || strings.ContainsAny(p, " /") {
-			return errors.New("invalid package name " + p)
-		}
-	}
-	if _, err := command(ctx, "/usr/bin/apt-get", "update"); err != nil {
+func (linuxHost) InstallDependencies(ctx context.Context, families []string) error {
+	if _, err := command(ctx, "/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=120", "update"); err != nil {
 		return err
 	}
-	args := append([]string{"-o", "DPkg::Lock::Timeout=120", "install", "-y", "--no-install-recommends"}, packages...)
+	var packages []string
+	for _, f := range families {
+		name, err := aptPackage(f)
+		if err != nil {
+			return err
+		}
+		packages = append(packages, name)
+	}
+	args := append([]string{"-o", "DPkg::Lock::Timeout=120", "install", "-y", "--no-install-recommends", "--"}, packages...)
 	cmd := exec.CommandContext(ctx, "/usr/bin/apt-get", args...)
 	cmd.Env = []string{safePath, "DEBIAN_FRONTEND=noninteractive", "LANG=C"}
 	if out, err := cmd.CombinedOutput(); err != nil {

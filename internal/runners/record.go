@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,10 +91,36 @@ func (r *Record) Complete() bool {
 
 func stateDir() string { return filepath.Join(Base, "state") }
 
-func recordPath(name string) string { return filepath.Join(stateDir(), name+".json") }
+// ensureStateDir creates Base readable by runner users (the runner refuses to
+// start under an unlistable ancestor) and state/ as traverse-only.
+func ensureStateDir() error {
+	if err := os.MkdirAll(Base, 0o755); err != nil {
+		return err
+	}
+	if err := os.Chmod(Base, 0o755); err != nil { // also repairs a base made 0711 by an earlier build
+		return err
+	}
+	if err := os.Mkdir(stateDir(), 0o711); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
+}
 
-// LoadRecord reads a runner journal. It is readable without privileges because
-// it holds no secrets; only the helper writes it.
+// Journals live in state/<owner uid>/, readable only by that user and root, so
+// runner jobs cannot list other runners. state/ itself is traverse-only.
+func ownerDir(uid int) string { return filepath.Join(stateDir(), strconv.Itoa(uid)) }
+
+// recordPath finds a runner's journal in any owner folder this process can
+// read (all of them for root), else names the caller's own.
+func recordPath(name string) string {
+	if m, _ := filepath.Glob(filepath.Join(stateDir(), "*", name+".json")); len(m) > 0 {
+		return m[0]
+	}
+	return filepath.Join(ownerDir(os.Geteuid()), name+".json")
+}
+
+// LoadRecord reads a runner journal. It holds no secrets, so its owner can
+// read it without privileges; only the helper writes it.
 func LoadRecord(name string) (*Record, error) {
 	if !runnerName.MatchString(name) {
 		return nil, errors.New("invalid runner name")
@@ -111,19 +138,17 @@ func LoadRecord(name string) (*Record, error) {
 
 // List returns all managed runners, sorted by name.
 func List() ([]*Record, error) {
-	entries, err := os.ReadDir(stateDir())
-	if errors.Is(err, fs.ErrNotExist) {
-		return []*Record{}, nil
+	dir := ownerDir(os.Geteuid())
+	if os.Geteuid() == 0 {
+		dir = filepath.Join(stateDir(), "*")
 	}
+	matches, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
 		return nil, err
 	}
 	records := []*Record{}
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || e.IsDir() {
-			continue
-		}
+	for _, m := range matches {
+		name, _ := strings.CutSuffix(filepath.Base(m), ".json")
 		if r, err := LoadRecord(name); err == nil {
 			records = append(records, r)
 		}
@@ -134,15 +159,24 @@ func List() ([]*Record, error) {
 
 // save writes the journal atomically. Only the helper (root) calls it.
 func (r *Record) save() error {
-	if err := os.MkdirAll(stateDir(), 0o755); err != nil {
+	dir := ownerDir(r.Owner)
+	if err := ensureStateDir(); err != nil {
 		return err
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if os.Geteuid() == 0 {
+		if err := errors.Join(os.Chmod(stateDir(), 0o711), os.Chown(dir, r.Owner, -1), os.Chmod(dir, 0o700)); err != nil {
+			return err
+		}
 	}
 	r.Updated = time.Now().UTC()
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(stateDir(), ".record-")
+	tmp, err := os.CreateTemp(dir, ".record-")
 	if err != nil {
 		return err
 	}
@@ -151,7 +185,7 @@ func (r *Record) save() error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), recordPath(r.Request.Name))
+	return os.Rename(tmp.Name(), filepath.Join(dir, r.Request.Name+".json"))
 }
 
 func (r *Record) delete() error {
@@ -164,7 +198,7 @@ func (r *Record) delete() error {
 
 // lockRunner serializes operations on one runner across processes.
 func lockRunner(name string) (func(), error) {
-	if err := os.MkdirAll(stateDir(), 0o755); err != nil {
+	if err := ensureStateDir(); err != nil {
 		return nil, err
 	}
 	l := flock.New(filepath.Join(stateDir(), name+".lock"))

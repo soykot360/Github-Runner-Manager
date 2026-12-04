@@ -248,6 +248,9 @@ func prepareDirectories(h Host, rec *Record, acct Account) (string, error) {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return "", err
 		}
+		if err := os.Chmod(d, 0o755); err != nil { // the runner must list every ancestor
+			return "", err
+		}
 	}
 	install := InstallDir(req.Name)
 	if err := os.Mkdir(install, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {

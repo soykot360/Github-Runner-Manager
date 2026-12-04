@@ -135,6 +135,18 @@ func TestInstallRetryAndRemove(t *testing.T) {
 	if err != nil || !rec.Installed || !rec.Complete() || h.created != 1 || h.dockerAdds != 1 {
 		t.Fatalf("retry = %v, installed=%v created=%d docker=%d steps=%+v", err, rec.Installed, h.created, h.dockerAdds, rec.Steps)
 	}
+	if info, err := os.Stat(ownerDir(os.Getuid())); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("owner journal folder must be private: %v %v", info.Mode(), err)
+	}
+	if info, _ := os.Stat(Base); info.Mode().Perm() != 0o755 {
+		t.Fatalf("base folder must stay listable for the runner: %v", info.Mode())
+	}
+	if info, _ := os.Stat(stateDir()); info.Mode().Perm() != 0o711 {
+		t.Fatalf("state folder must be traverse-only: %v", info.Mode())
+	}
+	if list, err := List(); err != nil || len(list) != 1 || list[0].Request.Name != req.Name {
+		t.Fatalf("List = %v, %v", list, err)
+	}
 	if err := Control(context.Background(), h, req.Name, "stop", false, os.Getuid()); err != nil || h.service.Running {
 		t.Fatalf("stop = %v", err)
 	}
