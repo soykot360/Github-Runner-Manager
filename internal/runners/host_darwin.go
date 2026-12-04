@@ -98,7 +98,41 @@ func macACE(a Account, access string) string {
 	return "user:" + a.Name + " allow " + perms
 }
 
-func (darwinHost) Grant(path string, a Account, access string) error {
+func (darwinHost) UserProblems(ctx context.Context, a Account) []string {
+	var problems []string
+	out, _ := command(ctx, "/usr/bin/dscl", ".", "-read", "/Users/"+a.Name, "UserShell", "AuthenticationAuthority")
+	if m := regexp.MustCompile(`(?m)^UserShell: (\S+)`).FindStringSubmatch(out); m != nil && m[1] != "/usr/bin/false" && m[1] != "/sbin/nologin" && m[1] != "/usr/sbin/nologin" {
+		problems = append(problems, "it has the login shell "+m[1])
+	}
+	if strings.Contains(out, "ShadowHash") {
+		problems = append(problems, "it has a password, so it can sign in")
+	}
+	if os.Geteuid() == 0 {
+		if p := sudoProblem(ctx, a.Name); p != "" {
+			problems = append(problems, p)
+		}
+	}
+	return problems
+}
+
+// SnapshotACL refuses a folder where the account already has an entry: macOS
+// ACL entries are ordered, so the manager does not try to rebuild them.
+// shortcut: only the top folder is checked; files below with existing entries
+// for a fresh runner account are not expected.
+func (darwinHost) SnapshotACL(path string, a Account, recursive bool) (ACLSnapshot, error) {
+	out, err := exec.Command("/bin/ls", "-led", path).Output()
+	if err != nil {
+		return ACLSnapshot{}, fmt.Errorf("could not read the permissions of %s", path)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if m := aceLine.FindStringSubmatch(line); m != nil && m[2] == a.Name {
+			return ACLSnapshot{}, fmt.Errorf("%s already has an access entry for %s; remove it or pick another folder", path, a.Name)
+		}
+	}
+	return ACLSnapshot{Recursive: recursive}, nil
+}
+
+func (darwinHost) Grant(path string, a Account, access string, _ ACLSnapshot) error {
 	args := []string{"+a", macACE(a, access), path}
 	if access != "traverse" {
 		args = append([]string{"-R"}, args...)
@@ -109,9 +143,9 @@ func (darwinHost) Grant(path string, a Account, access string) error {
 
 var aceLine = regexp.MustCompile(`^\s*(\d+): (?:user|group):(\S+) `)
 
-// Revoke deletes every ACL entry for a, explicit or inherited, by index, so
-// entries for other users stay untouched.
-func (darwinHost) Revoke(path string, a Account, access string) error {
+// RestoreACL deletes every ACL entry for a, explicit or inherited, by index,
+// so entries for other users stay untouched.
+func (darwinHost) RestoreACL(path string, a Account, prior ACLSnapshot) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -134,7 +168,7 @@ func (darwinHost) Revoke(path string, a Account, access string) error {
 		}
 		return nil
 	}
-	if access == "traverse" {
+	if !prior.Recursive {
 		return revoke(path)
 	}
 	return filepath.WalkDir(path, func(p string, _ os.DirEntry, err error) error {
@@ -159,7 +193,107 @@ func (darwinHost) DockerGroup(Account, bool) (bool, error) {
 	return false, errors.New("Docker access for a separate runner account is not supported on macOS")
 }
 
-func (darwinHost) MissingDependencies() ([]string, error) { return nil, nil }
+func (darwinHost) MissingDependencies(*Request) ([]string, error) { return nil, nil }
+
+var errMacRootless = errors.New("rootless Docker for a separate runner account is not supported on macOS")
+
+func (darwinHost) EnableRootless(context.Context, Account) (RootlessState, error) {
+	return RootlessState{}, errMacRootless
+}
+func (darwinHost) DisableRootless(context.Context, Account, RootlessState) error { return nil }
+
+const loginGroup = "ghrm-nologin"
+const sshDropIn = "/etc/ssh/sshd_config.d/00-github-runner-manager.conf"
+const managedMarker = "# Managed by GitHub Runner Manager. Removed with the last runner that needs it.\n"
+
+// RestrictLogins keeps the manager's group equal to the restricted runner
+// users and tells sshd, which launchd starts per connection, to refuse it.
+func (darwinHost) RestrictLogins(ctx context.Context, users []string) error {
+	_, groupErr := command(ctx, "/usr/bin/dscl", ".", "-read", "/Groups/"+loginGroup)
+	if len(users) == 0 {
+		var errs []error
+		if data, err := os.ReadFile(sshDropIn); err == nil && strings.HasPrefix(string(data), managedMarker) {
+			errs = append(errs, os.Remove(sshDropIn))
+		}
+		if groupErr == nil {
+			_, err := command(ctx, "/usr/sbin/dseditgroup", "-o", "delete", loginGroup)
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	}
+	if groupErr != nil {
+		id, err := freeServiceID("/Groups", "PrimaryGroupID")
+		if err != nil {
+			return err
+		}
+		if _, err := command(ctx, "/usr/sbin/dseditgroup", "-o", "create", "-i", strconv.Itoa(id), "-r", "GitHub runner users without SSH", loginGroup); err != nil {
+			return err
+		}
+	}
+	out, _ := command(ctx, "/usr/bin/dscl", ".", "-read", "/Groups/"+loginGroup, "GroupMembership")
+	current := strings.Fields(strings.TrimPrefix(strings.TrimSpace(out), "GroupMembership:"))
+	for _, u := range users {
+		if !contains(current, u) {
+			if _, err := command(ctx, "/usr/sbin/dseditgroup", "-o", "edit", "-a", u, "-t", "user", loginGroup); err != nil {
+				return err
+			}
+		}
+	}
+	for _, u := range current {
+		if !contains(users, u) {
+			if _, err := command(ctx, "/usr/sbin/dseditgroup", "-o", "edit", "-d", u, "-t", "user", loginGroup); err != nil {
+				return err
+			}
+		}
+	}
+	want := managedMarker + "DenyGroups " + loginGroup + "\n"
+	if data, err := os.ReadFile(sshDropIn); err == nil && string(data) == want {
+		return nil
+	} else if err == nil && !strings.HasPrefix(string(data), managedMarker) {
+		return fmt.Errorf("%s exists and was not written by this app; nothing was changed", sshDropIn)
+	}
+	if err := os.MkdirAll(filepath.Dir(sshDropIn), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(sshDropIn, []byte(want), 0o644); err != nil {
+		return err
+	}
+	if out, err := command(ctx, "/usr/sbin/sshd", "-t"); err != nil && strings.Contains(out, "DenyGroups") {
+		_ = os.Remove(sshDropIn)
+		return fmt.Errorf("the SSH server rejected the login policy, so it was removed again: %s", tail(out, 3))
+	}
+	return nil
+}
+
+func (darwinHost) RestrictOutbound(_ context.Context, uids []int) error {
+	if len(uids) > 0 {
+		return errors.New("limiting outbound traffic per runner user is not available on macOS yet")
+	}
+	return nil
+}
+
+func (h darwinHost) Controls(ctx context.Context, r *Record, a Account) []Isolation {
+	login := Isolation{Name: "Interactive login", Available: true, Enforced: true, Detail: "No login shell and no password"}
+	if p := h.UserProblems(ctx, a); len(p) > 0 {
+		login.Enforced, login.Detail = false, strings.Join(p, "; ")
+	}
+	cs := []Isolation{login}
+	if !r.Request.IsRestricted() {
+		return cs
+	}
+	ssh := Isolation{Name: "SSH and SFTP login", Available: true, Enforced: true, Detail: "Remote Login is off"}
+	if _, err := command(ctx, "/bin/launchctl", "print", "system/com.openssh.sshd"); err == nil {
+		out, err := command(ctx, "/usr/sbin/sshd", "-T", "-C", "user="+a.Name+",host=localhost,addr=127.0.0.1")
+		ssh.Enforced = err == nil && regexp.MustCompile(`(?m)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
+		ssh.Detail = "sshd refuses members of " + loginGroup + ", checked with sshd -T"
+		if !ssh.Enforced {
+			ssh.Detail = "sshd does not refuse " + a.Name
+		}
+	}
+	return append(cs, ssh,
+		Isolation{Name: "Service sandbox", Detail: "macOS offers no supported sandbox for launchd daemons; the runner is limited by its user's file permissions"},
+		Isolation{Name: "Outbound network", Detail: "Per-user outbound limits are not available on macOS yet"})
+}
 
 func (darwinHost) InstallDependencies(context.Context, []string) error { return nil }
 
@@ -169,7 +303,37 @@ func (darwinHost) RunAs(ctx context.Context, a Account, dir string, env []string
 	return runAs(ctx, a, dir, env, name, args...)
 }
 
-func plistPath(name string) string { return "/Library/LaunchDaemons/" + name + ".plist" }
+// A daemon starts at boot when its plist is in /Library/LaunchDaemons. With
+// start at boot off, the same plist is parked in the manager's root-owned
+// services folder, from where it can still be started by hand. launchctl
+// disable is never used for this: it would also block manual starts.
+func bootPlist(name string) string   { return "/Library/LaunchDaemons/" + name + ".plist" }
+func parkedPlist(name string) string { return filepath.Join(Base, "services", name+".plist") }
+
+// plistPath is wherever the plist is now; empty when it is not installed.
+func plistPath(name string) string {
+	for _, p := range []string{bootPlist(name), parkedPlist(name)} {
+		if _, err := os.Lstat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// moveTo puts the plist in the boot or parked location.
+func moveTo(name string, boot bool) error {
+	from, to := parkedPlist(name), bootPlist(name)
+	if !boot {
+		from, to = to, from
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return os.Remove(from) // already there; drop a stale copy
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(from, to)
+}
 
 // serviceLog is root-owned, outside the runner's folder, so launchd never
 // opens a path a job controls.
@@ -208,19 +372,21 @@ func (darwinHost) InstallService(r *Record, a Account) error {
 	if err := os.MkdirAll(serviceLogDir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plistPath(name), []byte(plist), 0o644); err != nil {
-		return err
-	}
-	ctx := context.Background()
-	verb := "enable"
+	path, stale := bootPlist(name), parkedPlist(name)
 	if !r.Request.StartAtBoot {
-		verb = "disable"
+		path, stale = stale, path
 	}
-	if _, err := command(ctx, "/bin/launchctl", verb, "system/"+name); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	if err := os.WriteFile(path, []byte(plist), 0o644); err != nil {
+		return err
+	}
+	_ = os.Remove(stale)
+	ctx := context.Background()
+	_, _ = command(ctx, "/bin/launchctl", "enable", "system/"+name) // clears a disable left by an earlier build
 	_, _ = command(ctx, "/bin/launchctl", "bootout", "system/"+name)
-	if _, err := command(ctx, "/bin/launchctl", "bootstrap", "system", plistPath(name)); err != nil && r.Request.StartAtBoot {
+	if _, err := command(ctx, "/bin/launchctl", "bootstrap", "system", path); err != nil {
 		return err
 	}
 	_, err = command(ctx, "/bin/launchctl", "kickstart", "system/"+name)
@@ -228,18 +394,27 @@ func (darwinHost) InstallService(r *Record, a Account) error {
 }
 
 func (darwinHost) RemoveService(name string) error {
-	if _, err := os.Stat(plistPath(name)); errors.Is(err, os.ErrNotExist) {
+	if plistPath(name) == "" {
 		return nil
 	}
 	ctx := context.Background()
 	_, _ = command(ctx, "/bin/launchctl", "bootout", "system/"+name)
 	_, _ = command(ctx, "/bin/launchctl", "enable", "system/"+name)
 	_ = os.Remove(serviceLog(name))
-	return os.Remove(plistPath(name))
+	var errs []error
+	for _, p := range []string{bootPlist(name), parkedPlist(name)} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
-func (h darwinHost) ControlService(name, action string) error {
-	if _, err := os.Stat(plistPath(name)); err != nil {
+// ControlService keeps running state and boot behavior independent: start and
+// stop never move the plist, enable and disable never start or stop.
+func (darwinHost) ControlService(name, action string) error {
+	path := plistPath(name)
+	if path == "" {
 		return errors.New("the runner service is not installed; use repair")
 	}
 	ctx := context.Background()
@@ -249,35 +424,32 @@ func (h darwinHost) ControlService(name, action string) error {
 		if action == "restart" {
 			_, _ = command(ctx, "/bin/launchctl", "bootout", target)
 		}
-		// A disabled daemon cannot be bootstrapped; enabling only for this start
-		// would change boot behavior, so explain instead.
-		if st, _ := h.ServiceState(name); !st.StartAtBoot {
-			return errors.New("this runner is set not to start at boot, which launchd treats as disabled; enable it first")
+		if _, err := command(ctx, "/bin/launchctl", "print", target); err != nil {
+			if _, err := command(ctx, "/bin/launchctl", "bootstrap", "system", path); err != nil {
+				return err
+			}
 		}
-		_, _ = command(ctx, "/bin/launchctl", "bootstrap", "system", plistPath(name))
 		_, err := command(ctx, "/bin/launchctl", "kickstart", target)
 		return err
 	case "stop":
 		_, err := command(ctx, "/bin/launchctl", "bootout", target)
 		return err
-	default: // enable, disable
-		_, err := command(ctx, "/bin/launchctl", action, target)
-		return err
+	case "enable", "disable":
+		return moveTo(name, action == "enable")
 	}
+	return errors.New("unknown service action")
 }
 
 func (darwinHost) ServiceState(name string) (ServiceState, error) {
-	_, installed := os.Stat(plistPath(name))
-	st := ServiceState{Installed: installed == nil}
+	st := ServiceState{Installed: plistPath(name) != ""}
 	out, _ := exec.Command("/bin/launchctl", "print", "system/"+name).Output()
 	st.Running = strings.Contains(string(out), "state = running")
-	disabled, _ := exec.Command("/bin/launchctl", "print-disabled", "system").Output()
-	st.StartAtBoot = st.Installed && !strings.Contains(string(disabled), `"`+name+`" => disabled`) &&
-		!strings.Contains(string(disabled), `"`+name+`" => true`)
+	_, err := os.Lstat(bootPlist(name))
+	st.StartAtBoot = err == nil
 	return st, nil
 }
 
-func (darwinHost) Busy(a Account) bool { return busy(a) }
+func (darwinHost) Busy(r *Record, a Account) (bool, error) { return busy(r, a) }
 
 func (darwinHost) Logs(r *Record, lines int) (string, error) {
 	data, err := os.ReadFile(serviceLog(ServiceName(r.Request.Name)))

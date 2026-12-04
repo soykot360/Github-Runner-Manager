@@ -164,8 +164,14 @@ func (c *Console) ControlRunner(ctx context.Context, name, action string, force 
 	return runners.ControlRunner(ctx, name, action, force)
 }
 
-func (c *Console) RepairRunner(ctx context.Context, name string) (*runners.Record, error) {
-	return runners.RepairRunner(ctx, name, c.progress(name))
+// RepairRunner reapplies setup; force goes ahead while a job may be running.
+func (c *Console) RepairRunner(ctx context.Context, name string, force bool) (*runners.Record, error) {
+	return runners.RepairRunner(ctx, name, force, c.progress(name))
+}
+
+// PlanRunnerRemoval lists what removal would change and keep, changing nothing.
+func (c *Console) PlanRunnerRemoval(name string, opts runners.RemoveOptions) ([]runners.ReviewItem, error) {
+	return runners.PlanRemoval(name, opts)
 }
 
 // RemoveRunner applies the removal choices; unregistering uses the account or

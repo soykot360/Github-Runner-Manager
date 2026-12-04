@@ -12,8 +12,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -125,8 +127,58 @@ func stage(ctx context.Context, dir string) error {
 	return os.Chmod(dir, 0o700)
 }
 
-func busy(a Account) bool {
-	return exec.Command("/usr/bin/pgrep", "-u", strconv.Itoa(a.UID), "-f", "Runner.Worker").Run() == nil
+// busy looks for this runner's job worker. The worker's command line starts
+// with the runner's own install folder, so runners sharing a user are told apart.
+func busy(r *Record, a Account) (bool, error) {
+	pattern := "^" + regexp.QuoteMeta(filepath.Join(InstallDir(r.Request.Name), "bin", "Runner.Worker"))
+	err := exec.Command("/usr/bin/pgrep", "-u", strconv.Itoa(a.UID), "-f", pattern).Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("pgrep: %w", err)
+}
+
+// sudoProblem reports sudo rules that let the account act as someone else.
+func sudoProblem(ctx context.Context, name string) string {
+	if _, err := os.Stat("/usr/bin/sudo"); err != nil {
+		return ""
+	}
+	out, err := command(ctx, "/usr/bin/sudo", "-n", "-l", "-U", name)
+	switch {
+	case err != nil:
+		return "its sudo rules could not be read"
+	case strings.Contains(out, "is not allowed to run sudo"):
+		return ""
+	}
+	return "sudo rules let it run commands as another user"
+}
+
+// unionPerm combines ACL permissions such as "rX" and "rw-" into "rwX".
+func unionPerm(a, b string) string {
+	has := map[rune]bool{}
+	for _, c := range a + b {
+		has[c] = true
+	}
+	out := ""
+	for _, c := range "rw" {
+		if has[c] {
+			out += string(c)
+		}
+	}
+	switch {
+	case has['x']:
+		out += "x"
+	case has['X']:
+		out += "X"
+	}
+	if out == "" {
+		return "---"
+	}
+	return out
 }
 
 // copyRunsvc places the upstream service wrapper where svc.sh would put it.

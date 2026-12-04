@@ -31,6 +31,11 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 		return nil, err
 	}
 	defer unlock()
+	unlockHost, err := lockHost(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockHost()
 	rec, err := LoadRecord(req.Name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -41,6 +46,11 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 		return nil, fmt.Errorf("runner %s belongs to another user of this computer", req.Name)
 	case !sameRequest(rec.Request, req):
 		return nil, fmt.Errorf("a runner named %s already exists with different settings; remove it or choose another name", req.Name)
+	}
+	if rec.Registered {
+		if err := guardJob(h, rec, false, "finishing setup reinstalls its service"); err != nil {
+			return nil, err
+		}
 	}
 	return rec, finish(rec, run(ctx, rec, installSteps, progress, func(name string) (string, error) {
 		return installStep(ctx, h, rec, name, token)
@@ -57,12 +67,17 @@ func finish(rec *Record, err error) error {
 
 // Repair reapplies the service, folder access, Docker access and checks of a
 // registered runner. It needs no GitHub credential.
-func Repair(ctx context.Context, h Host, name string, owner int, progress Progress) (*Record, error) {
+func Repair(ctx context.Context, h Host, name string, owner int, force bool, progress Progress) (*Record, error) {
 	unlock, err := lockRunner(name)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	unlockHost, err := lockHost(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockHost()
 	rec, err := LoadRecord(name)
 	switch {
 	case err != nil:
@@ -75,7 +90,10 @@ func Repair(ctx context.Context, h Host, name string, owner int, progress Progre
 	if acct, ok, err := h.LookupUser(rec.Request.User); err != nil || (ok && (acct.UID == 0 || acct.Admin)) {
 		return nil, errors.Join(err, fmt.Errorf("%s is an administrator; runners must use a non-admin user", rec.Request.User))
 	}
-	for _, s := range []string{StepDirectories, StepFolders, StepDocker, StepService, StepVerify} {
+	if err := guardJob(h, rec, force, "repair reinstalls its service"); err != nil {
+		return nil, err
+	}
+	for _, s := range []string{StepUser, StepDirectories, StepFolders, StepDocker, StepIsolation, StepService, StepVerify} {
 		if st := rec.step(s); st.Status != Skipped {
 			st.Status = Pending
 		}
@@ -127,6 +145,25 @@ func run(ctx context.Context, rec *Record, steps []string, progress Progress, ap
 
 var errSkip = errors.New("skipped")
 
+// guardJob refuses a disruptive action while the runner may be running a job,
+// unless the user explicitly chose to go ahead. Unknown counts as busy.
+func guardJob(h Host, rec *Record, force bool, why string) error {
+	if force {
+		return nil
+	}
+	acct, ok, err := h.LookupUser(rec.Request.User)
+	if err != nil || !ok {
+		return err
+	}
+	switch busy, err := h.Busy(rec, acct); {
+	case err != nil:
+		return fmt.Errorf("could not tell whether %s is running a job (%v); %s, which would cancel a running job. Retry, or force it", rec.Request.Name, err, why)
+	case busy:
+		return fmt.Errorf("%s is running a job and %s, which would cancel it; wait for the job to finish, or force it", rec.Request.Name, why)
+	}
+	return nil
+}
+
 func sameRequest(a, b Request) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
@@ -160,7 +197,7 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		rec.Version = runnerpkg.Version
 		return "Verified official runner " + runnerpkg.Version, chownTree(InstallDir(req.Name), acct)
 	case StepDependencies:
-		missing, err := h.MissingDependencies()
+		missing, err := h.MissingDependencies(req)
 		if err != nil {
 			return "", err
 		}
@@ -174,6 +211,11 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if !req.Docker {
 			return "Docker access not requested", errSkip
 		}
+		if !req.DockerRootful {
+			done, err := h.EnableRootless(ctx, acct)
+			rec.Rootless = mergeRootless(rec.Rootless, done)
+			return "Rootless Docker running as " + acct.Name, err
+		}
 		info, err := h.Docker()
 		if err != nil {
 			return "", err
@@ -184,6 +226,8 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		changed, err := h.DockerGroup(acct, true)
 		rec.DockerAdded = rec.DockerAdded || changed
 		return info.Grant, err
+	case StepIsolation:
+		return applyIsolation(ctx, h, rec)
 	case StepRegister:
 		if rec.Registered {
 			return "Already registered", nil
@@ -244,6 +288,17 @@ func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error)
 		return "", fmt.Errorf("%s is an administrator; runners must use a non-admin account", req.User)
 	case owner != nil && strconv.Itoa(acct.UID) == owner.Uid && rec.Owner != 0:
 		return "", errors.New("the runner cannot use your own account, because jobs could then read your GitHub credentials")
+	}
+	for _, p := range peers(rec) {
+		if p.Request.IsRestricted() != req.IsRestricted() || p.Request.Outbound != req.Outbound || (p.Request.Docker && p.Request.DockerRootful) != (req.Docker && req.DockerRootful) {
+			return "", fmt.Errorf("%s already runs %s with a different profile, outbound or Docker policy; runners that share a user share these, so use a separate user", acct.Name, p.Request.Name)
+		}
+	}
+	if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 && req.IsRestricted() {
+		return "", fmt.Errorf("%s cannot run jobs: %s. Nothing about the account was changed; create a dedicated user instead", acct.Name, strings.Join(problems, "; "))
+	}
+	if shared := peers(rec); len(shared) > 0 {
+		return fmt.Sprintf("Using %s, shared with %s: these runners share its permissions and Docker access", acct.Name, names(shared)), nil
 	}
 	return "Using " + acct.Name, nil
 }
@@ -350,7 +405,11 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 		if err != nil {
 			return "", err
 		}
-		if err := h.Grant(resolved, acct, f.Access); err != nil {
+		rec.Grants = mergeGrant(rec.Grants, AppliedGrant{Path: resolved, Access: f.Access})
+		if err := rec.save(); err != nil { // journaled before a partial change can happen
+			return "", err
+		}
+		if err := grantPath(h, acct, resolved, f.Access); err != nil {
 			return "", err
 		}
 		traverse, err := addTraverse(ctx, h, acct, filepath.Dir(resolved))
@@ -364,16 +423,26 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 }
 
 // addTraverse gives the runner traverse-only access to parents it cannot pass.
+// Parents the manager already opened for another runner of the same user are
+// listed too, so they stay open while either runner needs them.
 func addTraverse(ctx context.Context, h Host, acct Account, dir string) ([]string, error) {
+	priors, err := loadPriors(acct.Name)
+	if err != nil {
+		return nil, err
+	}
 	var added []string
 	for d := dir; d != "/" && d != "."; d = filepath.Dir(d) {
+		if _, managed := priors[d]; managed {
+			added = append(added, d)
+			continue
+		}
 		if h.CanAccess(ctx, acct, d, "traverse") {
 			continue
 		}
-		if err := h.Grant(d, acct, "traverse"); err != nil {
+		added = append(added, d) // listed first, so a failed change is still undone
+		if err := grantPath(h, acct, d, "traverse"); err != nil {
 			return added, err
 		}
-		added = append(added, d)
 	}
 	return added, nil
 }
@@ -381,11 +450,91 @@ func addTraverse(ctx context.Context, h Host, acct Account, dir string) ([]strin
 func mergeGrant(grants []AppliedGrant, g AppliedGrant) []AppliedGrant {
 	for i := range grants {
 		if grants[i].Path == g.Path && grants[i].Access == g.Access {
-			grants[i].Traverse = append(grants[i].Traverse, g.Traverse...)
+			for _, t := range g.Traverse {
+				if !contains(grants[i].Traverse, t) {
+					grants[i].Traverse = append(grants[i].Traverse, t)
+				}
+			}
 			return grants
 		}
 	}
 	return append(grants, g)
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func names(recs []*Record) string {
+	var out []string
+	for _, r := range recs {
+		out = append(out, r.Request.Name)
+	}
+	return strings.Join(out, ", ")
+}
+
+func mergeRootless(a *RootlessState, b RootlessState) *RootlessState {
+	if a == nil {
+		a = &RootlessState{}
+	}
+	if b.SubIDs != "" {
+		a.SubIDs = b.SubIDs
+	}
+	a.Linger = a.Linger || b.Linger
+	return a
+}
+
+// applyIsolation brings the login and outbound policies in line with every
+// managed runner, this one included unless it is being removed.
+func applyIsolation(ctx context.Context, h Host, rec *Record) (string, error) {
+	all, err := List()
+	if err != nil {
+		return "", err
+	}
+	if rec != nil && !rec.removing {
+		all = append(all, rec)
+	}
+	logins, outbound := policyTargets(h, all, rec)
+	err = errors.Join(h.RestrictLogins(ctx, logins), h.RestrictOutbound(ctx, outbound))
+	if rec == nil || rec.removing {
+		return "Login and outbound policies updated for the remaining runners", err
+	}
+	var parts []string
+	if rec.Request.IsRestricted() {
+		parts = append(parts, "SSH and SFTP denied for "+rec.Request.User)
+	}
+	if rec.Request.Outbound == OutboundWeb {
+		parts = append(parts, "outbound limited to DNS, HTTP and HTTPS")
+	}
+	if len(parts) == 0 {
+		return "Standard profile: no login or outbound restriction", errSkip
+	}
+	return strings.Join(parts, "; "), err
+}
+
+func policyTargets(h Host, all []*Record, skip *Record) (logins []string, uids []int) {
+	seenUser, seenUID := map[string]bool{}, map[int]bool{}
+	for _, r := range all {
+		if skip != nil && skip.removing && r.Request.Name == skip.Request.Name {
+			continue
+		}
+		if r.Request.IsRestricted() && !seenUser[r.Request.User] {
+			seenUser[r.Request.User] = true
+			logins = append(logins, r.Request.User)
+		}
+		if r.Request.Outbound == OutboundWeb {
+			if a, ok, err := h.LookupUser(r.Request.User); err == nil && ok && !seenUID[a.UID] {
+				seenUID[a.UID] = true
+				uids = append(uids, a.UID)
+			}
+		}
+	}
+	return logins, uids
 }
 
 func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, error) {
@@ -412,7 +561,11 @@ func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, err
 		checked += ", no access to " + owner.HomeDir
 	}
 	if rec.Request.Docker {
-		if _, err := h.RunAs(ctx, acct, "/", nil, "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
+		var env []string
+		if !rec.Request.DockerRootful {
+			env = []string{fmt.Sprintf("DOCKER_HOST=unix:///run/user/%d/docker.sock", acct.UID)}
+		}
+		if _, err := h.RunAs(ctx, acct, "/", env, "docker", "version", "--format", "{{.Server.Version}}"); err != nil {
 			problems = append(problems, "the runner cannot reach Docker")
 		}
 		checked += ", Docker"
@@ -420,6 +573,15 @@ func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, err
 	st, err := h.ServiceState(ServiceName(rec.Request.Name))
 	if err != nil || !st.Running {
 		problems = append(problems, "the runner service is not running")
+	}
+	rec.Controls = h.Controls(ctx, rec, acct)
+	for _, c := range rec.Controls {
+		if c.Available && !c.Enforced {
+			problems = append(problems, c.Name+": "+c.Detail)
+		}
+	}
+	if len(rec.Controls) > 0 {
+		checked += ", isolation controls"
 	}
 	if len(problems) > 0 {
 		return "", errors.New(strings.Join(problems, "; "))
@@ -443,6 +605,11 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 		return nil, err
 	}
 	defer unlock()
+	unlockHost, err := lockHost(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockHost()
 	rec, err := LoadRecord(name)
 	if err != nil {
 		return nil, err
@@ -454,13 +621,16 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 	if err != nil {
 		return nil, err
 	}
-	if exists && h.Busy(acct) && !opts.Force {
-		return nil, errors.New("the runner is running a job; wait for it to finish or force removal")
+	if exists {
+		if err := guardJob(h, rec, opts.Force, "removal stops it"); err != nil {
+			return nil, err
+		}
 	}
 	if opts.Unregister && rec.Registered && opts.Token == "" {
 		return nil, errors.New("unregistering needs a removal token or a connected account")
 	}
-	steps := []string{"stop service", "unregister", "docker access", "folder access", "runner files", "workspace", "user"}
+	steps := []string{"stop service", "unregister", "docker access", "isolation", "folder access", "runner files", "workspace", "user"}
+	rec.removing = true
 	for i := range steps {
 		rec.step("remove: " + steps[i]).Status = Pending
 	}
@@ -507,35 +677,14 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		rec.Registered = false
 		return "Removed from " + req.Target.URL(), nil
 	case "docker access":
-		if !rec.DockerAdded || !exists {
-			return "No Docker access was added", errSkip
-		}
-		if _, err := h.DockerGroup(acct, false); err != nil {
-			return "", err
-		}
-		rec.DockerAdded = false
-		return "Removed " + req.User + " from the docker group", nil
+		return removeDocker(ctx, h, rec, acct, exists)
+	case "isolation":
+		return applyIsolation(ctx, h, rec)
 	case "folder access":
 		if len(rec.Grants) == 0 || !exists {
 			return "No folder access was added", errSkip
 		}
-		var problems []error
-		var kept []AppliedGrant
-		for _, g := range rec.Grants {
-			var err error
-			if g.Access != "workspace" {
-				err = h.Revoke(g.Path, acct, g.Access)
-			}
-			for _, t := range g.Traverse {
-				err = errors.Join(err, h.Revoke(t, acct, "traverse"))
-			}
-			if err != nil {
-				problems = append(problems, err)
-				kept = append(kept, g)
-			}
-		}
-		rec.Grants = kept
-		return "Revoked the folder access the manager added", errors.Join(problems...)
+		return releaseGrants(h, rec, acct)
 	case "runner files":
 		return "Deleted " + InstallDir(req.Name), os.RemoveAll(InstallDir(req.Name))
 	case "workspace":
@@ -552,6 +701,15 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		rec.WorkspaceCreated = false
 		return "Deleted " + ws, nil
 	case "user":
+		if others := peers(rec); len(others) > 0 {
+			if rec.UserCreated {
+				if err := handOver(others[0], func(r *Record) { r.UserCreated = true }); err != nil {
+					return "", err
+				}
+				rec.UserCreated = false
+			}
+			return "Kept " + req.User + ": runners " + names(others) + " still use it", errSkip
+		}
 		if !opts.DeleteUser {
 			return "Kept user " + req.User, errSkip
 		}
@@ -567,6 +725,121 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		return "Deleted user " + req.User + " and its home folder", nil
 	}
 	return "", errors.New("unknown removal step")
+}
+
+// removeDocker undoes the Docker access this runner set up, unless another
+// runner of the same user still uses it; then that runner takes it over.
+func removeDocker(ctx context.Context, h Host, rec *Record, acct Account, exists bool) (string, error) {
+	var heir *Record
+	for _, p := range peers(rec) {
+		if p.Request.Docker && p.Request.DockerRootful == rec.Request.DockerRootful {
+			heir = p
+		}
+	}
+	switch {
+	case !exists || (!rec.DockerAdded && rec.Rootless == nil):
+		return "No Docker access was added", errSkip
+	case heir != nil:
+		err := handOver(heir, func(r *Record) {
+			r.DockerAdded = r.DockerAdded || rec.DockerAdded
+			if rec.Rootless != nil {
+				r.Rootless = mergeRootless(r.Rootless, *rec.Rootless)
+			}
+		})
+		rec.DockerAdded, rec.Rootless = false, nil
+		return "Kept: " + heir.Request.Name + " still uses Docker as " + acct.Name, errors.Join(err, errSkip)
+	case rec.Rootless != nil:
+		if err := h.DisableRootless(ctx, acct, *rec.Rootless); err != nil {
+			return "", err
+		}
+		rec.Rootless = nil
+		return "Removed rootless Docker for " + acct.Name + " and its data", nil
+	}
+	if _, err := h.DockerGroup(acct, false); err != nil {
+		return "", err
+	}
+	rec.DockerAdded = false
+	return "Removed " + acct.Name + " from the docker group", nil
+}
+
+// releaseGrants restores the original access on every path this runner was
+// granted. A path another runner of the same user still needs keeps the
+// manager's access when that runner needs at least as much; otherwise it is
+// restored and then granted again at that runner's level.
+func releaseGrants(h Host, rec *Record, acct Account) (string, error) {
+	others := peers(rec)
+	need := map[string]int{} // strongest access peers need per path
+	for _, r := range others {
+		for _, g := range r.Grants {
+			if g.Access != "workspace" {
+				need[g.Path] = max(need[g.Path], strength(g.Access))
+			}
+			for _, t := range g.Traverse {
+				need[t] = max(need[t], strength("traverse"))
+			}
+		}
+	}
+	var problems []error
+	var kept []AppliedGrant
+	var shared, released []string
+	release := func(path, access string) error {
+		if n, ok := need[path]; ok && n >= strength(access) {
+			shared = append(shared, path)
+			return nil
+		}
+		released = append(released, path)
+		return releasePath(h, acct, path)
+	}
+	for i := len(rec.Grants) - 1; i >= 0; i-- { // newest first, so each restore sees what it saw
+		g := rec.Grants[i]
+		var err error
+		for j := len(g.Traverse) - 1; j >= 0; j-- {
+			err = errors.Join(err, release(g.Traverse[j], "traverse"))
+		}
+		if g.Access != "workspace" {
+			err = errors.Join(err, release(g.Path, g.Access))
+		}
+		if err != nil {
+			problems = append(problems, err)
+			kept = append(kept, g)
+		}
+	}
+	// A restore also removed the user's access below the path; give back what
+	// the other runners need there.
+	for path := range need {
+		for _, r := range released {
+			if path == r || strings.HasPrefix(path, r+"/") {
+				shared = append(shared, path)
+				problems = append(problems, regrant(h, others, acct, path))
+				break
+			}
+		}
+	}
+	rec.Grants = kept
+	detail := "Restored the original folder access"
+	if len(shared) > 0 {
+		detail += "; kept access runners " + names(others) + " still need on " + strings.Join(shared, ", ")
+	}
+	return detail, errors.Join(problems...)
+}
+
+func strength(access string) int {
+	return map[string]int{"traverse": 1, ReadOnly: 2, ReadWrite: 3}[access]
+}
+
+func regrant(h Host, others []*Record, acct Account, path string) error {
+	best := ""
+	for _, r := range others {
+		for _, g := range r.Grants {
+			if g.Path == path && g.Access != "workspace" && strength(g.Access) > strength(best) {
+				best = g.Access
+			}
+			if contains(g.Traverse, path) && best == "" {
+				best = "traverse"
+			}
+		}
+	}
+	return grantPath(h, acct, path, best)
 }
 
 // Control starts, stops, restarts, enables or disables a runner service.
@@ -590,8 +863,8 @@ func Control(ctx context.Context, h Host, name, action string, force bool, owner
 	}
 	defer unlock()
 	if action == "stop" || action == "restart" {
-		if acct, ok, _ := h.LookupUser(rec.Request.User); ok && h.Busy(acct) && !force {
-			return errors.New("the runner is running a job and stopping it would cancel the job; wait for it to finish or force the action")
+		if err := guardJob(h, rec, force, action+" would stop it"); err != nil {
+			return err
 		}
 	}
 	return h.ControlService(ServiceName(name), action)

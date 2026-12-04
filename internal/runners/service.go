@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 )
@@ -79,24 +80,37 @@ func Preview(req Request, credential string) (Plan, error) {
 		}
 	}
 	var err error
-	if plan.Dependencies, err = h.MissingDependencies(); err != nil {
+	if plan.Dependencies, err = h.MissingDependencies(&req); err != nil {
 		return plan, err
 	}
 	if plan.Dependencies == nil {
 		plan.Dependencies = []string{}
 	}
 	plan.Docker, _ = h.Docker()
-	if req.Docker && !plan.Docker.Supported {
+	switch {
+	case req.Docker && req.DockerRootful && !plan.Docker.Supported:
 		return plan, errors.New(plan.Docker.Reason)
+	case req.Docker && !req.DockerRootful && !plan.Docker.Rootless && !contains(plan.Dependencies, "docker-ce-rootless-extras"):
+		return plan, errors.New(firstSet(plan.Docker.RootlessReason, "rootless Docker is not available on this computer"))
+	case req.Outbound == OutboundWeb && runtime.GOOS != "linux":
+		return plan, errors.New("limiting outbound traffic per runner user is available on Linux only")
 	}
 	if acct, exists, err := h.LookupUser(req.User); err == nil && exists && !req.CreateUser && acct.Admin {
 		return plan, fmt.Errorf("%s is an administrator; runners must use a non-admin account", req.User)
+	} else if err == nil && exists && !req.CreateUser && req.IsRestricted() {
+		if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 {
+			return plan, fmt.Errorf("%s cannot be a restricted runner user: %s. Nothing was changed; create a dedicated user instead", req.User, strings.Join(problems, "; "))
+		}
 	} else if err == nil && exists && req.CreateUser {
 		if rec, err := LoadRecord(req.Name); err != nil || !rec.UserCreated {
 			return plan, fmt.Errorf("user %s already exists; choose it as an existing user or pick another name", req.User)
 		}
 	}
 	plan.Review = req.Review(runtime.GOOS, credential, plan.Dependencies)
+	if shared := peers(&Record{Request: req}); len(shared) > 0 {
+		plan.Review = append(plan.Review, ReviewItem{Title: "Shared user", Detail: req.User + " already runs " + names(shared) + ". All of them share its folder access, Docker access and login and outbound policies",
+			Risk: "A job on any of these runners can read and change the others' files"})
+	}
 	return plan, nil
 }
 
@@ -137,8 +151,8 @@ func Uninstall(ctx context.Context, name string, opts RemoveOptions, token Token
 }
 
 // RepairRunner reapplies a registered runner's service, access and checks.
-func RepairRunner(ctx context.Context, name string, progress Progress) (*Record, error) {
-	return result(Call(ctx, HelperRequest{Op: "repair", Name: name}, progress))
+func RepairRunner(ctx context.Context, name string, force bool, progress Progress) (*Record, error) {
+	return result(Call(ctx, HelperRequest{Op: "repair", Name: name, Force: force}, progress))
 }
 
 // ControlRunner starts, stops, restarts, enables or disables a runner.
@@ -198,7 +212,10 @@ func Inventory() ([]Status, error) {
 			st.Problem = err.Error()
 		}
 		if acct, ok, _ := h.LookupUser(rec.Request.User); ok {
-			st.Service.Busy = h.Busy(acct)
+			var err error
+			if st.Service.Busy, err = h.Busy(rec, acct); err != nil {
+				st.Problem = "Could not tell whether a job is running"
+			}
 		}
 		if !rec.Complete() {
 			st.Problem = "Setup did not finish. Retry or remove it"
@@ -230,3 +247,118 @@ func FindRemote(ctx context.Context, c *githubapi.Client, t Target, name string)
 
 // RemoteID formats a GitHub runner ID for the githubapi calls.
 func RemoteID(r *githubapi.Runner) string { return strconv.FormatInt(r.ID, 10) }
+
+// jobState describes whether a disruptive action would interrupt a job.
+func jobState(h Host, rec *Record) ReviewItem {
+	acct, ok, err := h.LookupUser(rec.Request.User)
+	if err != nil || !ok {
+		return ReviewItem{Title: "Running job", Detail: "The runner user is missing, so no job can be running"}
+	}
+	switch busy, err := h.Busy(rec, acct); {
+	case err != nil:
+		return ReviewItem{Title: "Running job", Detail: "Unknown: " + err.Error(), Risk: "If a job is running it will be cancelled; applying needs --force"}
+	case busy:
+		return ReviewItem{Title: "Running job", Detail: "A job is running now", Risk: "Applying cancels the job unless you wait; applying now needs --force"}
+	}
+	return ReviewItem{Title: "Running job", Detail: "None"}
+}
+
+// PlanRemoval lists what Remove would change, without changing anything.
+func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
+	rec, err := LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	h, others := NativeHost(), peers(rec)
+	items := []ReviewItem{jobState(h, rec), {Title: "Service", Detail: "Stop and uninstall " + ServiceName(name)}}
+	switch {
+	case !rec.Registered:
+		items = append(items, ReviewItem{Title: "GitHub", Detail: "Not registered"})
+	case opts.Unregister:
+		items = append(items, ReviewItem{Title: "GitHub", Detail: "Unregister from " + rec.Request.Target.URL() + " with a fresh removal token (requested only when applying)"})
+	default:
+		items = append(items, ReviewItem{Title: "GitHub", Detail: "Stays registered; it shows offline until you delete it there"})
+	}
+	docker := "No Docker access was added"
+	switch {
+	case (rec.DockerAdded || rec.Rootless != nil) && len(others) > 0:
+		docker = "Kept for " + names(others) + ", which use the same user"
+	case rec.Rootless != nil:
+		docker = "Stop and delete rootless Docker for " + rec.Request.User + ", including its images"
+	case rec.DockerAdded:
+		docker = "Remove " + rec.Request.User + " from the docker group"
+	}
+	items = append(items, ReviewItem{Title: "Docker", Detail: docker})
+	var restored, kept []string
+	for _, g := range rec.Grants {
+		for _, p := range append(append([]string{}, g.Traverse...), g.Path) {
+			if p == g.Path && g.Access == "workspace" {
+				continue
+			}
+			if neededByPeers(others, p) {
+				kept = append(kept, p)
+			} else {
+				restored = append(restored, p)
+			}
+		}
+	}
+	access := "No folder access was added"
+	if len(restored) > 0 {
+		access = "Restore the original permissions of " + strings.Join(restored, ", ")
+	}
+	if len(kept) > 0 {
+		access += "; keep what " + names(others) + " still need on " + strings.Join(kept, ", ")
+	}
+	items = append(items, ReviewItem{Title: "Folder access", Detail: access}, ReviewItem{Title: "Runner files", Detail: "Delete " + InstallDir(name)})
+	ws := firstSet(rec.Workspace, rec.Request.WorkspaceFor())
+	switch {
+	case !opts.DeleteWorkspace:
+		items = append(items, ReviewItem{Title: "Workspace", Detail: "Keep " + ws})
+	case !rec.WorkspaceCreated:
+		items = append(items, ReviewItem{Title: "Workspace", Detail: "Keep " + ws + ": it existed before setup"})
+	default:
+		items = append(items, ReviewItem{Title: "Workspace", Detail: "Delete " + ws, Risk: "Files in it are deleted"})
+	}
+	user := "Keep " + rec.Request.User
+	switch {
+	case len(others) > 0:
+		user += ": " + names(others) + " still use it"
+	case opts.DeleteUser && rec.UserCreated:
+		user = "Delete " + rec.Request.User + " and its home folder"
+	case opts.DeleteUser:
+		user += ": it existed before setup"
+	}
+	items = append(items, ReviewItem{Title: "User", Detail: user})
+	if len(others) == 0 && rec.Request.IsRestricted() {
+		items = append(items, ReviewItem{Title: "Login and outbound policies", Detail: "Remove " + rec.Request.User + " from the SSH denial and outbound limits; the policies go away with the last runner that needs them"})
+	}
+	return items, nil
+}
+
+// PlanRepair lists what Repair would reapply.
+func PlanRepair(name string) ([]ReviewItem, error) {
+	rec, err := LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	return []ReviewItem{jobState(NativeHost(), rec),
+		{Title: "Reapply", Detail: "User checks, folders, folder access, Docker access, login and outbound policies, then reinstall and restart " + ServiceName(name) + " and check everything as " + rec.Request.User}}, nil
+}
+
+// PlanControl describes a service action before it runs.
+func PlanControl(name, action string) ([]ReviewItem, error) {
+	rec, err := LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	what := map[string]string{"start": "Start the service now; start-at-boot stays as it is", "stop": "Stop the service now; start-at-boot stays as it is",
+		"restart": "Stop and start the service", "enable": "Start at boot; the service keeps its current running state", "disable": "Do not start at boot; the service keeps running until stopped"}[action]
+	if what == "" {
+		return nil, errors.New("action must be start, stop, restart, enable or disable")
+	}
+	items := []ReviewItem{{Title: "Action", Detail: what}}
+	if action == "stop" || action == "restart" {
+		items = append([]ReviewItem{jobState(NativeHost(), rec)}, items...)
+	}
+	return items, nil
+}

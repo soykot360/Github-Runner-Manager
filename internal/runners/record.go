@@ -22,12 +22,13 @@ const (
 	StepDependencies = "dependencies"
 	StepFolders      = "folders"
 	StepDocker       = "docker"
+	StepIsolation    = "isolation"
 	StepRegister     = "register"
 	StepService      = "service"
 	StepVerify       = "verify"
 )
 
-var installSteps = []string{StepUser, StepDirectories, StepPackage, StepDependencies, StepFolders, StepDocker, StepRegister, StepService, StepVerify}
+var installSteps = []string{StepUser, StepDirectories, StepPackage, StepDependencies, StepFolders, StepDocker, StepIsolation, StepRegister, StepService, StepVerify}
 
 // Step statuses shown in the progress view.
 const (
@@ -63,11 +64,15 @@ type Record struct {
 	Workspace        string         `json:"workspace,omitempty"` // resolved path, set by setup
 	Grants           []AppliedGrant `json:"grants,omitempty"`
 	DockerAdded      bool           `json:"docker_group_added,omitempty"`
+	Rootless         *RootlessState `json:"rootless,omitempty"` // set once rootless Docker is set up; what to undo
+	Controls         []Isolation    `json:"controls,omitempty"` // isolation controls found by the last check
 	Registered       bool           `json:"registered"`
 	Installed        bool           `json:"installed"`
 	Version          string         `json:"runner_version,omitempty"`
 	Steps            []Step         `json:"steps"`
 	Updated          time.Time      `json:"updated"`
+
+	removing bool // set while Remove runs, so shared policies leave this runner out
 }
 
 func (r *Record) step(name string) *Step {

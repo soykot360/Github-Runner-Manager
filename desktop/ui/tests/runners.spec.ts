@@ -33,7 +33,7 @@ test('stopping a busy runner asks before cancelling its job', async ({ page }) =
   const dialog = page.getByRole('dialog', { name: /A job is running/ });
   await expect(dialog).toBeVisible();
   expect(calls).toEqual([]);
-  await dialog.getByRole('button', { name: 'Stop and cancel the job' }).click();
+  await dialog.getByRole('button', { name: 'Stop anyway' }).click();
   await expect.poll(() => calls).toEqual([['linux-build-01', 'stop', true]]);
 });
 
@@ -159,4 +159,57 @@ test('runner groups limited to selected repositories can grant repository access
   await expect(dialog.getByText('octo/app can now use Production deployment runners.')).toBeVisible();
   expect(calls).toEqual([['0a1b2c3d-0000-4000-8000-000000000001', 'github.com', 'organization-29', 2, 'octo/app', true]]);
   await axe(page, 'group dialog');
+});
+
+test('repairing a busy runner asks first, and security controls show what is in force', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { RepairRunner: (args) => { calls.push(args); return { steps: [] }; } });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const actions = page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Repair' }).click();
+  const confirm = page.getByRole('dialog', { name: /A job is running/ });
+  await expect(confirm.getByText(/Repairing now cancels a running job/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await confirm.getByRole('button', { name: 'Repair anyway' }).click();
+  await expect.poll(() => calls).toEqual([['linux-build-01', true]]);
+
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Security controls' }).click();
+  const controls = page.getByRole('dialog').filter({ hasText: 'Security controls of linux-build-01' });
+  await expect(controls.getByText('In force', { exact: true })).toBeVisible();
+  await expect(controls.getByText('Not in force', { exact: true })).toBeVisible();
+  await axe(page, 'security controls');
+});
+
+test('a new runner defaults to the restricted profile without rootful Docker', async ({ page }) => {
+  const previews: unknown[][] = [];
+  await mockBackend(page, { PreviewRunner: (args) => { previews.push(args); return { supported: true, dependencies: [], docker: { rootless: true }, review: [{ title: 'Runner', detail: 'ok' }] }; } });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository, organization or enterprise URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('radio', { name: /Restricted service user/ })).toBeChecked();
+  const docker = dialog.getByLabel('Docker for jobs');
+  await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
+  await docker.selectOption('rootless');
+  await dialog.getByText('Only allow DNS, HTTP and HTTPS out').click();
+  await axe(page, 'restricted access step');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => previews.length).toBeGreaterThan(0);
+  expect(previews[0][0]).toMatchObject({ profile: 'restricted', docker: true, docker_rootful: false, outbound: 'web' });
+});
+
+test('removal shows what it changes and keeps a shared user', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'linux-build-02 still use it' });
+  await expect(plan).toBeVisible();
 });

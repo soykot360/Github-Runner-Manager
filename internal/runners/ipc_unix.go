@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -26,6 +27,7 @@ import (
 // typed and validated again inside the helper; there is no command or path
 // field a caller could use to run arbitrary programs or write arbitrary files.
 type HelperRequest struct {
+	Version int            `json:"v"`  // helperProtocol; a mismatched helper refuses the request
 	Op      string         `json:"op"` // install, repair, remove, control, logs, deps
 	Request *Request       `json:"request,omitempty"`
 	Token   string         `json:"token,omitempty"`
@@ -47,6 +49,12 @@ type message struct {
 	Step   *Step         `json:"step,omitempty"`
 	Result *HelperResult `json:"result,omitempty"`
 }
+
+// helperProtocol changes whenever HelperRequest or the helper's checks change.
+const helperProtocol = 2
+
+// maxRequest bounds a helper request; the largest real one is a few kilobytes.
+const maxRequest = 1 << 20
 
 // HelperCommand builds the command line that starts this binary as the helper.
 // The CLI and Desktop entry points each set it to their own hidden flag.
@@ -117,6 +125,7 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	req.Version = helperProtocol
 	result, err := exchange(conn, req, progress)
 	<-exited
 	return result, err
@@ -147,7 +156,8 @@ func elevate(ctx context.Context, args []string) (*exec.Cmd, error) {
 	tty := term.IsTerminal(int(os.Stdin.Fd()))
 	switch {
 	case tty:
-		return exec.CommandContext(ctx, "/usr/bin/sudo", args...), nil
+		// -k: ask every time and never reuse or extend sudo's cached authorization.
+		return exec.CommandContext(ctx, "/usr/bin/sudo", append([]string{"-k", "--"}, args...)...), nil
 	case runtime.GOOS == "linux":
 		if _, err := os.Stat("/usr/bin/pkexec"); err != nil {
 			return nil, errors.New("this needs administrator rights: install polkit (pkexec) or run the command in a terminal")
@@ -209,14 +219,9 @@ func Serve(ctx context.Context, socket string) error {
 	if uid, err := peerUID(conn.(*net.UnixConn)); err != nil || uid != owner {
 		return errors.New("the request socket is not served by its owner")
 	}
-	reader := bufio.NewReader(conn)
-	line, err := reader.ReadBytes('\n')
-	if err != nil || len(line) > 1<<20 {
-		return errors.New("invalid helper request")
-	}
-	var req HelperRequest
-	if err := json.Unmarshal(line, &req); err != nil {
-		return errors.New("invalid helper request")
+	req, reader, err := readRequest(conn)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -227,6 +232,26 @@ func Serve(ctx context.Context, socket string) error {
 	encoder := json.NewEncoder(conn)
 	result := Dispatch(ctx, NativeHost(), req, owner, func(s Step) { _ = encoder.Encode(message{Step: &s}) })
 	return encoder.Encode(message{Result: &result})
+}
+
+// readRequest reads one bounded request line, giving up on a caller that
+// sends nothing, and checks its protocol version.
+func readRequest(conn net.Conn) (HelperRequest, *bufio.Reader, error) {
+	var req HelperRequest
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	reader := bufio.NewReaderSize(io.LimitReader(conn, maxRequest+1), maxRequest+1)
+	line, err := reader.ReadSlice('\n')
+	if err != nil {
+		return req, nil, errors.New("invalid or oversized helper request")
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	if err := json.Unmarshal(line, &req); err != nil {
+		return req, nil, errors.New("invalid helper request")
+	}
+	if req.Version != helperProtocol {
+		return req, nil, errors.New("the helper and the app are different versions; restart the app")
+	}
+	return req, reader, nil
 }
 
 func socketOwner(socket string) (int, error) {
@@ -291,7 +316,7 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		}
 		result.Record, err = Install(ctx, h, *req.Request, req.Token, owner, progress)
 	case "repair":
-		result.Record, err = Repair(ctx, h, req.Name, owner, progress)
+		result.Record, err = Repair(ctx, h, req.Name, owner, req.Force, progress)
 	case "remove":
 		if req.Remove == nil {
 			req.Remove = &RemoveOptions{}
@@ -303,7 +328,7 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		result.Text, err = Logs(h, req.Name, req.Lines, owner)
 	case "deps":
 		var missing []string
-		if missing, err = h.MissingDependencies(); err == nil && len(missing) > 0 {
+		if missing, err = h.MissingDependencies(nil); err == nil && len(missing) > 0 {
 			err = h.InstallDependencies(ctx, missing)
 			result.Text = "Installed " + fmt.Sprint(missing)
 		}

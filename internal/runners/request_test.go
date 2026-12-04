@@ -1,6 +1,7 @@
 package runners
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -46,18 +47,21 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid request rejected: %v", err)
 	}
 	cases := map[string]func(*Request){
-		"runner name":     func(r *Request) { r.Name = "-bad name" },
-		"added by the":    func(r *Request) { r.Labels = []string{"Self-Hosted"} },
-		"listed twice":    func(r *Request) { r.Labels = []string{"a", "A"} },
-		"runner groups":   func(r *Request) { r.Group = "Default" },
-		"not root":        func(r *Request) { r.User = "root" },
-		"system location": func(r *Request) { r.Workspace = "/etc/runner" },
-		"normalized":      func(r *Request) { r.Folders = []FolderGrant{{Path: "/home/me/../x", Access: ReadOnly}} },
-		"read or write":   func(r *Request) { r.Folders = []FolderGrant{{Path: "/home/me/x", Access: "all"}} },
-		"manager's own":   func(r *Request) { r.Workspace = Base + "/state" },
-		"invalid runner":  func(r *Request) { r.Target.Scope = "org" },
-		"absolute":        func(r *Request) { r.Workspace = "work" },
-		"at most 20":      func(r *Request) { r.Folders = make([]FolderGrant, 21) },
+		"runner name":      func(r *Request) { r.Name = "-bad name" },
+		"standard profile": func(r *Request) { r.Docker, r.DockerRootful = true, true },
+		"profile must":     func(r *Request) { r.Profile = "open" },
+		"outbound must":    func(r *Request) { r.Outbound = "ssh" },
+		"added by the":     func(r *Request) { r.Labels = []string{"Self-Hosted"} },
+		"listed twice":     func(r *Request) { r.Labels = []string{"a", "A"} },
+		"runner groups":    func(r *Request) { r.Group = "Default" },
+		"not root":         func(r *Request) { r.User = "root" },
+		"system location":  func(r *Request) { r.Workspace = "/etc/runner" },
+		"normalized":       func(r *Request) { r.Folders = []FolderGrant{{Path: "/home/me/../x", Access: ReadOnly}} },
+		"read or write":    func(r *Request) { r.Folders = []FolderGrant{{Path: "/home/me/x", Access: "all"}} },
+		"manager's own":    func(r *Request) { r.Workspace = Base + "/state" },
+		"invalid runner":   func(r *Request) { r.Target.Scope = "org" },
+		"absolute":         func(r *Request) { r.Workspace = "work" },
+		"at most 20":       func(r *Request) { r.Folders = make([]FolderGrant, 21) },
 	}
 	if runtime.GOOS == "windows" { // host setup is Linux and macOS only; Windows rejects these as not absolute
 		delete(cases, "system location")
@@ -74,18 +78,24 @@ func TestValidate(t *testing.T) {
 
 func TestReviewNamesEveryChange(t *testing.T) {
 	r := valid()
-	r.Docker = true
+	r.Docker, r.DockerRootful, r.Profile = true, true, Standard
 	r.Folders = []FolderGrant{{Path: "/home/me/data", Access: ReadOnly}}
 	items := r.Review("linux", "registration token", []string{"libicu74"})
 	var titles []string
 	for _, item := range items {
 		titles = append(titles, item.Title)
 	}
-	if got := strings.Join(titles, "|"); got != "GitHub target|Runner|Service|Operating-system user|Workspace|Extra folders|Docker|Dependencies" {
+	if got := strings.Join(titles, "|"); got != "GitHub target|Runner|Service|Operating-system user|Workspace|Extra folders|Docker|Outbound network|Dependencies" {
 		t.Fatalf("review sections = %s", got)
 	}
 	if items[6].Risk == "" || !strings.Contains(items[5].Detail, "Read only: /home/me/data") {
 		t.Fatalf("review hides a risk or folder: %+v", items)
+	}
+	r.Profile, r.DockerRootful, r.Outbound = "", false, OutboundWeb
+	restricted := r.Review("linux", "registration token", nil)
+	if got := fmt.Sprint(restricted); !strings.Contains(got, "Service sandbox") || !strings.Contains(got, "Rootless Docker") ||
+		!strings.Contains(got, "SSH and SFTP login denied") || !strings.Contains(got, "SSH and every other port are blocked") {
+		t.Fatalf("restricted review misses a control: %s", got)
 	}
 	if DefaultUser("Build.Runner_01") != "ghr-build-runner-01" {
 		t.Fatalf("DefaultUser = %s", DefaultUser("Build.Runner_01"))

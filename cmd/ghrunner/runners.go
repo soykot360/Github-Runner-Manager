@@ -158,8 +158,10 @@ func splitList(s string) []string {
 func runnerAddCommand(profile *string) *cobra.Command {
 	var (
 		target, name, labels, group, workspace, createUser, existingUser  string
+		userProfile, outbound                                             string
 		reads, writes                                                     []string
 		tokenStdin, ephemeral, disableUpdate, docker, noBoot, dryRun, yes bool
+		dockerRootful                                                     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "add",
@@ -201,13 +203,17 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 					return err
 				}
 				labels = l
+				if err := askUserSettings(cmd, in, &createUser, &existingUser, &workspace, &reads, &writes, &docker, &outbound, firstNonEmpty(name, defaultRunnerName())); err != nil {
+					return err
+				}
 			}
 			t, err := runners.ParseTarget(target)
 			if err != nil {
 				return invalid(err)
 			}
 			req := runners.Request{Target: t, Name: firstNonEmpty(name, defaultRunnerName()), Labels: splitList(labels), Group: group,
-				Ephemeral: ephemeral, DisableUpdate: disableUpdate, Workspace: workspace, Docker: docker, StartAtBoot: !noBoot}
+				Ephemeral: ephemeral, DisableUpdate: disableUpdate, Workspace: workspace, Docker: docker || dockerRootful, DockerRootful: dockerRootful,
+				StartAtBoot: !noBoot, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any")}
 			switch {
 			case existingUser != "" && createUser != "":
 				return invalid(errors.New("choose --create-user or --existing-user, not both"))
@@ -284,13 +290,50 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 	f.StringVar(&existingUser, "existing-user", "", "Run jobs as this existing non-admin user instead")
 	f.StringArrayVar(&reads, "read", nil, "Give the runner read access to this folder (repeatable)")
 	f.StringArrayVar(&writes, "write", nil, "Give the runner read and write access to this folder (repeatable)")
-	f.BoolVar(&docker, "docker", false, "Let jobs use Docker (rootful Docker gives administrator-equivalent access)")
+	f.StringVar(&userProfile, "profile", runners.Restricted, "restricted: no login, SSH or sudo, sandboxed service, rootless Docker only; standard: none of these limits")
+	f.BoolVar(&docker, "docker", false, "Let jobs use Docker: rootless Docker running as the runner user (Linux)")
+	f.BoolVar(&dockerRootful, "docker-rootful", false, "Add the user to the docker group instead (administrator-equivalent; needs --profile standard)")
+	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS leave this computer as the runner user (Linux)")
 	f.BoolVar(&ephemeral, "ephemeral", false, "Take one job, then unregister")
 	f.BoolVar(&disableUpdate, "disable-update", false, "Turn off the runner's automatic updates")
 	f.BoolVar(&noBoot, "no-start-at-boot", false, "Do not start the service when the computer starts")
 	f.BoolVar(&dryRun, "dry-run", false, "Show every change without requesting a token or changing anything")
 	f.BoolVarP(&yes, "yes", "y", false, "Apply without asking")
 	return cmd
+}
+
+// askUserSettings is the guided part of add for the runner user and its access.
+func askUserSettings(cmd *cobra.Command, in *bufio.Reader, createUser, existingUser, workspace *string, reads, writes *[]string, docker *bool, outbound *string, name string) error {
+	choice, err := ask(cmd, in, "Runner user: 1 = create a dedicated restricted user, 2 = reuse an existing restricted user", "1")
+	if err != nil {
+		return err
+	}
+	if choice == "2" {
+		if *existingUser, err = ask(cmd, in, "Existing user name", *existingUser); err != nil {
+			return err
+		}
+	} else if *createUser, err = ask(cmd, in, "New user name", firstNonEmpty(*createUser, runners.DefaultUser(name))); err != nil {
+		return err
+	}
+	if *workspace, err = ask(cmd, in, "Work folder (empty for the default under "+runners.Base+"/work)", *workspace); err != nil {
+		return err
+	}
+	r, err := ask(cmd, in, "Folders the runner may read, comma separated", strings.Join(*reads, ","))
+	if err != nil {
+		return err
+	}
+	w, err := ask(cmd, in, "Folders the runner may read and change, comma separated", strings.Join(*writes, ","))
+	if err != nil {
+		return err
+	}
+	*reads, *writes = splitList(r), splitList(w)
+	d, err := ask(cmd, in, "Docker for jobs: no, or rootless", map[bool]string{true: "rootless", false: "no"}[*docker])
+	if err != nil {
+		return err
+	}
+	*docker = strings.HasPrefix(strings.ToLower(d), "r")
+	*outbound, err = ask(cmd, in, "Outbound network: any, or web (DNS, HTTP and HTTPS only; Linux)", *outbound)
+	return err
 }
 
 func firstNonEmpty(values ...string) string {
@@ -304,17 +347,21 @@ func firstNonEmpty(values ...string) string {
 
 func runnerLifecycleCommands(profile *string) []*cobra.Command {
 	control := func(action, short string) *cobra.Command {
-		var force bool
+		var force, dry bool
 		c := &cobra.Command{Use: action + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
+				if dry {
+					return review(cmd, func() ([]runners.ReviewItem, error) { return runners.PlanControl(args[0], action) })
+				}
 				if err := runners.ControlRunner(cmd.Context(), args[0], action, force); err != nil {
 					return err
 				}
 				return output(cmd, map[string]string{"runner": args[0], "action": action, "result": "done"})
 			}}
 		if action == "stop" || action == "restart" {
-			c.Flags().BoolVar(&force, "force", false, "Act even if a job is running; the job is cancelled")
+			c.Flags().BoolVar(&force, "force", false, "Act even if a job is running or its state is unknown; a running job is cancelled")
 		}
+		c.Flags().BoolVar(&dry, "dry-run", false, "Show what would change, and whether a job is running, without changing anything")
 		return c
 	}
 	var lines int
@@ -354,17 +401,24 @@ func runnerLifecycleCommands(profile *string) []*cobra.Command {
 		}}
 	list.Flags().BoolVar(&withGitHub, "github", false, "Also read online, offline and busy state from GitHub with an account")
 
-	repair := &cobra.Command{Use: "repair NAME", Short: "Reinstall the service and reapply folder and Docker access", Args: cobra.ExactArgs(1),
+	var repairForce, repairDry bool
+	repair := &cobra.Command{Use: "repair NAME", Short: "Reinstall the service and reapply folder, Docker, login and outbound settings", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rec, err := runners.RepairRunner(cmd.Context(), args[0], printStep(cmd))
+			if repairDry {
+				return review(cmd, func() ([]runners.ReviewItem, error) { return runners.PlanRepair(args[0]) })
+			}
+			rec, err := runners.RepairRunner(cmd.Context(), args[0], repairForce, printStep(cmd))
 			if err != nil {
 				return incomplete(rec, err)
 			}
 			return output(cmd, rec)
 		}}
 
+	repair.Flags().BoolVar(&repairForce, "force", false, "Repair even if a job is running or its state is unknown; a running job is cancelled")
+	repair.Flags().BoolVar(&repairDry, "dry-run", false, "Show what would be reapplied without changing anything")
+
 	var opts runners.RemoveOptions
-	var removalStdin, yes bool
+	var removalStdin, yes, removeDry bool
 	remove := &cobra.Command{Use: "remove NAME", Short: "Uninstall the service and files; optionally unregister, delete the workspace or the user",
 		Long: `Remove a runner from this computer. Each choice is separate:
   (default)           stop and uninstall the service, revoke folder and Docker access, delete runner files
@@ -378,6 +432,9 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 			rec, err := runners.LoadRecord(args[0])
 			if err != nil {
 				return invalid(err)
+			}
+			if removeDry {
+				return review(cmd, func() ([]runners.ReviewItem, error) { return runners.PlanRemoval(args[0], opts) })
 			}
 			if _, terminal := isTerminal(cmd); !yes && !(terminal && confirm(cmd, "Remove runner "+args[0]+"?")) {
 				return invalid(errors.New("pass --yes to remove without a terminal; nothing was changed"))
@@ -415,6 +472,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	rf.BoolVar(&opts.DeleteUser, "delete-user", false, "Also delete the runner user if setup created it")
 	rf.BoolVar(&opts.Force, "force", false, "Remove even if a job is running; the job is cancelled")
 	rf.BoolVarP(&yes, "yes", "y", false, "Remove without asking")
+	rf.BoolVar(&removeDry, "dry-run", false, "Show what would be removed or kept, without changing anything or requesting a token")
 
 	deps := &cobra.Command{Use: "deps", Short: "Install libraries the runner needs from the system's package sources", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -448,6 +506,15 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
 		control("disable", "Do not start the runner when the computer starts"), logs, repair, remove, deps, labels, deleteRemote, jobs}
+}
+
+// review prints a dry-run plan; invalid requests exit with code 2.
+func review(cmd *cobra.Command, plan func() ([]runners.ReviewItem, error)) error {
+	items, err := plan()
+	if err != nil {
+		return invalid(err)
+	}
+	return output(cmd, map[string]any{"dry_run": true, "review": items})
 }
 
 func confirm(cmd *cobra.Command, question string) bool {

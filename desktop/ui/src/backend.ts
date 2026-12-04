@@ -51,8 +51,10 @@ export type FolderGrant = {path: string; access: 'read' | 'write'};
 export type RunnerRequest = {
   target: RunnerTarget; name: string; labels?: string[]; group?: string; ephemeral?: boolean; disable_update?: boolean;
   user: string; create_user: boolean; workspace?: string; folders?: FolderGrant[]; docker?: boolean; start_at_boot: boolean;
+  profile?: '' | 'restricted' | 'standard'; docker_rootful?: boolean; outbound?: '' | 'web';
 };
-export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string};
+export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string; rootless: boolean; rootless_reason?: string};
+export type Isolation = {name: string; available: boolean; enforced: boolean; detail: string};
 export type RunnerDefaults = {name: string; os: string; base: string; docker: DockerInfo; supported: boolean; reason?: string};
 export type TargetInfo = {target: RunnerTarget; url: string; settings_url: string; permission: string; default_user?: string};
 export type ReviewItem = {title: string; detail: string; risk?: string};
@@ -61,6 +63,7 @@ export type SetupStep = {name: string; status: 'pending' | 'running' | 'done' | 
 export type RunnerRecord = {
   request: RunnerRequest; owner_uid: number; user_created: boolean; workspace_created: boolean;
   grants?: {path: string; access: string; traverse?: string[]}[]; docker_group_added?: boolean;
+  rootless?: {subids?: string; linger?: boolean}; controls?: Isolation[];
   registered: boolean; installed: boolean; runner_version?: string; steps: SetupStep[]; updated: string;
 };
 export type LocalRunner = {
@@ -117,7 +120,8 @@ export const api = {
     Call.ByName(service + '.AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
   localRunners: (accountID: string) => Call.ByName(service + '.LocalRunners', accountID) as Promise<LocalRunner[]>,
   controlRunner: (name: string, action: string, force: boolean) => Call.ByName(service + '.ControlRunner', name, action, force) as Promise<void>,
-  repairRunner: (name: string) => Call.ByName(service + '.RepairRunner', name) as NativeCall<RunnerRecord>,
+  repairRunner: (name: string, force: boolean) => Call.ByName(service + '.RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  planRunnerRemoval: (name: string, options: RemoveOptions) => Call.ByName(service + '.PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
     Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
   runnerLogs: (name: string) => Call.ByName(service + '.RunnerLogs', name) as Promise<string>,

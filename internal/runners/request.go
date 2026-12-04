@@ -37,8 +37,22 @@ type Request struct {
 	Workspace     string        `json:"workspace,omitempty"`
 	Folders       []FolderGrant `json:"folders,omitempty"`
 	Docker        bool          `json:"docker,omitempty"`
+	DockerRootful bool          `json:"docker_rootful,omitempty"` // standard profile only
 	StartAtBoot   bool          `json:"start_at_boot"`
+	Profile       string        `json:"profile,omitempty"`  // "" or restricted (default), standard
+	Outbound      string        `json:"outbound,omitempty"` // "" (any) or web
 }
+
+// Profiles and outbound policies.
+const (
+	Restricted  = "restricted"
+	Standard    = "standard"
+	OutboundWeb = "web"
+)
+
+// IsRestricted reports whether the restricted service-user profile applies:
+// no login, SSH or sudo, a sandboxed service and only rootless Docker.
+func (r *Request) IsRestricted() bool { return r.Profile != Standard }
 
 var (
 	runnerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -109,6 +123,15 @@ func (r *Request) Validate() error {
 		}
 		paths[f.Path] = true
 	}
+	if r.Profile != "" && r.Profile != Restricted && r.Profile != Standard {
+		problems = append(problems, errors.New("profile must be restricted or standard"))
+	}
+	if r.DockerRootful && (!r.Docker || r.IsRestricted()) {
+		problems = append(problems, errors.New("rootful Docker is administrator-equivalent; it needs the standard profile and Docker access"))
+	}
+	if r.Outbound != "" && r.Outbound != OutboundWeb {
+		problems = append(problems, errors.New("outbound must be web or empty for no restriction"))
+	}
 	if len(r.Folders) > 20 {
 		problems = append(problems, errors.New("grant at most 20 additional folders"))
 	}
@@ -119,7 +142,8 @@ func (r *Request) Validate() error {
 var systemRoots = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var", "/private", "/System", "/Library", "/Applications", "/Volumes/Recovery"}
 
 func checkPathSyntax(p string) error {
-	if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" || strings.ContainsAny(p, "\x00\n\r") {
+	// '%', '"' and '\\' have meaning in systemd and launchd files that list these paths.
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" || strings.ContainsAny(p, "\x00\n\r\t%\"\\") {
 		return errors.New("use an absolute, normalized path")
 	}
 	for _, root := range systemRoots {
@@ -172,9 +196,14 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 	if r.DisableUpdate {
 		runner += ", automatic runner updates off"
 	}
-	user := fmt.Sprintf("Use existing account %s", r.User)
+	user := fmt.Sprintf("Use existing account %s, checked first: not an administrator, no login shell, no password, no sudo rules", r.User)
 	if r.CreateUser {
-		user = fmt.Sprintf("Create %s: not an administrator, own group, home %s, no login shell", r.User, UserHome(r.User))
+		user = fmt.Sprintf("Create %s: not an administrator, own group, home %s, no login shell, locked password", r.User, UserHome(r.User))
+	}
+	if r.IsRestricted() {
+		user += ". Restricted: SSH and SFTP login denied, sudo cannot elevate"
+	} else {
+		user += ". Standard profile: no SSH denial or service sandbox"
 	}
 	service := map[string]string{"linux": "systemd unit " + ServiceName(r.Name), "darwin": "launchd daemon " + ServiceName(r.Name)}[goos]
 	boot := "starts at boot"
@@ -185,7 +214,7 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 		{Title: "GitHub target", Detail: fmt.Sprintf("%s %s on %s, using a %s", scope, r.Target.Name, r.Target.Host, credential)},
 		{Title: "Runner", Detail: runner},
 		{Title: "Service", Detail: fmt.Sprintf("%s running as %s, %s; files in %s", service, r.User, boot, InstallDir(r.Name))},
-		{Title: "Operating-system user", Detail: user},
+		{Title: "Operating-system user", Detail: user + ". Runners that share this user share its permissions and Docker access; use separate users for different policies"},
 		{Title: "Workspace", Detail: r.WorkspaceFor() + " (only " + r.User + " can open it)"},
 	}
 	folders := "None"
@@ -197,11 +226,22 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 		folders = strings.Join(parts, "; ") + ". Parent folders get traverse-only access where needed"
 	}
 	items = append(items, ReviewItem{Title: "Extra folders", Detail: folders})
+	if r.IsRestricted() && goos == "linux" {
+		items = append(items, ReviewItem{Title: "Service sandbox", Detail: "System folders read-only, private /tmp, other home folders hidden, no privilege gain (setuid and sudo blocked); writable: runner files, workspace, the user's home and read-and-write folders"})
+	}
 	docker := ReviewItem{Title: "Docker", Detail: "No access"}
-	if r.Docker {
+	switch {
+	case r.Docker && r.DockerRootful:
 		docker = ReviewItem{Title: "Docker", Detail: "Add " + r.User + " to the docker group", Risk: "Access to the Docker socket is equivalent to administrator access on this machine"}
+	case r.Docker:
+		docker = ReviewItem{Title: "Docker", Detail: "Rootless Docker for " + r.User + ": its own daemon running as " + r.User + ", with a subordinate ID range and lingering user services. Containers run outside the service sandbox, as " + r.User}
 	}
 	items = append(items, docker)
+	outbound := "Not restricted"
+	if r.Outbound == OutboundWeb {
+		outbound = "Only DNS, HTTP and HTTPS leave this computer for " + r.User + "; SSH and every other port are blocked. Applies to all runners of this user. Hosts are not filtered: anything reachable on ports 80 and 443 stays reachable"
+	}
+	items = append(items, ReviewItem{Title: "Outbound network", Detail: outbound})
 	dep := "Nothing to install"
 	if len(deps) > 0 {
 		dep = "Install from the system package manager: " + strings.Join(deps, ", ")

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -44,49 +45,236 @@ func (linuxHost) DeleteUser(a Account) error {
 	if !strings.HasPrefix(a.Home, Base+"/home/") {
 		return fmt.Errorf("refusing to delete %s: its home is not one the manager created", a.Name)
 	}
-	if _, err := command(context.Background(), "/usr/sbin/userdel", "--remove", a.Name); err != nil {
+	ctx := context.Background()
+	_, _ = command(ctx, "/usr/bin/loginctl", "terminate-user", a.Name) // leftover user services would block userdel
+	_, _ = command(ctx, "/usr/bin/pkill", "-KILL", "-u", fmt.Sprint(a.UID))
+	if _, err := command(ctx, "/usr/sbin/userdel", "--remove", a.Name); err != nil {
 		return err
 	}
 	return os.RemoveAll(a.Home)
 }
 
-func aclEntry(a Account, access string) (string, bool) {
-	perm := map[string]string{ReadOnly: "rX", ReadWrite: "rwX", "traverse": "--x"}[access]
-	return "u:" + a.Name + ":" + perm, access != "traverse"
+var nonLoginShells = map[string]bool{"/usr/sbin/nologin": true, "/sbin/nologin": true, "/bin/false": true, "/usr/bin/false": true}
+
+func (linuxHost) UserProblems(ctx context.Context, a Account) []string {
+	var problems []string
+	if out, err := command(ctx, "/usr/bin/getent", "passwd", a.Name); err == nil {
+		if f := strings.Split(strings.TrimSpace(out), ":"); len(f) == 7 && !nonLoginShells[f[6]] {
+			problems = append(problems, "it has the login shell "+f[6])
+		}
+	}
+	if os.Geteuid() != 0 {
+		return problems // the password state and sudo rules are checked again with administrator rights
+	}
+	if out, err := command(ctx, "/usr/bin/passwd", "-S", a.Name); err == nil {
+		switch f := strings.Fields(out); {
+		case len(f) > 1 && f[1] == "P":
+			problems = append(problems, "it has a password, so it can sign in")
+		case len(f) > 1 && f[1] == "NP":
+			problems = append(problems, "it has an empty password")
+		}
+	} else {
+		problems = append(problems, "its password state could not be read")
+	}
+	if p := sudoProblem(ctx, a.Name); p != "" {
+		problems = append(problems, p)
+	}
+	return problems
 }
 
-func (linuxHost) Grant(path string, a Account, access string) error {
-	entry, recursive := aclEntry(a, access)
-	if !recursive {
-		_, err := command(context.Background(), "/usr/bin/setfacl", "-m", entry, path)
-		return err
+func aclPerm(access string) string {
+	return map[string]string{ReadOnly: "rX", ReadWrite: "rwX", "traverse": "--x"}[access]
+}
+
+func setfacl(args ...string) error {
+	_, err := command(context.Background(), "/usr/bin/setfacl", args...)
+	return err
+}
+
+// getfacl reads ACLs without following links (-P) and with absolute paths.
+func getfacl(path string, recursive bool) (string, error) {
+	args := []string{"-p", "-P"}
+	if recursive {
+		args = append(args, "-R")
 	}
-	if _, err := command(context.Background(), "/usr/bin/setfacl", "-R", "-m", entry, path); err != nil {
+	return command(context.Background(), "/usr/bin/getfacl", append(args, "--", path)...)
+}
+
+type aclFile struct {
+	ACLRecord
+	named, namedDefault bool // entries for other users or groups exist
+	conflict            string
+}
+
+// parseACLs reads getfacl output into per-file state for one account.
+func parseACLs(out, name string) []aclFile {
+	var files []aclFile
+	for _, block := range strings.Split(out, "\n\n") {
+		var f aclFile
+		for _, line := range strings.Split(block, "\n") {
+			entry, comment, _ := strings.Cut(line, "\t")
+			switch {
+			case strings.HasPrefix(line, "# file: "):
+				f.Path = unescapeACLPath(strings.TrimPrefix(line, "# file: "))
+			case strings.HasPrefix(line, "#") || entry == "":
+			case strings.HasPrefix(entry, "mask::"):
+				f.Mask = strings.TrimPrefix(entry, "mask::")
+			case strings.HasPrefix(entry, "default:mask::"):
+				f.DefaultMask, f.HasDefault = strings.TrimPrefix(entry, "default:mask::"), true
+			case strings.HasPrefix(entry, "user:"+name+":"):
+				f.Access = strings.TrimPrefix(entry, "user:"+name+":")
+			case strings.HasPrefix(entry, "default:user:"+name+":"):
+				f.Default, f.HasDefault = strings.TrimPrefix(entry, "default:user:"+name+":"), true
+			default:
+				def := strings.HasPrefix(entry, "default:")
+				f.HasDefault = f.HasDefault || def
+				parts := strings.Split(strings.TrimPrefix(entry, "default:"), ":")
+				if len(parts) == 3 && parts[1] != "" && (parts[0] == "user" || parts[0] == "group") {
+					if def {
+						f.namedDefault = true
+					} else {
+						f.named = true
+					}
+				}
+				if strings.Contains(comment, "#effective:") {
+					f.conflict = entry
+				}
+			}
+		}
+		if f.Path != "" {
+			files = append(files, f)
+		}
+	}
+	return files
+}
+
+// unescapeACLPath undoes getfacl's octal escapes such as \040.
+func unescapeACLPath(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+4 <= len(s) {
+			if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// SnapshotACL records the account's entries and every mask under path. It
+// refuses when an existing entry is limited by its mask: adding an entry
+// recalculates the mask and would widen that entry's effective access.
+func (linuxHost) SnapshotACL(path string, a Account, recursive bool) (ACLSnapshot, error) {
+	out, err := getfacl(path, recursive)
+	if err != nil {
+		return ACLSnapshot{}, fmt.Errorf("could not read the permissions of %s: %w", path, err)
+	}
+	snap := ACLSnapshot{Recursive: recursive}
+	for _, f := range parseACLs(out, a.Name) {
+		if f.conflict != "" {
+			return ACLSnapshot{}, fmt.Errorf("%s has the entry %s, which its ACL mask limits; granting access would recalculate the mask and widen it. Adjust that entry or pick another folder", f.Path, f.conflict)
+		}
+		if f.Access != "" || f.Default != "" || f.Mask != "" || f.HasDefault {
+			snap.Files = append(snap.Files, f.ACLRecord)
+		}
+	}
+	return snap, nil
+}
+
+func (linuxHost) Grant(path string, a Account, access string, prior ACLSnapshot) error {
+	perm, who := aclPerm(access), "u:"+a.Name+":"
+	if access == "traverse" {
+		for _, f := range prior.Files {
+			if f.Path == path {
+				perm = unionPerm(f.Access, perm)
+			}
+		}
+		return setfacl("-m", who+perm, "--", path)
+	}
+	if err := setfacl("-R", "-P", "-m", who+perm, "--", path); err != nil {
 		return err
 	}
 	// Default ACLs make new files and folders inherit the grant; they only exist on folders.
-	return walkDirs(path, func(dir string) error {
-		_, err := command(context.Background(), "/usr/bin/setfacl", "-d", "-m", entry, dir)
+	if err := walkDirs(path, func(dir string) error { return setfacl("-d", "-m", who+perm, "--", dir) }); err != nil {
 		return err
-	})
+	}
+	for _, f := range prior.Files { // never take away access the account already had
+		if f.Access != "" {
+			if err := setfacl("-m", who+unionPerm(f.Access, perm), "--", f.Path); err != nil {
+				return err
+			}
+		}
+		if f.Default != "" {
+			if err := setfacl("-d", "-m", who+unionPerm(f.Default, perm), "--", f.Path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
-func (linuxHost) Revoke(path string, a Account, access string) error {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+// RestoreACL removes the account's entries, puts back its original entries and
+// masks, and drops masks or default ACLs that only the grant had created.
+func (linuxHost) RestoreACL(path string, a Account, prior ACLSnapshot) error {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	who := "u:" + a.Name
-	if access == "traverse" {
-		_, err := command(context.Background(), "/usr/bin/setfacl", "-x", who, path)
+	if !prior.Recursive {
+		if err := setfacl("-x", who, "--", path); err != nil {
+			return err
+		}
+	} else {
+		if err := setfacl("-R", "-P", "-x", who, "--", path); err != nil {
+			return err
+		}
+		if err := walkDirs(path, func(dir string) error { return setfacl("-d", "-x", who, "--", dir) }); err != nil {
+			return err
+		}
+	}
+	known := map[string]bool{}
+	for _, f := range prior.Files {
+		known[f.Path] = true
+		var err error
+		if f.Access != "" {
+			err = errors.Join(err, setfacl("-m", who+":"+f.Access, "--", f.Path))
+		}
+		if f.Default != "" {
+			err = errors.Join(err, setfacl("-d", "-m", who+":"+f.Default, "--", f.Path))
+		}
+		if f.Mask != "" {
+			err = errors.Join(err, setfacl("-m", "m::"+f.Mask, "--", f.Path))
+		}
+		if f.DefaultMask != "" {
+			err = errors.Join(err, setfacl("-d", "-m", "m::"+f.DefaultMask, "--", f.Path))
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	out, err := getfacl(path, prior.Recursive)
+	if err != nil {
 		return err
 	}
-	if _, err := command(context.Background(), "/usr/bin/setfacl", "-R", "-x", who, path); err != nil {
-		return err
+	for _, f := range parseACLs(out, a.Name) {
+		if known[f.Path] {
+			continue
+		}
+		if f.Mask != "" && !f.named {
+			if err := setfacl("-x", "m::", "--", f.Path); err != nil {
+				return err
+			}
+		}
+		if f.HasDefault && !f.namedDefault {
+			if err := setfacl("-k", "--", f.Path); err != nil {
+				return err
+			}
+		}
 	}
-	return walkDirs(path, func(dir string) error {
-		_, err := command(context.Background(), "/usr/bin/setfacl", "-d", "-x", who, dir)
-		return err
-	})
+	return nil
 }
 
 func walkDirs(root string, visit func(string) error) error {
@@ -107,16 +295,20 @@ func (linuxHost) Docker() (DockerInfo, error) {
 	info := DockerInfo{Installed: binErr == nil, Mode: "none"}
 	_, sockErr := os.Stat("/var/run/docker.sock")
 	_, groupErr := user.LookupGroup("docker")
-	_, rootless := exec.LookPath("dockerd-rootless.sh")
+	_, rootlessErr := os.Stat(rootlessTool)
+	info.Rootless = rootlessErr == nil
 	switch {
 	case sockErr == nil && groupErr == nil:
 		info.Mode, info.Supported = "rootful", true
 		info.Grant = "Adds the runner user to the docker group. Docker's socket runs as root, so jobs gain administrator-equivalent control of this machine"
-	case rootless == nil:
+	case info.Rootless:
 		info.Mode = "rootless"
-		info.Reason = "Rootless Docker runs per user. Set it up for the runner user with dockerd-rootless-setuptool.sh; no grant is needed afterwards"
+		info.Reason = "Only rootless Docker is installed"
 	default:
 		info.Reason = "Docker Engine is not installed or its socket and docker group are missing"
+	}
+	if !info.Rootless {
+		info.RootlessReason = "Rootless Docker needs Docker Engine from Docker's packages, including docker-ce-rootless-extras; Ubuntu's docker.io package does not include the rootless tools"
 	}
 	return info, nil
 }
@@ -143,6 +335,416 @@ func (h linuxHost) DockerGroup(a Account, add bool) (bool, error) {
 	return false, nil
 }
 
+const (
+	rootlessTool   = "/usr/bin/dockerd-rootless-setuptool.sh"
+	appArmorFile   = "/etc/apparmor.d/github-runner-manager-rootlesskit"
+	managedMarker  = "# Managed by GitHub Runner Manager. Removed with the last runner that needs it.\n"
+	loginGroup     = "ghrm-nologin"
+	sshDropIn      = "/etc/ssh/sshd_config.d/00-github-runner-manager.conf"
+	nftTable       = "github_runner_manager"
+	outboundRules  = "/etc/github-runner-manager/outbound.nft"
+	outboundUnit   = "io.github.soykot360.runner-outbound"
+	subIDBlockSize = 65536
+)
+
+func userBus(a Account) []string {
+	run := fmt.Sprintf("/run/user/%d", a.UID)
+	return []string{"XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=" + run + "/bus"}
+}
+
+func rootlessHost(a Account) string {
+	return fmt.Sprintf("DOCKER_HOST=unix:///run/user/%d/docker.sock", a.UID)
+}
+
+// EnableRootless runs Docker's own setup tool as the runner user, after giving
+// the user a subordinate ID range and lingering user services.
+func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, error) {
+	var done RootlessState
+	if _, err := os.Stat(rootlessTool); err != nil {
+		return done, errors.New("rootless Docker needs Docker Engine from Docker's packages, including docker-ce-rootless-extras; Ubuntu's docker.io package does not include the rootless tools")
+	}
+	if !hasSubIDs(a) {
+		start, err := freeSubIDs()
+		if err != nil {
+			return done, err
+		}
+		r := fmt.Sprintf("%d-%d", start, start+subIDBlockSize-1)
+		if _, err := command(ctx, "/usr/sbin/usermod", "--add-subuids", r, "--add-subgids", r, a.Name); err != nil {
+			return done, err
+		}
+		done.SubIDs = r
+	}
+	if out, _ := command(ctx, "/usr/bin/loginctl", "show-user", a.Name, "-p", "Linger"); !strings.Contains(out, "Linger=yes") {
+		if _, err := command(ctx, "/usr/bin/loginctl", "enable-linger", a.Name); err != nil {
+			return done, err
+		}
+		done.Linger = true
+	}
+	bus := fmt.Sprintf("/run/user/%d/bus", a.UID)
+	for i := 0; i < 60 && !exists(bus); i++ {
+		time.Sleep(500 * time.Millisecond)
+	}
+	if restrictedUserNS() && !exists(appArmorFile) {
+		// Ubuntu 23.10+ lets only profiled programs create user namespaces.
+		profile := managedMarker + "abi <abi/4.0>,\ninclude <tunables/global>\n\"/usr/bin/rootlesskit\" flags=(unconfined) {\n  userns,\n  include if exists <local/usr.bin.rootlesskit>\n}\n"
+		if err := os.WriteFile(appArmorFile, []byte(profile), 0o644); err != nil {
+			return done, err
+		}
+		if _, err := command(ctx, "/usr/sbin/apparmor_parser", "-r", appArmorFile); err != nil {
+			return done, err
+		}
+	}
+	if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "install"); err != nil {
+		return done, fmt.Errorf("Docker's rootless setup failed: %s", tail(out, 6))
+	}
+	var err error
+	for i := 0; i < 30; i++ {
+		if _, err = runAs(ctx, a, "/", []string{rootlessHost(a)}, "/usr/bin/docker", "info", "--format", "{{.SecurityOptions}}"); err == nil {
+			return done, nil
+		}
+		time.Sleep(time.Second)
+	}
+	return done, fmt.Errorf("rootless Docker did not start for %s: %w", a.Name, err)
+}
+
+// DisableRootless stops the user's Docker daemon and deletes its data as that
+// user, then undoes what EnableRootless changed.
+func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessState) error {
+	var errs []error
+	if exists(rootlessTool) {
+		if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "uninstall"); err != nil {
+			errs = append(errs, fmt.Errorf("Docker's rootless uninstall failed: %s", tail(out, 4)))
+		}
+		// Image layers belong to subordinate IDs; rootlesskit maps them back so the user can delete them.
+		if out, err := runAs(ctx, a, a.Home, userBus(a), "/usr/bin/rootlesskit", "rm", "-rf", filepath.Join(a.Home, ".local", "share", "docker")); err != nil {
+			errs = append(errs, fmt.Errorf("could not delete the rootless Docker data: %s", tail(out, 2)))
+		}
+	}
+	if undo.Linger {
+		_, err := command(ctx, "/usr/bin/loginctl", "disable-linger", a.Name)
+		errs = append(errs, err)
+	}
+	if undo.SubIDs != "" {
+		_, err := command(ctx, "/usr/sbin/usermod", "--del-subuids", undo.SubIDs, "--del-subgids", undo.SubIDs, a.Name)
+		errs = append(errs, err)
+	}
+	if managedFile(appArmorFile) && !rootlessInUse(a) {
+		_, _ = command(ctx, "/usr/sbin/apparmor_parser", "-R", appArmorFile)
+		errs = append(errs, os.Remove(appArmorFile))
+	}
+	return errors.Join(errs...)
+}
+
+// rootlessInUse reports whether another managed account still runs rootless Docker.
+func rootlessInUse(except Account) bool {
+	matches, _ := filepath.Glob(filepath.Join(Base, "home", "*", ".config", "systemd", "user", "docker.service"))
+	for _, m := range matches {
+		if !strings.HasPrefix(m, except.Home+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func restrictedUserNS() bool {
+	data, err := os.ReadFile("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+	return err == nil && strings.TrimSpace(string(data)) == "1"
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func managedFile(p string) bool {
+	data, err := os.ReadFile(p)
+	return err == nil && strings.HasPrefix(string(data), managedMarker)
+}
+
+func hasSubIDs(a Account) bool {
+	for _, f := range []string{"/etc/subuid", "/etc/subgid"} {
+		data, _ := os.ReadFile(f)
+		found := false
+		for _, line := range strings.Split(string(data), "\n") {
+			found = found || strings.HasPrefix(line, a.Name+":") || strings.HasPrefix(line, fmt.Sprint(a.UID)+":")
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// freeSubIDs returns the start of an unused block above every existing range.
+func freeSubIDs() (int, error) {
+	end := 100000
+	for _, f := range []string{"/etc/subuid", "/etc/subgid"} {
+		data, err := os.ReadFile(f)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if p := strings.Split(line, ":"); len(p) == 3 {
+				start, err1 := strconv.Atoi(p[1])
+				count, err2 := strconv.Atoi(p[2])
+				if err1 == nil && err2 == nil {
+					end = max(end, start+count)
+				}
+			}
+		}
+	}
+	start := (end + subIDBlockSize - 1) / subIDBlockSize * subIDBlockSize
+	if start > 1<<31-subIDBlockSize {
+		return 0, errors.New("no free subordinate ID range")
+	}
+	return start, nil
+}
+
+// RestrictLogins keeps the manager's group equal to the restricted runner
+// users and tells sshd to refuse that group, which also blocks SFTP.
+func (linuxHost) RestrictLogins(ctx context.Context, users []string) error {
+	_, groupErr := user.LookupGroup(loginGroup)
+	if len(users) == 0 {
+		var errs []error
+		if managedFile(sshDropIn) {
+			errs = append(errs, os.Remove(sshDropIn))
+			errs = append(errs, reloadSSH(ctx))
+		}
+		if groupErr == nil {
+			_, err := command(ctx, "/usr/sbin/groupdel", loginGroup)
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	}
+	if groupErr != nil {
+		if _, err := command(ctx, "/usr/sbin/groupadd", "--system", loginGroup); err != nil {
+			return err
+		}
+	}
+	if _, err := command(ctx, "/usr/bin/gpasswd", "-M", strings.Join(users, ","), loginGroup); err != nil {
+		return err
+	}
+	if !exists("/usr/sbin/sshd") {
+		return nil // no SSH server: nothing accepts SSH or SFTP logins
+	}
+	if !exists(filepath.Dir(sshDropIn)) {
+		return errors.New("this SSH server has no sshd_config.d folder, so the manager cannot add its policy; deny the runner users in sshd_config yourself or choose the standard profile")
+	}
+	want := managedMarker + "DenyGroups " + loginGroup + "\n"
+	if data, err := os.ReadFile(sshDropIn); err == nil && string(data) == want {
+		return nil
+	} else if err == nil && !managedFile(sshDropIn) {
+		return fmt.Errorf("%s exists and was not written by this app; nothing was changed", sshDropIn)
+	}
+	if err := os.WriteFile(sshDropIn, []byte(want), 0o644); err != nil {
+		return err
+	}
+	if out, err := command(ctx, "/usr/sbin/sshd", "-t"); err != nil {
+		_ = os.Remove(sshDropIn)
+		return fmt.Errorf("the SSH server rejected the login policy, so it was removed again: %s", tail(out, 3))
+	}
+	return reloadSSH(ctx)
+}
+
+func reloadSSH(ctx context.Context) error {
+	_, err := command(ctx, "/usr/bin/systemctl", "try-reload-or-restart", "ssh.service", "sshd.service")
+	return err
+}
+
+// RestrictOutbound loads an nftables table that lets these users reach only
+// DNS, HTTP and HTTPS, and a boot service that loads it again before runners start.
+func (linuxHost) RestrictOutbound(ctx context.Context, uids []int) error {
+	unit := "/etc/systemd/system/" + outboundUnit + ".service"
+	if len(uids) == 0 {
+		if !exists(unit) {
+			return nil
+		}
+		_, _ = command(ctx, "/usr/bin/systemctl", "disable", "--now", outboundUnit)
+		_, _ = command(ctx, "/usr/sbin/nft", "delete", "table", "inet", nftTable)
+		err := errors.Join(os.Remove(unit), os.Remove(outboundRules))
+		_ = os.Remove(filepath.Dir(outboundRules))
+		_, reloadErr := command(ctx, "/usr/bin/systemctl", "daemon-reload")
+		return errors.Join(err, reloadErr)
+	}
+	if !exists("/usr/sbin/nft") {
+		return errors.New("limiting outbound traffic needs nftables; install the nftables package")
+	}
+	ids := make([]string, len(uids))
+	for i, id := range uids {
+		ids[i] = strconv.Itoa(id)
+	}
+	sort.Strings(ids)
+	// The first two lines replace the table atomically when the file is loaded.
+	rules := managedMarker + "table inet " + nftTable + "\ndelete table inet " + nftTable + "\n" +
+		"table inet " + nftTable + " {\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n" +
+		"\t\tmeta skuid != { " + strings.Join(ids, ", ") + " } accept\n" +
+		"\t\toifname \"lo\" accept\n\t\tudp dport 53 accept\n\t\ttcp dport { 53, 80, 443 } accept\n" +
+		"\t\treject with icmpx admin-prohibited\n\t}\n}\n"
+	if err := os.MkdirAll(filepath.Dir(outboundRules), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(outboundRules, []byte(rules), 0o644); err != nil {
+		return err
+	}
+	service := managedMarker + "[Unit]\nDescription=Outbound limits for GitHub runner users\nBefore=network-pre.target\nWants=network-pre.target\n\n" +
+		"[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/nft -f " + outboundRules + "\nExecStop=/usr/sbin/nft delete table inet " + nftTable + "\n\n" +
+		"[Install]\nWantedBy=multi-user.target\n"
+	if err := os.WriteFile(unit, []byte(service), 0o644); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", outboundUnit}, {"restart", outboundUnit}} {
+		if _, err := command(ctx, "/usr/bin/systemctl", args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Controls checks each isolation control against the live system, as the
+// service would see it.
+func (linuxHost) Controls(ctx context.Context, r *Record, a Account) []Isolation {
+	var cs []Isolation
+	login := Isolation{Name: "Interactive login", Available: true, Enforced: true, Detail: "No login shell and no usable password"}
+	if p := (linuxHost{}).UserProblems(ctx, a); len(p) > 0 {
+		login.Enforced, login.Detail = false, strings.Join(p, "; ")
+	}
+	cs = append(cs, login)
+	if !r.Request.IsRestricted() {
+		return cs
+	}
+	ssh := Isolation{Name: "SSH and SFTP login", Available: true, Enforced: true, Detail: "No SSH server is installed"}
+	if exists("/usr/sbin/sshd") {
+		out, err := command(ctx, "/usr/sbin/sshd", "-T", "-C", "user="+a.Name+",host=localhost,addr=127.0.0.1")
+		member := false
+		if g, gerr := user.LookupGroup(loginGroup); gerr == nil {
+			gid, _ := strconv.Atoi(g.Gid)
+			fresh, _, _ := lookupAccount(a.Name)
+			member = contains(intsToStrings(fresh.Groups), strconv.Itoa(gid))
+		}
+		denied := err == nil && regexp.MustCompile(`(?m)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
+		ssh.Enforced = denied && member
+		ssh.Detail = "sshd refuses members of " + loginGroup + ", checked with sshd -T"
+		if !ssh.Enforced {
+			ssh.Detail = "sshd does not refuse " + a.Name + " (sshd -T shows no matching DenyGroups)"
+		}
+	}
+	cs = append(cs, ssh)
+	unit := ServiceName(r.Request.Name)
+	show, _ := command(ctx, "/usr/bin/systemctl", "show", unit, "-p", "NoNewPrivileges,ProtectSystem,ProtectHome,PrivateTmp")
+	sandboxed := strings.Contains(show, "NoNewPrivileges=yes") && strings.Contains(show, "ProtectSystem=strict") && strings.Contains(show, "ProtectHome=tmpfs")
+	sandbox := Isolation{Name: "Service sandbox", Available: true, Enforced: sandboxed, Detail: "Read-only system, private /tmp, other homes hidden, no privilege gain"}
+	if !sandboxed {
+		sandbox.Detail = "the service unit is missing its sandbox settings; repair the runner"
+	}
+	cs = append(cs, sandbox)
+	access := Isolation{Name: "Effective access as the service", Available: true, Enforced: true, Detail: "Checked inside the service sandbox: workspace and granted folders work, your home and the manager's state are hidden, sudo is refused"}
+	if problems := sandboxProblems(ctx, r, a); problems != "" {
+		access.Enforced, access.Detail = false, problems
+	}
+	cs = append(cs, access)
+	if r.Request.Outbound == OutboundWeb {
+		out, err := command(ctx, "/usr/sbin/nft", "list", "table", "inet", nftTable)
+		ok := err == nil && regexp.MustCompile(`skuid != \{[^}]*\b`+strconv.Itoa(a.UID)+`\b`).MatchString(out)
+		c := Isolation{Name: "Outbound network", Available: true, Enforced: ok, Detail: "Only DNS, HTTP and HTTPS leave this computer as " + a.Name}
+		if !ok {
+			c.Detail = "the nftables rule for " + a.Name + " is not loaded"
+		}
+		cs = append(cs, c)
+	}
+	return cs
+}
+
+func intsToStrings(ns []int) []string {
+	out := make([]string, len(ns))
+	for i, n := range ns {
+		out[i] = strconv.Itoa(n)
+	}
+	return out
+}
+
+// sandboxProblems runs fixed checks with the service's own user and sandbox,
+// passing paths as arguments, never inside the script text.
+func sandboxProblems(ctx context.Context, r *Record, a Account) string {
+	const script = `fail=""; while [ $# -gt 1 ]; do m=$1; p=$2; shift 2; case $m in ` +
+		`w) test -w "$p" || fail="$fail cannot write $p;";; r) test -r "$p" || fail="$fail cannot read $p;";; ` +
+		`n) test -r "$p" && fail="$fail can read $p;";; esac; done; ` +
+		`/usr/bin/sudo -n true 2>/dev/null && fail="$fail sudo works;"; printf %s "$fail"`
+	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--uid=" + a.Name, "--gid=" + strconv.Itoa(a.GID)}
+	for _, p := range sandbox(r, a) {
+		args = append(args, "-p", p)
+	}
+	args = append(args, "/bin/sh", "-c", script, "sh", "w", firstSet(r.Workspace, r.Request.WorkspaceFor()), "n", filepath.Join(Base, "state", "journal"))
+	if owner, err := user.LookupId(strconv.Itoa(r.Owner)); err == nil && r.Owner != 0 && owner.HomeDir != "" {
+		args = append(args, "n", owner.HomeDir)
+	}
+	for _, g := range r.Grants {
+		switch g.Access {
+		case ReadWrite:
+			args = append(args, "w", g.Path)
+		case ReadOnly:
+			args = append(args, "r", g.Path)
+		}
+	}
+	out, err := command(ctx, "/usr/bin/systemd-run", args...)
+	if err != nil {
+		return "could not run the check inside the sandbox: " + tail(out, 2)
+	}
+	return strings.TrimSpace(out)
+}
+
+// sandbox is the systemd hardening for a restricted runner. Writable: its own
+// files, workspace, home and read-and-write folders.
+func sandbox(r *Record, a Account) []string {
+	if !r.Request.IsRestricted() {
+		return nil
+	}
+	var rw, bind, bindRO []string
+	place := func(p string, write bool) {
+		hidden := p == "/home" || strings.HasPrefix(p, "/home/") || p == "/root" || strings.HasPrefix(p, "/root/")
+		switch {
+		case hidden && write:
+			bind = append(bind, p)
+		case hidden:
+			bindRO = append(bindRO, p)
+		case write:
+			rw = append(rw, p)
+		}
+	}
+	place(InstallDir(r.Request.Name), true)
+	place(firstSet(r.Workspace, r.Request.WorkspaceFor()), true)
+	place(a.Home, true)
+	for _, g := range r.Grants {
+		if g.Access == ReadWrite || g.Access == ReadOnly {
+			place(g.Path, g.Access == ReadWrite)
+		}
+	}
+	props := []string{"NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=tmpfs", "PrivateTmp=yes",
+		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
+		"RestrictSUIDSGID=yes", "LockPersonality=yes", "InaccessiblePaths=-" + quote(filepath.Join(Base, "state"))}
+	if r.Request.Docker && !r.Request.DockerRootful {
+		bind = append(bind, fmt.Sprintf("-/run/user/%d", a.UID))
+	}
+	for _, kv := range []struct {
+		key   string
+		paths []string
+	}{{"ReadWritePaths", rw}, {"BindPaths", bind}, {"BindReadOnlyPaths", bindRO}} {
+		if len(kv.paths) > 0 {
+			quoted := make([]string, len(kv.paths))
+			for i, p := range kv.paths {
+				quoted[i] = quote(p)
+			}
+			props = append(props, kv.key+"="+strings.Join(quoted, " "))
+		}
+	}
+	return props
+}
+
+// quote wraps a path for a systemd list; checkPathSyntax already refused
+// quotes, backslashes and percent signs. A leading "-" stays outside.
+func quote(p string) string {
+	if strings.HasPrefix(p, "-") {
+		return `-"` + p[1:] + `"`
+	}
+	return `"` + p + `"`
+}
+
 // Runtime libraries the .NET-based runner needs, by shared object, with the
 // Debian/Ubuntu package that provides each. setfacl comes from acl.
 var linuxLibraries = map[string][]string{
@@ -154,7 +756,7 @@ var linuxLibraries = map[string][]string{
 
 // MissingDependencies names the missing runtime libraries by their package
 // family; InstallDependencies resolves them to this release's apt packages.
-func (linuxHost) MissingDependencies() ([]string, error) {
+func (linuxHost) MissingDependencies(req *Request) ([]string, error) {
 	cache, err := exec.Command("/sbin/ldconfig", "-p").Output()
 	if err != nil {
 		return nil, errors.New("could not read the shared library cache")
@@ -167,6 +769,23 @@ func (linuxHost) MissingDependencies() ([]string, error) {
 	}
 	if _, err := os.Stat("/usr/bin/setfacl"); err != nil {
 		missing = append(missing, "acl")
+	}
+	if req != nil && req.Outbound == OutboundWeb && !exists("/usr/sbin/nft") {
+		missing = append(missing, "nftables")
+	}
+	if req != nil && req.Docker && !req.DockerRootful {
+		if !exists("/usr/bin/newuidmap") {
+			missing = append(missing, "uidmap")
+		}
+		if !exists("/usr/bin/slirp4netns") && !exists("/usr/bin/pasta") {
+			missing = append(missing, "slirp4netns")
+		}
+		if !exists("/usr/lib/systemd/user/dbus.socket") {
+			missing = append(missing, "dbus-user-session")
+		}
+		if exists("/usr/bin/dockerd") && !exists(rootlessTool) {
+			missing = append(missing, "docker-ce-rootless-extras")
+		}
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
@@ -242,10 +861,19 @@ func (linuxHost) InstallService(r *Record, a Account) error {
 		return err
 	}
 	dir := InstallDir(r.Request.Name)
+	deps, env := "", ""
+	if r.Request.Outbound == OutboundWeb {
+		deps += "Requires=" + outboundUnit + ".service\nAfter=" + outboundUnit + ".service\n" // never run unfiltered
+	}
+	if r.Request.Docker && !r.Request.DockerRootful {
+		deps += fmt.Sprintf("Wants=user@%d.service\nAfter=user@%d.service\n", a.UID, a.UID)
+		env = fmt.Sprintf("Environment=%s XDG_RUNTIME_DIR=/run/user/%d\n", rootlessHost(a), a.UID)
+	}
 	unit := fmt.Sprintf(`[Unit]
 Description=GitHub Actions Runner (%s) managed by GitHub Runner Manager
 After=network-online.target
-
+Wants=network-online.target
+%s
 [Service]
 ExecStart=%s
 User=%s
@@ -253,10 +881,10 @@ WorkingDirectory=%s
 KillMode=process
 KillSignal=SIGTERM
 TimeoutStopSec=5min
-
+%s%s
 [Install]
 WantedBy=multi-user.target
-`, r.Request.Name, script, a.Name, dir)
+`, r.Request.Name, deps, script, a.Name, dir, env, strings.Join(append(sandbox(r, a), ""), "\n"))
 	name := ServiceName(r.Request.Name)
 	if err := os.WriteFile(unitPath(name), []byte(unit), 0o644); err != nil {
 		return err
@@ -308,7 +936,7 @@ func (linuxHost) ServiceState(name string) (ServiceState, error) {
 	}, nil
 }
 
-func (linuxHost) Busy(a Account) bool { return busy(a) }
+func (linuxHost) Busy(r *Record, a Account) (bool, error) { return busy(r, a) }
 
 func (linuxHost) Logs(r *Record, lines int) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

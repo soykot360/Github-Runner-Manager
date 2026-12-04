@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/user"
@@ -19,7 +20,13 @@ type fakeHost struct {
 	users      map[string]Account
 	created    int
 	grants     map[string]string
+	snapshots  int
+	failGrant  bool
+	logins     []string
+	outbound   []int
+	rootless   map[string]bool
 	busy       bool
+	busyErr    error
 	failToken  bool
 	registered []string // env passed to config.sh
 	service    ServiceState
@@ -27,7 +34,7 @@ type fakeHost struct {
 }
 
 func newFake() *fakeHost {
-	return &fakeHost{users: map[string]Account{}, grants: map[string]string{}}
+	return &fakeHost{users: map[string]Account{}, grants: map[string]string{}, rootless: map[string]bool{}}
 }
 
 func (f *fakeHost) OS() string { return "linux" }
@@ -41,12 +48,46 @@ func (f *fakeHost) CreateUser(name, home string) (Account, error) {
 	f.users[name] = a
 	return a, nil
 }
-func (f *fakeHost) DeleteUser(a Account) error { delete(f.users, a.Name); return nil }
-func (f *fakeHost) Grant(p string, _ Account, access string) error {
+func (f *fakeHost) DeleteUser(a Account) error                     { delete(f.users, a.Name); return nil }
+func (f *fakeHost) UserProblems(context.Context, Account) []string { return nil }
+func (f *fakeHost) SnapshotACL(string, Account, bool) (ACLSnapshot, error) {
+	f.snapshots++
+	return ACLSnapshot{}, nil
+}
+func (f *fakeHost) Grant(p string, _ Account, access string, _ ACLSnapshot) error {
+	if f.failGrant {
+		return errors.New("setfacl failed partway")
+	}
 	f.grants[p] = access
 	return nil
 }
-func (f *fakeHost) Revoke(p string, _ Account, _ string) error { delete(f.grants, p); return nil }
+func (f *fakeHost) RestoreACL(p string, _ Account, _ ACLSnapshot) error {
+	delete(f.grants, p)
+	return nil
+}
+func (f *fakeHost) EnableRootless(_ context.Context, a Account) (RootlessState, error) {
+	f.dockerAdds++
+	if f.rootless[a.Name] {
+		return RootlessState{}, nil
+	}
+	f.rootless[a.Name] = true
+	return RootlessState{SubIDs: "100000-165535", Linger: true}, nil
+}
+func (f *fakeHost) DisableRootless(_ context.Context, a Account, _ RootlessState) error {
+	delete(f.rootless, a.Name)
+	return nil
+}
+func (f *fakeHost) RestrictLogins(_ context.Context, users []string) error {
+	f.logins = users
+	return nil
+}
+func (f *fakeHost) RestrictOutbound(_ context.Context, uids []int) error {
+	f.outbound = uids
+	return nil
+}
+func (f *fakeHost) Controls(context.Context, *Record, Account) []Isolation {
+	return []Isolation{{Name: "Interactive login", Available: true, Enforced: true}}
+}
 func (f *fakeHost) CanAccess(_ context.Context, _ Account, p, mode string) bool {
 	if mode == "traverse" {
 		return !strings.HasSuffix(p, "locked")
@@ -62,7 +103,7 @@ func (f *fakeHost) DockerGroup(_ Account, add bool) (bool, error) {
 	}
 	return true, nil
 }
-func (f *fakeHost) MissingDependencies() ([]string, error)              { return nil, nil }
+func (f *fakeHost) MissingDependencies(*Request) ([]string, error)      { return nil, nil }
 func (f *fakeHost) InstallDependencies(context.Context, []string) error { return nil }
 func (f *fakeHost) Stage(_ context.Context, dir string) error {
 	return os.WriteFile(filepath.Join(dir, "config.sh"), []byte("#!/bin/sh\n"), 0o755)
@@ -86,7 +127,7 @@ func (f *fakeHost) ControlService(_, action string) error {
 	return nil
 }
 func (f *fakeHost) ServiceState(string) (ServiceState, error) { return f.service, nil }
-func (f *fakeHost) Busy(Account) bool                         { return f.busy }
+func (f *fakeHost) Busy(*Record, Account) (bool, error)       { return f.busy, f.busyErr }
 func (f *fakeHost) Logs(*Record, int) (string, error) {
 	return "token AABBCCDDEEFFGGHHIIJJKKLLMMNNO in log", nil
 }
@@ -382,4 +423,154 @@ func TestParseIDNeverDefaultsToRoot(t *testing.T) {
 	if n, err := parseID("1001"); err != nil || n != 1001 {
 		t.Errorf("parseID(1001) = %d, %v", n, err)
 	}
+}
+
+// Two runners share one user, its Docker access and a folder grant. Removing
+// the first keeps everything the second needs and hands over ownership; the
+// last removal undoes it all.
+func TestSharedUser(t *testing.T) {
+	first := setupBase(t)
+	shared := rootFolder(t)
+	first.Folders = []FolderGrant{{Path: shared, Access: ReadWrite}}
+	first.Outbound = OutboundWeb
+	h := newFake()
+	if _, err := Install(context.Background(), h, first, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Name, second.CreateUser = "build-02", false
+	second.Folders = []FolderGrant{{Path: shared, Access: ReadOnly}}
+	mismatch := second
+	mismatch.Outbound = ""
+	if _, err := Install(context.Background(), h, mismatch, token, 0, nil); err == nil || !strings.Contains(err.Error(), "separate user") {
+		t.Fatalf("a different outbound policy on a shared user was accepted: %v", err)
+	}
+	if err := os.Remove(filepath.Join(journalDir(), mismatch.Name+".json")); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(ownerDir(0), mismatch.Name+".json"))
+	if _, err := Install(context.Background(), h, second, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.snapshots != 1 || len(h.logins) != 1 || len(h.outbound) != 1 {
+		t.Fatalf("shared path snapshotted %d times (want once), logins %v, outbound %v", h.snapshots, h.logins, h.outbound)
+	}
+	plan, err := PlanRemoval(first.Name, RemoveOptions{DeleteUser: true})
+	if err != nil || !strings.Contains(fmt.Sprint(plan), "build-02 still use it") {
+		t.Fatalf("removal plan does not explain the shared user: %v %v", plan, err)
+	}
+	rec, err := Remove(context.Background(), h, first.Name, RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, 0, nil)
+	if err != nil {
+		t.Fatalf("Remove first = %v %+v", err, rec.Steps)
+	}
+	if _, ok := h.users[first.User]; !ok || !h.rootless[first.User] || h.grants[shared] != ReadOnly {
+		t.Fatalf("second runner lost its user, Docker or read access: users=%v rootless=%v grants=%v", h.users, h.rootless, h.grants)
+	}
+	if len(h.logins) != 1 || len(h.outbound) != 1 {
+		t.Fatalf("policies dropped while build-02 still needs them: %v %v", h.logins, h.outbound)
+	}
+	heir, err := LoadRecord(second.Name)
+	if err != nil || !heir.UserCreated || heir.Rootless == nil || heir.Rootless.SubIDs == "" {
+		t.Fatalf("ownership not handed over: %+v %v", heir, err)
+	}
+	if priors, _ := loadPriors(first.User); len(priors) == 0 {
+		t.Fatal("original permissions forgotten while build-02 still has access")
+	}
+	if _, err := Remove(context.Background(), h, second.Name, RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.users[first.User]; ok || h.rootless[first.User] || len(h.grants) != 0 || len(h.logins) != 0 || len(h.outbound) != 0 {
+		t.Fatalf("leftovers after the last runner: users=%v rootless=%v grants=%v logins=%v outbound=%v", h.users, h.rootless, h.grants, h.logins, h.outbound)
+	}
+	if _, err := os.Stat(priorsPath(first.User)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("saved permissions kept after the last runner: %v", err)
+	}
+}
+
+// A grant that fails partway is already in the journal and its original
+// permissions are saved, so removal can undo the partial change.
+func TestPartialGrantIsUndone(t *testing.T) {
+	req := setupBase(t)
+	dir := rootFolder(t)
+	req.Folders = []FolderGrant{{Path: dir, Access: ReadOnly}}
+	h := newFake()
+	h.failGrant = true
+	rec, err := Install(context.Background(), h, req, token, 0, nil)
+	if err == nil || rec.step(StepFolders).Status != Failed {
+		t.Fatalf("failed grant not reported: %v", err)
+	}
+	if len(rec.Grants) != 1 || rec.Grants[0].Path != dir {
+		t.Fatalf("partial grant not journaled: %+v", rec.Grants)
+	}
+	if priors, _ := loadPriors(req.User); len(priors) != 1 {
+		t.Fatalf("original permissions not saved before the change: %v", priors)
+	}
+	h.failGrant = false
+	h.grants[dir] = "partial"
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{}, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.grants) != 0 {
+		t.Fatalf("partial grant left behind: %v", h.grants)
+	}
+}
+
+func TestBusyGuards(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.busy = true
+	if _, err := Repair(context.Background(), h, req.Name, 0, false, nil); err == nil || !strings.Contains(err.Error(), "running a job") {
+		t.Fatalf("repair of a busy runner allowed: %v", err)
+	}
+	if _, err := Repair(context.Background(), h, req.Name, 0, true, nil); err != nil {
+		t.Fatalf("forced repair refused: %v", err)
+	}
+	h.busy, h.busyErr = false, errors.New("pgrep missing")
+	if err := Control(context.Background(), h, req.Name, "stop", false, 0); err == nil || !strings.Contains(err.Error(), "could not tell") {
+		t.Fatalf("stop with unknown job state allowed: %v", err)
+	}
+	if err := Control(context.Background(), h, req.Name, "disable", false, 0); err != nil {
+		t.Fatalf("disable does not interrupt a job and must not need force: %v", err)
+	}
+}
+
+func TestReadRequestBounds(t *testing.T) {
+	send := func(payload []byte) error {
+		client, server := net.Pipe()
+		go func() { _, _ = client.Write(payload); _ = client.Close() }()
+		_, _, err := readRequest(server)
+		return err
+	}
+	if err := send(append(make([]byte, maxRequest+10), '\n')); err == nil || !strings.Contains(err.Error(), "oversized") {
+		t.Fatalf("oversized request accepted: %v", err)
+	}
+	if err := send([]byte(`{"v":1,"op":"logs"}` + "\n")); err == nil || !strings.Contains(err.Error(), "different versions") {
+		t.Fatalf("old protocol accepted: %v", err)
+	}
+	if err := send([]byte(fmt.Sprintf(`{"v":%d,"op":"logs"}`, helperProtocol) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnionPerm(t *testing.T) {
+	for _, c := range [][3]string{{"rX", "rw-", "rwX"}, {"--x", "r--", "rx"}, {"rwX", "", "rwX"}, {"r-x", "rX", "rx"}} {
+		if got := unionPerm(c[0], c[1]); got != c[2] {
+			t.Errorf("unionPerm(%q, %q) = %q; want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+// rootFolder returns an existing root-owned folder a runner may be granted.
+// The fake host never changes it.
+func rootFolder(t *testing.T) string {
+	for _, d := range []string{"/opt", "/srv", "/mnt"} {
+		if info, err := os.Stat(d); err == nil && info.IsDir() && ownerOf(info) == 0 {
+			return d
+		}
+	}
+	t.Skip("no root-owned folder outside system locations on this host")
+	return ""
 }

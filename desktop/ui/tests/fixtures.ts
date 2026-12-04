@@ -44,8 +44,12 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
   InspectRunner: () => ({ ...runners[0], version: '2.330.0', ephemeral: false, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }] }),
   RunnerDefaults: () => ({
     name: 'build-host', os: 'linux', base: '/opt/github-runner-manager', supported: true,
-    docker: { installed: true, mode: 'rootful', supported: true, grant: 'Adds the runner user to the docker group.' },
+    docker: { installed: true, mode: 'rootful', supported: true, grant: 'Adds the runner user to the docker group.', rootless: true },
   }),
+  PlanRunnerRemoval: ([name]) => [
+    { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
+    { title: 'User', detail: name === 'shared-runner' ? 'Keep builder: linux-build-02 still use it' : 'Keep the user' },
+  ],
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {
     const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));
@@ -74,6 +78,10 @@ export const localRunners = [
     record: {
       request: { target: { host: 'github.com', scope: 'repo', name: longRepository }, name: 'linux-build-01', user: 'ghr-linux-build-01', create_user: true, start_at_boot: true },
       owner_uid: 501, user_created: true, workspace_created: true, registered: true, installed: true, steps: [], updated: '2026-12-04T10:00:00Z',
+      controls: [
+        { name: 'SSH and SFTP login', available: true, enforced: true, detail: 'sshd refuses members of ghrm-nologin, checked with sshd -T' },
+        { name: 'Outbound network', available: true, enforced: false, detail: 'the nftables rule for ghr-linux-build-01 is not loaded' },
+      ],
     },
     service: { installed: true, running: true, start_at_boot: true, busy: true },
     github: { id: 7, name: 'linux-build-01', os: 'Linux', status: 'online', busy: true, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }] },
