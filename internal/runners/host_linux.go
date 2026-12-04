@@ -411,12 +411,15 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 // user, then undoes what EnableRootless changed.
 func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessState) error {
 	var errs []error
-	if exists(rootlessTool) {
+	// Each part is skipped once done, so a removal retried after a failure finishes.
+	if exists(rootlessTool) && exists(filepath.Join(a.Home, ".config", "systemd", "user", "docker.service")) {
 		if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "uninstall"); err != nil {
 			errs = append(errs, fmt.Errorf("Docker's rootless uninstall failed: %s", tail(out, 4)))
 		}
+	}
+	if data := filepath.Join(a.Home, ".local", "share", "docker"); exists(data) && exists("/usr/bin/rootlesskit") {
 		// Image layers belong to subordinate IDs; rootlesskit maps them back so the user can delete them.
-		if out, err := runAs(ctx, a, a.Home, userBus(a), "/usr/bin/rootlesskit", "rm", "-rf", filepath.Join(a.Home, ".local", "share", "docker")); err != nil {
+		if out, err := runAs(ctx, a, a.Home, userBus(a), "/usr/bin/rootlesskit", "rm", "-rf", data); err != nil {
 			errs = append(errs, fmt.Errorf("could not delete the rootless Docker data: %s", tail(out, 2)))
 		}
 	}
