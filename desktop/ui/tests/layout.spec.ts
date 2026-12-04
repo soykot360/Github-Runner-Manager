@@ -90,7 +90,7 @@ test.describe('repository picker', () => {
       await expect(picker).toBeFocused();
       await page.getByRole('button', { name: 'List runners' }).focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('table')).toBeVisible();
+      await expect(page.getByRole('table').filter({ hasText: 'macos-arm64-build-runner' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'List runners' })).toBeFocused();
       expect(await layoutProblems(page, 'light')).toEqual([]);
     });

@@ -42,7 +42,51 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
     { id: 2, name: 'Production deployment runners', visibility: 'selected', default: false, inherited: true, allows_public_repositories: true },
   ],
   InspectRunner: () => ({ ...runners[0], version: '2.330.0', ephemeral: false, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }] }),
+  RunnerDefaults: () => ({
+    name: 'build-host', os: 'linux', base: '/opt/github-runner-manager', supported: true,
+    docker: { installed: true, mode: 'rootful', supported: true, grant: 'Adds the runner user to the docker group.' },
+  }),
+  LocalRunners: () => localRunners,
+  ParseRunnerTarget: ([url, name]) => {
+    const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));
+    if (!match) throw new Error('enter an https:// GitHub URL such as https://github.com/OWNER/REPO');
+    const repo = Boolean(match[3]);
+    return {
+      target: { host: match[1], scope: repo ? 'repo' : 'org', name: repo ? match[2] + '/' + match[3] : match[2] },
+      url, settings_url: url + '/settings/actions/runners/new', permission: 'Classic token: repo', default_user: 'ghr-' + String(name),
+    };
+  },
+  PreviewRunner: ([request]) => ({
+    supported: true, dependencies: ['libicu'], docker: { installed: true, mode: 'rootful', supported: true, grant: '' },
+    review: [
+      { title: 'GitHub target', detail: 'repository ' + (request as { target: { name: string } }).target.name + ' on github.com' },
+      { title: 'Runner', detail: (request as { name: string }).name + ', default labels only' },
+      { title: 'Operating-system user', detail: 'Create ' + (request as { user: string }).user + ': not an administrator' },
+      { title: 'Docker', detail: 'No access' },
+    ],
+  }),
+  AddRunner: ([request]) => ({ request, steps: [], registered: true, installed: true }),
+  RemoveRunner: () => ({ steps: [] }),
 };
+
+export const localRunners = [
+  {
+    record: {
+      request: { target: { host: 'github.com', scope: 'repo', name: longRepository }, name: 'linux-build-01', user: 'ghr-linux-build-01', create_user: true, start_at_boot: true },
+      owner_uid: 501, user_created: true, workspace_created: true, registered: true, installed: true, steps: [], updated: '2026-12-04T10:00:00Z',
+    },
+    service: { installed: true, running: true, start_at_boot: true, busy: true },
+    github: { id: 7, name: 'linux-build-01', os: 'Linux', status: 'online', busy: true, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }] },
+  },
+  {
+    record: {
+      request: { target: { host: 'github.com', scope: 'org', name: 'platform' }, name: 'shared-runner', user: 'builder', create_user: false, start_at_boot: false },
+      owner_uid: 501, user_created: false, workspace_created: false, registered: false, installed: false, steps: [], updated: '2026-12-04T10:00:00Z',
+    },
+    service: { installed: false, running: false, start_at_boot: false, busy: false },
+    problem: 'Setup did not finish. Retry or remove it',
+  },
+];
 
 type Overrides = Record<string, (args: unknown[]) => unknown>;
 

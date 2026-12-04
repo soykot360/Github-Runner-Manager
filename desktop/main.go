@@ -16,6 +16,7 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
+	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 )
 
 //go:embed branding/icon-256.png
@@ -35,6 +36,15 @@ func main() {
 		}
 		return
 	}
+	// The privileged runner helper: started by Call through pkexec or the macOS
+	// administrator prompt, it serves one typed request and exits.
+	if len(os.Args) == 4 && os.Args[1] == "--runner-helper" && os.Args[2] == "--socket" {
+		if err := runners.Serve(context.Background(), os.Args[3]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	runners.HelperCommand = func(exe, socket string) []string { return []string{exe, "--runner-helper", "--socket", socket} }
 	if err := launch(); err != nil {
 		log.Fatal(err)
 	}
@@ -71,7 +81,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		app.Menu.Set(menu)
 	}
 
-	app.RegisterService(application.NewService(desktopbackend.New(func() (string, error) {
+	app.RegisterService(application.NewService(desktopbackend.WithEmitter(desktopbackend.New(func() (string, error) {
 		return app.Dialog.OpenFile().
 			AttachToWindow(window).
 			SetTitle("Choose where to save the runner archive").
@@ -95,6 +105,6 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		}
 		return dialog.SetTitle("Choose a downloaded application package").
 			CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
-	})))
+	}), func(name string, data any) { app.Event.Emit(name, data) })))
 	return app, window, nil
 }

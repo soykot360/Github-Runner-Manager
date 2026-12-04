@@ -22,6 +22,7 @@ type Console struct {
 	chooseDirectory func() (string, error)
 	chooseBackup    func(restore bool) (string, error)
 	chooseUpdate    func(download bool) (string, error)
+	emit            func(name string, data any)
 }
 
 func New(chooseDirectory func() (string, error), chooseBackup, chooseUpdate func(bool) (string, error)) *Console {

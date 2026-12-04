@@ -46,6 +46,32 @@ export type UpdateResult = {
   artifact_verified: boolean; path?: string;
 };
 
+export type RunnerTarget = {host: string; scope: 'repo' | 'org' | 'enterprise'; name: string};
+export type FolderGrant = {path: string; access: 'read' | 'write'};
+export type RunnerRequest = {
+  target: RunnerTarget; name: string; labels?: string[]; group?: string; ephemeral?: boolean; disable_update?: boolean;
+  user: string; create_user: boolean; workspace?: string; folders?: FolderGrant[]; docker?: boolean; start_at_boot: boolean;
+};
+export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string};
+export type RunnerDefaults = {name: string; os: string; base: string; docker: DockerInfo; supported: boolean; reason?: string};
+export type TargetInfo = {target: RunnerTarget; url: string; settings_url: string; permission: string; default_user?: string};
+export type ReviewItem = {title: string; detail: string; risk?: string};
+export type RunnerPlan = {review: ReviewItem[]; dependencies: string[]; docker: DockerInfo; supported: boolean; reason?: string};
+export type SetupStep = {name: string; status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'skipped'; detail?: string};
+export type RunnerRecord = {
+  request: RunnerRequest; owner_uid: number; user_created: boolean; workspace_created: boolean;
+  grants?: {path: string; access: string; traverse?: string[]}[]; docker_group_added?: boolean;
+  registered: boolean; installed: boolean; runner_version?: string; steps: SetupStep[]; updated: string;
+};
+export type LocalRunner = {
+  record: RunnerRecord;
+  service: {installed: boolean; running: boolean; start_at_boot: boolean; busy: boolean};
+  github?: RunnerDetails;
+  problem?: string;
+};
+export type RemoveOptions = {unregister: boolean; delete_workspace: boolean; delete_user: boolean; force: boolean};
+export type Job = {id: number; name: string; status: string; conclusion?: string; workflow_name?: string; head_branch?: string; started_at?: string; html_url?: string};
+
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
@@ -83,4 +109,23 @@ export const api = {
     Call.ByName(service + '.InspectRunner', id, scope, target, runnerID) as Promise<RunnerDetails>,
   stage: () => Call.ByName(service + '.StageRunner') as Promise<{path: string; version: string}>,
   download: () => Call.ByName(service + '.DownloadRunner') as Promise<{path: string; version: string}>,
+  runnerDefaults: () => Call.ByName(service + '.RunnerDefaults') as Promise<RunnerDefaults>,
+  parseRunnerTarget: (url: string, name: string) => Call.ByName(service + '.ParseRunnerTarget', url, name) as Promise<TargetInfo>,
+  previewRunner: (request: RunnerRequest, accountID: string) => Call.ByName(service + '.PreviewRunner', request, accountID) as Promise<RunnerPlan>,
+  // Cancellable: cancelling stops setup before its next step; running it again resumes.
+  addRunner: (request: RunnerRequest, accountID: string, token: string) =>
+    Call.ByName(service + '.AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
+  localRunners: (accountID: string) => Call.ByName(service + '.LocalRunners', accountID) as Promise<LocalRunner[]>,
+  controlRunner: (name: string, action: string, force: boolean) => Call.ByName(service + '.ControlRunner', name, action, force) as Promise<void>,
+  repairRunner: (name: string) => Call.ByName(service + '.RepairRunner', name) as NativeCall<RunnerRecord>,
+  removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
+    Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
+  runnerLogs: (name: string) => Call.ByName(service + '.RunnerLogs', name) as Promise<string>,
+  installRunnerDependencies: () => Call.ByName(service + '.InstallRunnerDependencies') as Promise<string>,
+  setRunnerLabels: (accountID: string, host: string, scope: string, target: string, runnerID: string, labels: string[]) =>
+    Call.ByName(service + '.SetRunnerLabels', accountID, host, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
+  deleteRemoteRunner: (accountID: string, host: string, scope: string, target: string, runnerID: string) =>
+    Call.ByName(service + '.DeleteRemoteRunner', accountID, host, scope, target, runnerID) as Promise<void>,
+  runnerJobs: (accountID: string, host: string, repository: string, runner: string) =>
+    Call.ByName(service + '.RunnerJobs', accountID, host, repository, runner) as Promise<Job[]>,
 };

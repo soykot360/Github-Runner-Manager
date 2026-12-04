@@ -13,6 +13,7 @@ import './app.scss';
 import { BrowserConnection } from './BrowserConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
+import { LocalRunners } from './Runners';
 import { api } from './backend';
 import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
@@ -80,6 +81,7 @@ function App() {
   const [profile, setProfile] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [addRunner, requestAddRunner] = useState(0);
 
   async function loadProfiles() {
     setLoading(true);
@@ -143,9 +145,11 @@ function App() {
           <Accounts profiles={profiles} loading={loading} available={!error} reload={loadProfiles} select={(id) => {
             setProfile(id);
             setView('repositories');
-          }} />
+          }} addRunner={() => { setView('runners'); requestAddRunner((value) => value + 1); }} />
         ) : view === 'packages' ? <Packages /> : (
           <>
+            {view === 'runners' && <LocalRunners profiles={profiles} profile={profile} addRequest={addRunner} />}
+            {view === 'runners' && <h2 className="section-heading">On GitHub</h2>}
             <div className="field field--account">
               <Select id="profile" labelText="GitHub account" value={profile} onChange={(event) => setProfile(event.target.value)}>
                 <SelectItem value="" text="Choose an account" />
@@ -229,12 +233,13 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
   );
 }
 
-function Accounts({ profiles, loading, available, reload, select }: {
+function Accounts({ profiles, loading, available, reload, select, addRunner }: {
   profiles: Account[];
   loading: boolean;
   available: boolean;
   reload: () => Promise<void>;
   select: (id: string) => void;
+  addRunner: () => void;
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
@@ -377,6 +382,8 @@ function Accounts({ profiles, loading, available, reload, select }: {
       {feedback && <p role="status" className="feedback">{feedback}</p>}
       {available && !profiles.length && !loading ? <EmptyState title="No GitHub accounts are connected.">
         <p>Local storage is ready. Connect an account to see the repositories it can access, then choose a target in Runners.</p>
+        <p>No account? Add a runner with a registration token copied from your repository, organization or enterprise settings on GitHub.</p>
+        <div><Button size="md" kind="tertiary" onClick={addRunner}>Add runner with a token</Button></div>
         <p>You can also check for application updates without a GitHub account.</p>
       </EmptyState> : (available && profiles.length > 0 && (
         <TableContainer>

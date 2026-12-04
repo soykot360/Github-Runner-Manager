@@ -1,0 +1,233 @@
+package desktopbackend
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/runners"
+)
+
+// ProgressEvent is emitted to the window while a runner operation runs.
+const ProgressEvent = "runner:progress"
+
+// WithEmitter lets the backend stream setup progress to the window.
+func WithEmitter(c *Console, emit func(name string, data any)) *Console {
+	c.emit = emit
+	return c
+}
+
+func (c *Console) progress(name string) runners.Progress {
+	return func(s runners.Step) {
+		if c.emit != nil {
+			c.emit(ProgressEvent, map[string]any{"runner": name, "step": s})
+		}
+	}
+}
+
+// RunnerDefaults describes what this computer supports, for the Add Runner form.
+type RunnerDefaults struct {
+	Name      string             `json:"name"`
+	OS        string             `json:"os"`
+	Base      string             `json:"base"`
+	Docker    runners.DockerInfo `json:"docker"`
+	Supported bool               `json:"supported"`
+	Reason    string             `json:"reason,omitempty"`
+}
+
+var hostnameChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+func (c *Console) RunnerDefaults() RunnerDefaults {
+	h, _ := os.Hostname()
+	name := strings.Trim(hostnameChars.ReplaceAllString(strings.Split(h, ".")[0], "-"), "-._")
+	if name == "" {
+		name = "runner"
+	}
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	d := RunnerDefaults{Name: name, OS: runtime.GOOS, Base: runners.Base, Supported: runtime.GOOS == "linux" || runtime.GOOS == "darwin"}
+	d.Docker, _ = runners.NativeHost().Docker()
+	if !d.Supported {
+		d.Reason = "Setting up runners on this computer is supported on Linux and macOS. On Windows, use GitHub's config.cmd; this app still manages labels, groups and removal on GitHub."
+	}
+	return d
+}
+
+// TargetInfo is a parsed runner target with what each credential path needs.
+type TargetInfo struct {
+	Target      runners.Target `json:"target"`
+	URL         string         `json:"url"`
+	SettingsURL string         `json:"settings_url"`
+	Permission  string         `json:"permission"`
+	DefaultUser string         `json:"default_user,omitempty"`
+}
+
+func (c *Console) ParseRunnerTarget(raw, name string) (TargetInfo, error) {
+	t, err := runners.ParseTarget(raw)
+	if err != nil {
+		return TargetInfo{}, err
+	}
+	return TargetInfo{Target: t, URL: t.URL(), SettingsURL: t.SettingsURL(), Permission: githubapi.RequiredPermission(t.Scope), DefaultUser: runners.DefaultUser(name)}, nil
+}
+
+// PreviewRunner validates the settings and lists every change, without a token.
+func (c *Console) PreviewRunner(req runners.Request, accountID string) (runners.Plan, error) {
+	credential := "Registration token from " + req.Target.SettingsURL()
+	if accountID != "" {
+		credential = "Saved account; it requests a registration token just before registering (" + githubapi.RequiredPermission(req.Target.Scope) + ")"
+	}
+	return runners.Preview(req, credential)
+}
+
+// accountFor returns a client for a saved account that belongs to host.
+func accountFor(ctx context.Context, id, host string) (*githubapi.Client, error) {
+	return withProfiles(ctx, func(p *accounts.Profiles) (*githubapi.Client, error) {
+		list, err := p.List()
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range list {
+			if a.ID != id {
+				continue
+			}
+			if accountHost := firstNonEmpty(a.Host, "github.com"); accountHost != host {
+				return nil, fmt.Errorf("%s is an account for %s, not %s. Choose an account for that host or use a registration token", a.Login, accountHost, host)
+			}
+			return p.Client(ctx, id)
+		}
+		return nil, errors.New("account profile not found")
+	})
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func tokenSource(ctx context.Context, accountID, token string, t runners.Target, removal bool) (runners.TokenSource, error) {
+	if accountID == "" {
+		return runners.StaticToken(token), nil
+	}
+	client, err := accountFor(ctx, accountID, t.Host)
+	if err != nil {
+		return nil, err
+	}
+	return runners.AccountToken(client, t, removal), nil
+}
+
+// AddRunner sets up or resumes a runner. With accountID the account requests
+// the registration token; otherwise token is the one pasted from GitHub.
+// Cancelling the call stops before the next step; retry resumes.
+func (c *Console) AddRunner(ctx context.Context, req runners.Request, accountID, token string) (*runners.Record, error) {
+	source, err := tokenSource(ctx, accountID, token, req.Target, false)
+	if err != nil {
+		return nil, err
+	}
+	return runners.Add(ctx, req, source, c.progress(req.Name))
+}
+
+// LocalRunners lists runners set up on this computer. With accountID it also
+// reads each runner's GitHub state; failures are reported per runner.
+func (c *Console) LocalRunners(ctx context.Context, accountID string) ([]runners.Status, error) {
+	items, err := runners.Inventory()
+	if err != nil || accountID == "" {
+		return items, err
+	}
+	for i := range items {
+		t := items[i].Record.Request.Target
+		lookup, cancel := context.WithTimeout(ctx, 20*time.Second)
+		client, err := accountFor(lookup, accountID, t.Host)
+		if err == nil {
+			items[i].GitHub, err = runners.FindRemote(lookup, client, t, items[i].Record.Request.Name)
+		}
+		cancel()
+		if err != nil {
+			items[i].Problem = strings.TrimSpace(items[i].Problem + " GitHub: " + err.Error())
+		}
+	}
+	return items, nil
+}
+
+func (c *Console) ControlRunner(ctx context.Context, name, action string, force bool) error {
+	return runners.ControlRunner(ctx, name, action, force)
+}
+
+func (c *Console) RepairRunner(ctx context.Context, name string) (*runners.Record, error) {
+	return runners.RepairRunner(ctx, name, c.progress(name))
+}
+
+// RemoveRunner applies the removal choices; unregistering uses the account or
+// the removal token pasted from GitHub.
+func (c *Console) RemoveRunner(ctx context.Context, name string, opts runners.RemoveOptions, accountID, token string) (*runners.Record, error) {
+	rec, err := runners.LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	var source runners.TokenSource
+	if opts.Unregister {
+		if source, err = tokenSource(ctx, accountID, token, rec.Request.Target, true); err != nil {
+			return nil, err
+		}
+	}
+	opts.Token = ""
+	return runners.Uninstall(ctx, name, opts, source, c.progress(name))
+}
+
+func (c *Console) RunnerLogs(ctx context.Context, name string) (string, error) {
+	return runners.RunnerLogs(ctx, name, 300)
+}
+
+func (c *Console) InstallRunnerDependencies(ctx context.Context) (string, error) {
+	return runners.InstallDependencies(ctx)
+}
+
+func remote[T any](ctx context.Context, accountID, host string, action func(context.Context, *githubapi.Client) (T, error)) (T, error) {
+	var empty T
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	client, err := accountFor(ctx, accountID, firstNonEmpty(host, "github.com"))
+	if err != nil {
+		return empty, err
+	}
+	return action(ctx, client)
+}
+
+// SetRunnerLabels replaces custom labels; GitHub keeps the built-in ones.
+func (c *Console) SetRunnerLabels(ctx context.Context, accountID, host, scope, target, runnerID string, labels []string) ([]githubapi.RunnerLabel, error) {
+	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.RunnerLabel, error) {
+		return cl.SetLabels(ctx, scope, target, runnerID, labels)
+	})
+}
+
+// DeleteRemoteRunner removes a runner on GitHub, e.g. when its computer is gone.
+func (c *Console) DeleteRemoteRunner(ctx context.Context, accountID, host, scope, target, runnerID string) error {
+	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+		return struct{}{}, cl.DeleteRunner(ctx, scope, target, runnerID)
+	})
+	return err
+}
+
+func (c *Console) RunnerJobs(ctx context.Context, accountID, host, repository, runner string) ([]githubapi.Job, error) {
+	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.Job, error) {
+		return cl.RunnerJobs(ctx, repository, runner, 10)
+	})
+}
+
+func (c *Console) SetRunnerGroup(ctx context.Context, accountID, host, scope, target string, groupID, runnerID int64, member bool) error {
+	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+		return struct{}{}, cl.SetGroupMembership(ctx, scope, target, groupID, runnerID, member)
+	})
+	return err
+}
