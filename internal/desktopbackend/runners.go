@@ -120,11 +120,14 @@ func tokenSource(ctx context.Context, accountID, token string, t runners.Target,
 	if accountID == "" {
 		return runners.StaticToken(token), nil
 	}
-	client, err := accountFor(ctx, accountID, t.Host)
-	if err != nil {
-		return nil, err
-	}
-	return runners.AccountToken(client, t, removal), nil
+	// The account is opened only when a token is actually needed.
+	return func(ctx context.Context) (string, error) {
+		client, err := accountFor(ctx, accountID, t.Host)
+		if err != nil {
+			return "", err
+		}
+		return runners.AccountToken(client, t, removal)(ctx)
+	}, nil
 }
 
 // AddRunner sets up or resumes a runner. With accountID the account requests

@@ -255,22 +255,20 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 			} else if !yes {
 				return invalid(errors.New("pass --yes to apply without a terminal, or --dry-run to review"))
 			}
-			var source runners.TokenSource
-			if useAccount {
-				client, err := accountClient(ctx, *profile, t.Host)
-				if err != nil {
-					return err
+			// Asked for only when registration is still pending, so resuming a
+			// registered runner needs no credential at all.
+			source := func(ctx context.Context) (string, error) {
+				if useAccount {
+					client, err := accountClient(ctx, *profile, t.Host)
+					if err != nil {
+						return "", err
+					}
+					return runners.AccountToken(client, t, false)(ctx)
 				}
-				source = runners.AccountToken(client, t, false)
-			} else {
-				if guided {
+				if guided || !tokenStdin {
 					fmt.Fprintf(cmd.ErrOrStderr(), "Open %s, choose this OS, and copy the value after --token.\n", t.SettingsURL())
 				}
-				token, err := readSecret(cmd, "Registration token", tokenStdin)
-				if err != nil {
-					return err
-				}
-				source = runners.StaticToken(token)
+				return readSecret(cmd, "Registration token", tokenStdin)
 			}
 			rec, err := runners.Add(ctx, req, source, printStep(cmd))
 			if err != nil {
