@@ -1,0 +1,24 @@
+# Privacy — for repositories that keep their own CI: fails when an AI-tool file or
+# Graphify data is tracked, however it got there (scripts/privacy-check.sh).
+# Repositories with the kit's ci.yml run the same check in its security job.
+name: Privacy
+
+on:
+  push:
+    branches: [production]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  privacy:
+    name: No AI-tool files in git
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/privacy-check.sh tracked
