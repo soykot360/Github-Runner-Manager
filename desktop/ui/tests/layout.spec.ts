@@ -249,3 +249,11 @@ test('a storage failure is explained instead of a blank screen', async ({ page }
   await expect(page.getByText('Local storage unavailable')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect account' })).toBeDisabled();
 });
+
+test('runner inventory starts with the saved default profile', async ({ app: page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('table', { name: 'Connected GitHub accounts' })).toBeVisible();
+  await openView(page, 'Runners');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001', { timeout: 1500 });
+  await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible();
+});

@@ -15,6 +15,15 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+// MatchesReviewedUpdate binds a freshly authenticated candidate to the package
+// previously selected for installation.
+func (result Result) MatchesReviewedUpdate(version, source, digest string) bool {
+	return result.Status == "available" && result.Artifact != nil &&
+		version != "" && version == result.Version &&
+		source != "" && source == result.Source &&
+		digest != "" && digest == result.Artifact.SHA256
+}
+
 // Install reuses a checked release and downloads it into a private directory.
 // The platform adapter receives only bytes checked against the signed manifest.
 func Install(ctx context.Context, result Result, product string) (Result, error) {

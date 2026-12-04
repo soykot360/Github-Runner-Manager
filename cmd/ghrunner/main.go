@@ -27,8 +27,8 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	var err error
-	if len(os.Args) == 4 && os.Args[1] == "--system-update" {
-		err = appupdate.RunSystemUpdate(ctx, buildinfo.Version, os.Args[3], os.Args[2], "cli")
+	if len(os.Args) == 6 && os.Args[1] == "--system-update" {
+		err = appupdate.RunSystemUpdate(ctx, buildinfo.Version, os.Args[2], "cli", os.Args[3], os.Args[4], os.Args[5])
 	} else {
 		err = command().ExecuteContext(ctx)
 	}
