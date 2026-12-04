@@ -10,7 +10,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -39,7 +38,7 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 	rec, err := LoadRecord(req.Name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		rec = &Record{Request: req, Owner: owner}
+		rec = &Record{Request: req, Owner: owner, OwnerSID: ownerSID(owner)}
 	case err != nil:
 		return nil, err
 	case owner != 0 && rec.Owner != owner:
@@ -185,9 +184,9 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 	case StepDirectories:
 		return prepareDirectories(h, rec, acct)
 	case StepPackage:
-		if _, err := os.Stat(filepath.Join(InstallDir(req.Name), "config.sh")); err == nil {
-			if info, err := os.Lstat(InstallDir(req.Name)); err == nil && ownerOf(info) == 0 {
-				return "Runner files already in place", chownTree(InstallDir(req.Name), acct) // an earlier handover stopped partway
+		if _, err := os.Stat(filepath.Join(InstallDir(req.Name), configScript)); err == nil {
+			if info, err := os.Lstat(InstallDir(req.Name)); err == nil && !handedOver(info, acct) {
+				return "Runner files already in place", handOverTree(InstallDir(req.Name), acct) // an earlier handover stopped partway
 			}
 			return "Runner files already in place", nil
 		}
@@ -195,7 +194,7 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 			return "", err
 		}
 		rec.Version = runnerpkg.Version
-		return "Verified official runner " + runnerpkg.Version, chownTree(InstallDir(req.Name), acct)
+		return "Verified official runner " + runnerpkg.Version, handOverTree(InstallDir(req.Name), acct)
 	case StepDependencies:
 		missing, err := h.MissingDependencies(req)
 		if err != nil {
@@ -235,7 +234,7 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if token == "" {
 			return "", errors.New("a registration token is needed to finish; get a fresh one from GitHub and retry")
 		}
-		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + token}, "./config.sh", configArgs(req)...)
+		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + token}, configCommand, configArgs(req)...)
 		if err != nil {
 			return "", fmt.Errorf("GitHub registration failed: %s", tail(Redact(out, token), 6))
 		}
@@ -271,7 +270,7 @@ func configArgs(req *Request) []string {
 
 func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error) {
 	req := &rec.Request
-	owner, _ := user.LookupId(strconv.Itoa(rec.Owner))
+	owner := ownerUser(rec)
 	switch {
 	case req.CreateUser && exists && !rec.UserCreated:
 		return "", fmt.Errorf("user %s already exists; choose it as an existing user or pick another name", req.User)
@@ -286,7 +285,7 @@ func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error)
 		return "", fmt.Errorf("user %s does not exist", req.User)
 	case acct.UID == 0 || acct.Admin:
 		return "", fmt.Errorf("%s is an administrator; runners must use a non-admin account", req.User)
-	case owner != nil && strconv.Itoa(acct.UID) == owner.Uid && rec.Owner != 0:
+	case owner != nil && sameUser(acct, owner):
 		return "", errors.New("the runner cannot use your own account, because jobs could then read your GitHub credentials")
 	}
 	for _, p := range peers(rec) {
@@ -294,7 +293,7 @@ func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error)
 			return "", fmt.Errorf("%s already runs %s with a different profile, outbound or Docker policy; runners that share a user share these, so use a separate user", acct.Name, p.Request.Name)
 		}
 	}
-	if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 && req.IsRestricted() {
+	if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 && (req.IsRestricted() || h.OS() == "windows") {
 		return "", fmt.Errorf("%s cannot run jobs: %s. Nothing about the account was changed; create a dedicated user instead", acct.Name, strings.Join(problems, "; "))
 	}
 	if shared := peers(rec); len(shared) > 0 {
@@ -317,7 +316,7 @@ func prepareDirectories(h Host, rec *Record, acct Account) (string, error) {
 	if err := os.Mkdir(install, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err
 	}
-	if err := os.Chown(install, acct.UID, acct.GID); err != nil {
+	if err := giveTo(install, acct); err != nil {
 		return "", err
 	}
 	ws := req.WorkspaceFor()
@@ -330,8 +329,7 @@ func prepareDirectories(h Host, rec *Record, acct Account) (string, error) {
 		if err := checkPathSyntax(ws); err != nil {
 			return "", fmt.Errorf("workspace resolves to %s: %w", ws, err)
 		}
-		owner, _ := user.LookupId(strconv.Itoa(rec.Owner))
-		if _, err := GrantProblem(resolvedParent, owner); err != nil {
+		if _, err := GrantProblem(resolvedParent, ownerUser(rec)); err != nil {
 			return "", fmt.Errorf("workspace folder: %w", err)
 		}
 	}
@@ -372,21 +370,19 @@ func GrantProblem(path string, owner *user.User) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", resolved)
 	}
-	uid := ownerOf(info)
-	if owner != nil && uid != 0 && strconv.Itoa(uid) != owner.Uid {
+	if !ownedByAdminOr(resolved, info, owner) {
 		return "", fmt.Errorf("%s belongs to another user", resolved)
 	}
-	homes := regexp.MustCompile(`^/(home|Users)/([^/]+)`)
-	if m := homes.FindStringSubmatch(resolved); m != nil && m[2] != "Shared" && (owner == nil || (owner.HomeDir != m[0] && !strings.HasPrefix(owner.HomeDir, m[0]+"/"))) {
+	if m := homeFolders.FindStringSubmatch(resolved); m != nil && !sharedHome(m[2]) && (owner == nil || !within(owner.HomeDir, m[0])) {
 		return "", fmt.Errorf("%s is inside another user's home folder", resolved)
 	}
 	if owner != nil && owner.HomeDir != "" {
-		if resolved == owner.HomeDir {
+		if samePath(resolved, owner.HomeDir) {
 			return "", errors.New("grant a folder inside your home, not the whole home folder")
 		}
-		for _, private := range []string{".ssh", ".gnupg", ".config", ".local/share", "Library", ".docker", ".aws", ".kube", ".netrc"} {
+		for _, private := range privateHomeFolders {
 			p := filepath.Join(owner.HomeDir, private)
-			if resolved == p || strings.HasPrefix(resolved, p+"/") || strings.HasPrefix(p, resolved+"/") {
+			if within(resolved, p) || within(p, resolved) {
 				return "", fmt.Errorf("%s would expose %s, which holds credentials or this app's data", resolved, p)
 			}
 		}
@@ -398,7 +394,7 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 	if len(rec.Request.Folders) == 0 {
 		return "No extra folders", errSkip
 	}
-	owner, _ := user.LookupId(strconv.Itoa(rec.Owner))
+	owner := ownerUser(rec)
 	others := peers(rec)
 	var done []string
 	for _, f := range rec.Request.Folders {
@@ -443,7 +439,7 @@ func addTraverse(ctx context.Context, h Host, acct Account, dir string) ([]strin
 		return nil, err
 	}
 	var added []string
-	for d := dir; d != "/" && d != "."; d = filepath.Dir(d) {
+	for d := dir; d != filepath.Dir(d) && d != "."; d = filepath.Dir(d) {
 		if _, managed := priors[d]; managed {
 			added = append(added, d)
 			continue
@@ -566,7 +562,7 @@ func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, err
 		}
 	}
 	checked := "workspace and granted folders"
-	if owner, err := user.LookupId(strconv.Itoa(rec.Owner)); err == nil && rec.Owner != 0 && owner.HomeDir != "" {
+	if owner := ownerUser(rec); owner != nil && rec.Owner != 0 && owner.HomeDir != "" {
 		if h.CanAccess(ctx, acct, owner.HomeDir, "read") {
 			problems = append(problems, "the runner can list your home folder "+owner.HomeDir)
 		}
@@ -682,7 +678,7 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		if !exists {
 			return "", errors.New("the runner user is gone; delete the runner on GitHub with a connected account")
 		}
-		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + opts.Token}, "./config.sh", "remove")
+		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + opts.Token}, configCommand, "remove")
 		if err != nil {
 			return "", fmt.Errorf("GitHub removal failed: %s", tail(Redact(out, opts.Token), 6))
 		}
@@ -820,7 +816,7 @@ func releaseGrants(h Host, rec *Record, acct Account) (string, error) {
 	// the other runners need there.
 	for path := range need {
 		for _, r := range released {
-			if path == r || strings.HasPrefix(path, r+"/") {
+			if within(path, r) {
 				shared = append(shared, path)
 				problems = append(problems, regrant(h, others, acct, path))
 				break
@@ -896,21 +892,6 @@ func Logs(h Host, name string, lines int, owner int) (string, error) {
 	}
 	out, err := h.Logs(rec, lines)
 	return Redact(out, ""), err
-}
-
-// chownTree hands a freshly staged, root-only tree to the runner user. The top
-// folder goes last: until then the runner cannot reach inside to swap paths.
-func chownTree(root string, a Account) error {
-	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
-		if err != nil || p == root {
-			return err
-		}
-		return os.Lchown(p, a.UID, a.GID)
-	})
-	if err != nil {
-		return err
-	}
-	return os.Lchown(root, a.UID, a.GID)
 }
 
 var secretPattern = regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|[A-Z0-9]{29})\b`)

@@ -58,43 +58,43 @@ SSO and organization approval failures are reported with GitHub's hint.
 
 | Area | Operation | Desktop | CLI | Credential | Linux | macOS | Windows | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Add | Registration-token path, no account | Runners → Add runner → *Paste a registration token*; Accounts empty state | `ghrunner runner add --url URL --registration-token-stdin` | Registration token | Yes | Yes | No (1) | Live, Go, UI; macOS Pending |
-| Add | Account path, searchable targets, default account preselected | Add runner → *Use a saved account* | `ghrunner [--account ID] runner add --url URL` | Account | Yes | Yes | No (1) | Live, UI; macOS Pending |
-| Add | Organization target, runner group | Add runner, group list from the account | `--url https://HOST/ORG --group NAME` | Either | Yes | Yes | No (1) | Go, UI; org live test skipped by scope decision |
-| Add | Enterprise target | Manual URL | `--url https://HOST/enterprises/NAME` | Either; classic token for account | Yes | Yes | No (1) | Go (parsing, endpoints); live Pending |
-| Add | GitHub Enterprise Server | Manual URL; account must belong to that host | `--url https://HOST/...` (GHES API at `https://HOST/api/v3`) | Token, or a GitHub CLI session on that host | Yes | Yes | No (1) | Go; live Pending |
-| Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | No (1) | Live, Go, UI |
+| Add | Registration-token path, no account | Runners → Add runner → *Paste a registration token*; Accounts empty state | `ghrunner runner add --url URL --registration-token-stdin` | Registration token | Yes | Yes | Yes (1) | Live, Go, UI; macOS Pending |
+| Add | Account path, searchable targets, default account preselected | Add runner → *Use a saved account* | `ghrunner [--account ID] runner add --url URL` | Account | Yes | Yes | Yes (1) | Live, UI; macOS Pending |
+| Add | Organization target, runner group | Add runner, group list from the account | `--url https://HOST/ORG --group NAME` | Either | Yes | Yes | Yes (1) | Go, UI; org live test skipped by scope decision |
+| Add | Enterprise target | Manual URL | `--url https://HOST/enterprises/NAME` | Either; classic token for account | Yes | Yes | Yes (1) | Go (parsing, endpoints); live Pending |
+| Add | GitHub Enterprise Server | Manual URL; account must belong to that host | `--url https://HOST/...` (GHES API at `https://HOST/api/v3`) | Token, or a GitHub CLI session on that host | Yes | Yes | Yes (1) | Go; live Pending |
+| Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | Yes (1) | Live, Go, UI |
 | Add | JIT configuration | Not offered | Not offered | | | | | Unsupported (2) |
-| Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Reports unsupported | Live, Go, UI, CI smoke |
-| Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell, locked password | Hidden account, own group | No (1) | Live, Live R; macOS Pending |
-| Users | Existing non-admin user (admins, your own account, login shells, usable passwords and sudo rules refused for the restricted profile) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | No (1) | Live, Live R, Go |
-| Users | Restricted profile (default) or standard | Profile choice | `--profile restricted\|standard` | — | Yes | Login and SSH only (6) | No (1) | Live R, Go, UI |
-| Users | Several runners on one user: shared access shown, mismatched policies refused, shared resources handed over on removal | Note under *Run jobs as*; runner table shows who shares; removal review | `--existing-user NAME`; `remove --dry-run` | OS authorization | Yes | Yes | No (1) | Live R, Go, UI |
-| Isolation | SSH and SFTP denied (sshd `DenyGroups`), no interactive login, sudo cannot elevate; checked with `sshd -T`, `passwd -S`, `sudo -l` | Runner actions → Security controls | `runner list` (`controls`) | OS authorization | Yes | Yes (Pending) | No (1) | Live R (ssh, sftp, su, sudo refused; control user allowed) |
-| Isolation | Service sandbox: read-only system, private /tmp, other homes and the manager's state hidden, no privilege gain; effective access checked as the service | Security controls | `runner list` | OS authorization | systemd | No (6) | No (1) | Live R, Go |
-| Isolation | Outbound limited to DNS, HTTP and HTTPS per runner user | *Only allow DNS, HTTP and HTTPS out* | `--outbound web` | OS authorization | nftables by port (8), boot unit the services require | No (6) | No (1) | Live R (SSH out blocked, HTTPS open) |
-| Workspace | Outside home folders, including another volume | Work folder field | `--workspace PATH` | OS authorization | Yes | Yes | No (1) | Live (second volume) |
-| Folders | Extra read-only or read/write folder; symlinks resolved; credentials, system and others' folders refused; parents get traverse only | Add folder | `--read PATH`, `--write PATH` | OS authorization | POSIX ACL with default ACL | ACL with inheritance | No (1) | Live (grant and denial checked by a job), Go |
-| Folders | Existing ACLs kept: prior entries and masks saved before the first change and restored on removal; a grant that would widen a masked entry is refused | — | — | OS authorization | Yes | Top folder only (7) | No (1) | Live R (byte-identical after refusal and after removal), Go |
-| Docker | Rootless Docker (default when Docker is on): the user's own daemon, set up, verified and removed by the manager | *Docker for jobs: Rootless* | `--docker` | OS authorization | Docker CE rootless extras, subordinate IDs, linger | No (3) | No (1) | Live R (`docker run`, container job, service container) |
-| Docker | Rootful Docker (`docker` group): standard profile only, with explicit consent and risk shown | *Docker for jobs: Rootful* | `--profile standard --docker-rootful` | OS authorization | `docker` group, verified, revoked on removal | No (3) | No (1) | Live (earlier build), Go |
-| Dependencies | Detect and install runtime libraries from apt | Review lists them; installed during setup | Automatic in `runner add`; `ghrunner runner deps` | OS authorization | apt hosts | None needed | No (1) | Live (libicu, acl) |
-| Setup | Progress, cancel, retry from the failed step, idempotent | Progress view: Stop after this step, Retry | Ctrl+C; rerun the same command (exit code 3) | Token only if not yet registered | Yes | Yes | No (1) | Live (interrupt + retry), Go, UI |
-| Inventory | Runners set up on this computer | Runners → On this computer | `ghrunner runner list [--github]` | None; account for GitHub state | Yes | Yes | Lists none | Live, UI |
+| Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Yes | Live, Go, UI, CI smoke |
+| Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell, locked password | Hidden account, own group | Yes (1) | Live, Live R; macOS Pending |
+| Users | Existing non-admin user (admins, your own account, login shells, usable passwords and sudo rules refused for the restricted profile) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | Yes (1) | Live, Live R, Go |
+| Users | Restricted profile (default) or standard | Profile choice | `--profile restricted\|standard` | — | Yes | Login and SSH only (6) | Yes (1) | Live R, Go, UI |
+| Users | Several runners on one user: shared access shown, mismatched policies refused, shared resources handed over on removal | Note under *Run jobs as*; runner table shows who shares; removal review | `--existing-user NAME`; `remove --dry-run` | OS authorization | Yes | Yes | Yes (1) | Live R, Go, UI |
+| Isolation | SSH and SFTP denied (sshd `DenyGroups`), no interactive login, sudo cannot elevate; checked with `sshd -T`, `passwd -S`, `sudo -l` | Runner actions → Security controls | `runner list` (`controls`) | OS authorization | Yes | Yes (Pending) | Yes (1) | Live R (ssh, sftp, su, sudo refused; control user allowed) |
+| Isolation | Service sandbox: read-only system, private /tmp, other homes and the manager's state hidden, no privilege gain; effective access checked as the service | Security controls | `runner list` | OS authorization | systemd | No (6) | Yes (1) | Live R, Go |
+| Isolation | Outbound limited to DNS, HTTP and HTTPS per runner user | *Only allow DNS, HTTP and HTTPS out* | `--outbound web` | OS authorization | nftables by port (8), boot unit the services require | No (6) | Yes (1) | Live R (SSH out blocked, HTTPS open) |
+| Workspace | Outside home folders, including another volume | Work folder field | `--workspace PATH` | OS authorization | Yes | Yes | Yes (1) | Live (second volume) |
+| Folders | Extra read-only or read/write folder; symlinks resolved; credentials, system and others' folders refused; parents get traverse only | Add folder | `--read PATH`, `--write PATH` | OS authorization | POSIX ACL with default ACL | ACL with inheritance | Yes (1) | Live (grant and denial checked by a job), Go |
+| Folders | Existing ACLs kept: prior entries and masks saved before the first change and restored on removal; a grant that would widen a masked entry is refused | — | — | OS authorization | Yes | Top folder only (7) | Yes (1) | Live R (byte-identical after refusal and after removal), Go |
+| Docker | Rootless Docker (default when Docker is on): the user's own daemon, set up, verified and removed by the manager | *Docker for jobs: Rootless* | `--docker` | OS authorization | Docker CE rootless extras, subordinate IDs, linger | No (3) | No (3) | Live R (`docker run`, container job, service container) |
+| Docker | Rootful Docker (`docker` group): standard profile only, with explicit consent and risk shown | *Docker for jobs: Rootful* | `--profile standard --docker-rootful` | OS authorization | `docker` group, verified, revoked on removal | No (3) | No (3) | Live (earlier build), Go |
+| Dependencies | Detect and install runtime libraries from apt | Review lists them; installed during setup | Automatic in `runner add`; `ghrunner runner deps` | OS authorization | apt hosts | None needed | Yes (1) | Live (libicu, acl) |
+| Setup | Progress, cancel, retry from the failed step, idempotent | Progress view: Stop after this step, Retry | Ctrl+C; rerun the same command (exit code 3) | Token only if not yet registered | Yes | Yes | Yes (1) | Live (interrupt + retry), Go, UI |
+| Inventory | Runners set up on this computer | Runners → On this computer | `ghrunner runner list [--github]` | None; account for GitHub state | Yes | Yes | Yes | Live, UI |
 | Inventory | Runners on GitHub | Runners → On GitHub | `ghrunner runners SCOPE TARGET` | Account | Yes | Yes | Yes | Earlier releases, UI |
 | Inventory | Adopt an existing installation | Not offered | Not offered | | | | | Unsupported (4) |
-| States | Running/stopped, starts at boot or not, GitHub online/offline/busy as separate columns | Runner table | `runner list --github` | Account for GitHub state | Yes | Yes | No (1) | Live, UI |
-| Service | Start, stop, restart (busy guard asks before cancelling a job) | Runner actions | `ghrunner runner start\|stop\|restart NAME [--force]` | OS authorization | systemd | LaunchDaemon | No (1) | Live (busy guard during a real job), Go, UI |
-| Service | Start at boot on or off | Runner actions | `ghrunner runner enable\|disable NAME` | OS authorization | systemd | launchd | No (1) | Live |
-| Logs | Service and runner diagnostics, tokens removed | Runner actions → Logs | `ghrunner runner logs NAME` | OS authorization | journald + `_diag` | `_diag` | No (1) | Live, Go |
+| States | Running/stopped, starts at boot or not, GitHub online/offline/busy as separate columns | Runner table | `runner list --github` | Account for GitHub state | Yes | Yes | Yes (1) | Live, UI |
+| Service | Start, stop, restart (busy guard asks before cancelling a job) | Runner actions | `ghrunner runner start\|stop\|restart NAME [--force]` | OS authorization | systemd | LaunchDaemon | Yes (1) | Live (busy guard during a real job), Go, UI |
+| Service | Start at boot on or off | Runner actions | `ghrunner runner enable\|disable NAME` | OS authorization | systemd | launchd | Yes (1) | Live |
+| Logs | Service and runner diagnostics, tokens removed | Runner actions → Logs | `ghrunner runner logs NAME` | OS authorization | journald + `_diag` | `_diag` | Yes (1) | Live, Go |
 | Labels | Replace custom labels; built-in labels kept | Runner actions → Edit labels | `ghrunner runner labels SCOPE TARGET RUNNER_ID LABEL...` | Account | Yes | Yes | Yes | Live, Go |
 | Groups | Move a runner between groups | GitHub runner details → Move to runner group | `ghrunner groups add-runner\|remove-runner SCOPE TARGET GROUP_ID RUNNER_ID` | Account | Yes | Yes | Yes | Go, UI |
 | Groups | Repository access of a selected-repositories group | Runner groups → group → Allow or Remove repository | `ghrunner groups allow-repo\|deny-repo ORG GROUP_ID OWNER/REPO` | Account | Yes | Yes | Yes | Go, UI |
-| Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | No (1) | Live (installed 2.338.2, GitHub reports version) |
+| Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | Yes (1) | Live (installed 2.338.2, GitHub reports version) |
 | Updates | Manager-controlled runner update | Not offered | Not offered | | | | | Unsupported (5) |
-| Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | No (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected) |
-| Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | No (1) | Live R, Go, UI |
-| Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | No (1) | Live (both credential paths), Go, UI |
+| Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | Yes (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected) |
+| Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | Yes (1) | Live R, Go, UI |
+| Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | Yes (1) | Live (both credential paths), Go, UI |
 | Removal | Delete from GitHub when the computer is gone | GitHub runner details → Delete on GitHub | `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID` | Account | Yes | Yes | Yes | Live, Go, UI |
 | Jobs | Recent jobs a runner ran in a repository | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
 
@@ -105,15 +105,31 @@ command again to continue). Non-interactive runs need `--yes`; without
 
 ## Unsupported or limited
 
-1. **Windows host setup.** A Windows service account and UAC helper are not
-   built. On Windows the app manages labels, groups, jobs and GitHub-side
-   removal; register Windows hosts with GitHub's `config.cmd`, which installs
-   the service as NETWORK SERVICE.
+1. **Windows host setup** is built and passes the Windows CI account test
+   (create a local account, grant and restore folder access, effective-access
+   checks, run as the account); a full native setup on Windows is still live
+   **Pending**. How Windows differs: the runner account is a local account with
+   a random password nobody is told, replaced whenever the manager acts as it
+   and handed straight to the service; console, Remote Desktop, network and
+   batch sign-in are denied through LSA rights, and the account gets
+   `SeServiceLogonRight`. An existing account is accepted only when every
+   sign-in is already denied, so a person's password is never replaced. The
+   service is a Windows service running the runner's `RunnerService.exe`. Folder
+   access is an inheritable NTFS entry for the account on the folder; only the
+   account's own explicit entries are recorded and restored. Traverse access
+   needs no change (Windows lets every account pass through folders). The
+   outbound limit is a set of Windows Firewall block rules for the account's
+   SID, effective while a firewall profile is on. Rights the manager gave an
+   existing account (`SeServiceLogonRight`) stay after removal. UAC authorizes
+   the helper, which talks to the app over a named pipe that only the app's
+   account and elevated administrators can open and accepts only the process UAC
+   started.
 2. **JIT runners.** A JIT configuration is a one-time secret consumed by
    `run.sh --jitconfig`; the persistent service wrapper cannot reuse it.
    Ephemeral runners give the one-job behavior with a regular registration.
-3. **Docker on macOS.** Docker Desktop's socket belongs to the signed-in user
-   and cannot be shared with a separate runner account.
+3. **Docker on macOS and Windows.** Docker Desktop's socket belongs to the
+   signed-in user and cannot be shared with a separate runner account. On
+   Windows the runner also does not run container jobs.
 4. **Adopting existing installations.** Their credentials and files were not
    created by the manager, so removal could not tell what is safe to undo. The
    app lists only runners it set up; existing ones keep working untouched.

@@ -233,11 +233,3 @@ func secureDir(path string, a Account, created bool) error {
 	}
 	return errors.Join(f.Chown(a.UID, a.GID), f.Chmod(0o700))
 }
-
-func lastLines(text string, n int) string {
-	lines := bytes.Split([]byte(text), []byte("\n"))
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return string(bytes.Join(lines, []byte("\n")))
-}

@@ -10,7 +10,7 @@ import (
 
 // Base holds everything the manager installs. It has no spaces because the
 // upstream runner scripts do not quote every path. Tests override it.
-var Base = "/opt/github-runner-manager"
+var Base = defaultBase()
 
 // Folder access levels for additional folder grants.
 const (
@@ -138,20 +138,16 @@ func (r *Request) Validate() error {
 	return errors.Join(problems...)
 }
 
-// systemRoots are never granted to a runner, including anything below them.
-var systemRoots = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var", "/private", "/System", "/Library", "/Applications", "/Volumes/Recovery"}
-
 func checkPathSyntax(p string) error {
-	// '%', '"' and '\\' have meaning in systemd and launchd files that list these paths.
-	if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" || strings.ContainsAny(p, "\x00\n\r\t%\"\\") {
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == filepath.Dir(p) || strings.ContainsAny(p, forbiddenPathChars) || !localPath(p) {
 		return errors.New("use an absolute, normalized path")
 	}
-	for _, root := range systemRoots {
-		if p == root || strings.HasPrefix(p, root+"/") {
+	for _, root := range systemRoots() {
+		if within(p, root) {
 			return fmt.Errorf("system location %s cannot be granted", root)
 		}
 	}
-	if p == Base || strings.HasPrefix(p, Base+"/") || strings.HasPrefix(Base, p+"/") {
+	if within(p, Base) || within(Base, p) {
 		return errors.New("the runner manager's own files cannot be granted")
 	}
 	return nil
@@ -200,12 +196,21 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 	if r.CreateUser {
 		user = fmt.Sprintf("Create %s: not an administrator, own group, home %s, no login shell, locked password", r.User, UserHome(r.User))
 	}
-	if r.IsRestricted() {
+	switch {
+	case goos == "windows" && r.CreateUser:
+		user = fmt.Sprintf("Create local account %s: not an administrator, a random password nobody is told, console, Remote Desktop, network and batch sign-in denied; it gets the right to log on as a service", r.User)
+	case goos == "windows":
+		user = fmt.Sprintf("Use existing local account %s, checked first: not an administrator, every sign-in already denied; it gets a new random password and the right to log on as a service", r.User)
+	}
+	switch {
+	case goos == "windows":
+		user += ". Its password is replaced whenever the manager needs to act as it"
+	case r.IsRestricted():
 		user += ". Restricted: SSH and SFTP login denied, sudo cannot elevate"
-	} else {
+	default:
 		user += ". Standard profile: no SSH denial or service sandbox"
 	}
-	service := map[string]string{"linux": "systemd unit " + ServiceName(r.Name), "darwin": "launchd daemon " + ServiceName(r.Name)}[goos]
+	service := map[string]string{"linux": "systemd unit ", "darwin": "launchd daemon ", "windows": "Windows service "}[goos] + ServiceName(r.Name)
 	boot := "starts at boot"
 	if !r.StartAtBoot {
 		boot = "does not start at boot"
@@ -240,6 +245,9 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 	outbound := "Not restricted"
 	if r.Outbound == OutboundWeb {
 		outbound = "Only DNS, HTTP and HTTPS leave this computer for " + r.User + "; SSH and every other port are blocked. Applies to all runners of this user. Hosts are not filtered: anything reachable on ports 80 and 443 stays reachable"
+		if goos == "windows" {
+			outbound += ". Enforced by Windows Firewall rules while a firewall profile is on"
+		}
 	}
 	items = append(items, ReviewItem{Title: "Outbound network", Detail: outbound})
 	dep := "Nothing to install"

@@ -59,6 +59,7 @@ type AppliedGrant struct {
 type Record struct {
 	Request          Request        `json:"request"`
 	Owner            int            `json:"owner_uid"`
+	OwnerSID         string         `json:"owner_sid,omitempty"` // Windows: the owner's SID; Owner holds its RID
 	UserCreated      bool           `json:"user_created"`
 	WorkspaceCreated bool           `json:"workspace_created"`
 	Workspace        string         `json:"workspace,omitempty"` // resolved path, set by setup
@@ -100,10 +101,7 @@ func stateDir() string { return filepath.Join(Base, "state") }
 // ensureStateDir creates Base readable by runner users (the runner refuses to
 // start under an unlistable ancestor) and state/ as traverse-only.
 func ensureStateDir() error {
-	if err := os.MkdirAll(Base, 0o755); err != nil {
-		return err
-	}
-	if err := os.Chmod(Base, 0o755); err != nil { // also repairs a base made 0711 by an earlier build
+	if err := secureBase(); err != nil {
 		return err
 	}
 	if err := os.Mkdir(stateDir(), 0o711); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -122,13 +120,13 @@ func ownerDir(uid int) string { return filepath.Join(stateDir(), strconv.Itoa(ui
 // readDir is where this process reads journals: root reads only the
 // authoritative copy; others read it when they can (tests), else their own copy.
 func readDir() string {
-	if os.Geteuid() == 0 {
+	if privileged() {
 		return journalDir()
 	}
 	if _, err := os.ReadDir(journalDir()); err == nil {
 		return journalDir()
 	}
-	return ownerDir(os.Geteuid())
+	return ownerDir(currentOwner())
 }
 
 // LoadRecord reads a runner journal. It holds no secrets.
@@ -187,10 +185,8 @@ func writeJournal(dir string, owner int, name string, data []byte) error {
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	if os.Geteuid() == 0 {
-		if err := errors.Join(os.Chmod(stateDir(), 0o711), os.Lchown(dir, max(owner, 0), -1), os.Chmod(dir, 0o700)); err != nil {
-			return err
-		}
+	if err := secureJournalDir(dir, owner); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".record-")
 	if err != nil {

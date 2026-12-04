@@ -60,11 +60,7 @@ func Preview(req Request, credential string) (Plan, error) {
 		return Plan{}, err
 	}
 	h := NativeHost()
-	plan := Plan{Supported: runtime.GOOS == "linux" || runtime.GOOS == "darwin"}
-	if !plan.Supported {
-		plan.Reason = errHostUnsupported.Error()
-		return plan, nil
-	}
+	plan := Plan{Supported: true}
 	if rec, err := LoadRecord(req.Name); err == nil && !sameRequest(rec.Request, req) {
 		return plan, fmt.Errorf("a runner named %s already exists with different settings", req.Name)
 	}
@@ -92,12 +88,12 @@ func Preview(req Request, credential string) (Plan, error) {
 		return plan, errors.New(plan.Docker.Reason)
 	case req.Docker && !req.DockerRootful && !plan.Docker.Rootless && !contains(plan.Dependencies, "docker-ce-rootless-extras"):
 		return plan, errors.New(firstSet(plan.Docker.RootlessReason, "rootless Docker is not available on this computer"))
-	case req.Outbound == OutboundWeb && runtime.GOOS != "linux":
-		return plan, errors.New("limiting outbound traffic per runner user is available on Linux only")
+	case req.Outbound == OutboundWeb && runtime.GOOS == "darwin":
+		return plan, errors.New("limiting outbound traffic per runner user is available on Linux and Windows only")
 	}
 	if acct, exists, err := h.LookupUser(req.User); err == nil && exists && !req.CreateUser && acct.Admin {
 		return plan, fmt.Errorf("%s is an administrator; runners must use a non-admin account", req.User)
-	} else if err == nil && exists && !req.CreateUser && req.IsRestricted() {
+	} else if err == nil && exists && !req.CreateUser && (req.IsRestricted() || h.OS() == "windows") { // Windows: the manager must own the password
 		if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 {
 			return plan, fmt.Errorf("%s cannot be a restricted runner user: %s. Nothing was changed; create a dedicated user instead", req.User, strings.Join(problems, "; "))
 		}

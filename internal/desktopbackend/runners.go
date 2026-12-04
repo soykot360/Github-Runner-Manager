@@ -53,11 +53,8 @@ func (c *Console) RunnerDefaults() RunnerDefaults {
 	if len(name) > 40 {
 		name = name[:40]
 	}
-	d := RunnerDefaults{Name: name, OS: runtime.GOOS, Base: runners.Base, Supported: runtime.GOOS == "linux" || runtime.GOOS == "darwin"}
+	d := RunnerDefaults{Name: name, OS: runtime.GOOS, Base: runners.Base, Supported: true}
 	d.Docker, _ = runners.NativeHost().Docker()
-	if !d.Supported {
-		d.Reason = "Setting up runners on this computer is supported on Linux and macOS. On Windows, use GitHub's config.cmd; this app still manages labels, groups and removal on GitHub."
-	}
 	return d
 }
 

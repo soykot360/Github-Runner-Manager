@@ -2,11 +2,7 @@ package runners
 
 import (
 	"context"
-	"errors"
 )
-
-// errHostUnsupported explains the Windows gap in both interfaces.
-var errHostUnsupported = errors.New("setting up runners on this computer is not supported on Windows yet; GitHub-side actions still work, and the upstream config.cmd can configure Windows hosts")
 
 // Account is an operating-system user that runs a runner.
 type Account struct {
@@ -16,6 +12,7 @@ type Account struct {
 	Groups []int  `json:"-"`
 	Home   string `json:"home"`
 	Admin  bool   `json:"admin"`
+	SID    string `json:"sid,omitempty"` // Windows only; UID then holds the account's RID
 }
 
 // ServiceState is what the host reports about a runner service.

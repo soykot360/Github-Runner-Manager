@@ -23,43 +23,6 @@ import (
 	"golang.org/x/term"
 )
 
-// HelperRequest is the only input the privileged helper accepts. Each field is
-// typed and validated again inside the helper; there is no command or path
-// field a caller could use to run arbitrary programs or write arbitrary files.
-type HelperRequest struct {
-	Version int            `json:"v"`  // helperProtocol; a mismatched helper refuses the request
-	Op      string         `json:"op"` // install, repair, remove, control, logs, deps
-	Request *Request       `json:"request,omitempty"`
-	Token   string         `json:"token,omitempty"`
-	Name    string         `json:"name,omitempty"`
-	Action  string         `json:"action,omitempty"`
-	Force   bool           `json:"force,omitempty"`
-	Remove  *RemoveOptions `json:"remove,omitempty"`
-	Lines   int            `json:"lines,omitempty"`
-}
-
-// HelperResult is the helper's final answer.
-type HelperResult struct {
-	Record *Record `json:"record,omitempty"`
-	Text   string  `json:"text,omitempty"`
-	Error  string  `json:"error,omitempty"`
-}
-
-type message struct {
-	Step   *Step         `json:"step,omitempty"`
-	Result *HelperResult `json:"result,omitempty"`
-}
-
-// helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 2
-
-// maxRequest bounds a helper request; the largest real one is a few kilobytes.
-const maxRequest = 1 << 20
-
-// HelperCommand builds the command line that starts this binary as the helper.
-// The CLI and Desktop entry points each set it to their own hidden flag.
-var HelperCommand = func(exe, socket string) []string { return []string{exe, "helper", "--socket", socket} }
-
 // Call runs a privileged operation. Without root it asks the operating system
 // to authorize the helper, then talks to it over a private Unix socket whose
 // peer must be root. Progress receives step updates as they happen.
@@ -129,27 +92,6 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 	result, err := exchange(conn, req, progress)
 	<-exited
 	return result, err
-}
-
-func exchange(conn net.Conn, req HelperRequest, progress Progress) (HelperResult, error) {
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return HelperResult{}, err
-	}
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 64<<10), 4<<20)
-	for scanner.Scan() {
-		var m message
-		if err := json.Unmarshal(scanner.Bytes(), &m); err != nil {
-			return HelperResult{}, errors.New("the helper sent an invalid reply")
-		}
-		if m.Step != nil && progress != nil {
-			progress(*m.Step)
-		}
-		if m.Result != nil {
-			return *m.Result, nil
-		}
-	}
-	return HelperResult{}, errors.New("the helper stopped before finishing; check the runner and retry")
 }
 
 func elevate(ctx context.Context, args []string) (*exec.Cmd, error) {
@@ -245,13 +187,8 @@ func readRequest(conn net.Conn) (HelperRequest, *bufio.Reader, error) {
 		return req, nil, errors.New("invalid or oversized helper request")
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	if err := json.Unmarshal(line, &req); err != nil {
-		return req, nil, errors.New("invalid helper request")
-	}
-	if req.Version != helperProtocol {
-		return req, nil, errors.New("the helper and the app are different versions; restart the app")
-	}
-	return req, reader, nil
+	req, err = decodeRequest(line)
+	return req, reader, err
 }
 
 func socketOwner(socket string) (int, error) {
@@ -299,49 +236,6 @@ func trustedExecutable(exe string, user int) error {
 			return nil
 		}
 	}
-}
-
-// Dispatch performs one typed request for owner and never panics on bad input.
-func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progress Progress) (result HelperResult) {
-	defer func() {
-		if r := recover(); r != nil {
-			result = HelperResult{Error: "the helper hit an internal error; nothing further was changed"}
-		}
-	}()
-	var err error
-	switch req.Op {
-	case "install":
-		if req.Request == nil {
-			return HelperResult{Error: "missing runner settings"}
-		}
-		result.Record, err = Install(ctx, h, *req.Request, req.Token, owner, progress)
-	case "repair":
-		result.Record, err = Repair(ctx, h, req.Name, owner, req.Force, progress)
-	case "remove":
-		if req.Remove == nil {
-			req.Remove = &RemoveOptions{}
-		}
-		result.Record, err = Remove(ctx, h, req.Name, *req.Remove, owner, progress)
-	case "control":
-		err = Control(ctx, h, req.Name, req.Action, req.Force, owner)
-	case "logs":
-		result.Text, err = Logs(h, req.Name, req.Lines, owner)
-	case "deps":
-		var missing []string
-		if missing, err = h.MissingDependencies(nil); err == nil && len(missing) > 0 {
-			err = h.InstallDependencies(ctx, missing)
-			result.Text = "Installed " + fmt.Sprint(missing)
-		}
-	default:
-		err = errors.New("unknown helper operation")
-	}
-	if err != nil {
-		result.Error = Redact(err.Error(), req.Token)
-		if req.Remove != nil {
-			result.Error = Redact(result.Error, req.Remove.Token)
-		}
-	}
-	return result
 }
 
 // peerUID reads the kernel-verified user id of the other end of a Unix socket.

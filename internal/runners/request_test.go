@@ -63,7 +63,7 @@ func TestValidate(t *testing.T) {
 		"absolute":         func(r *Request) { r.Workspace = "work" },
 		"at most 20":       func(r *Request) { r.Folders = make([]FolderGrant, 21) },
 	}
-	if runtime.GOOS == "windows" { // host setup is Linux and macOS only; Windows rejects these as not absolute
+	if runtime.GOOS == "windows" { // these POSIX paths are not absolute on Windows; host_windows_test covers its rules
 		delete(cases, "system location")
 		delete(cases, "manager's own")
 	}

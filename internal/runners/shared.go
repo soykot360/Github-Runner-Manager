@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -148,7 +147,7 @@ func withoutManaged(s ACLSnapshot, priors map[string]ACLSnapshot) ACLSnapshot {
 
 func managedBy(path string, priors map[string]ACLSnapshot) (ACLSnapshot, bool) {
 	for p, snap := range priors {
-		if path == p || (snap.Recursive && strings.HasPrefix(path, p+"/")) {
+		if samePath(path, p) || (snap.Recursive && within(path, p)) {
 			return snap, true
 		}
 	}
