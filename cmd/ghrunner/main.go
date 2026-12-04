@@ -60,8 +60,8 @@ func command() *cobra.Command {
 		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
 		setupCommand(),
 		accountCommand(&profile),
-		discoveryCommand("repos", "/user/repos", &profile),
-		discoveryCommand("orgs", "/user/orgs", &profile),
+		discoveryCommand("repos", (*githubapi.Client).Repositories, &profile),
+		discoveryCommand("orgs", (*githubapi.Client).Organizations, &profile),
 		runnerCommand(&profile),
 		groupsCommand(&profile),
 		databaseCommand(),
@@ -182,16 +182,13 @@ func accountCommand(selected *string) *cobra.Command {
 	account := &cobra.Command{Use: "account", Short: "Manage local GitHub account profiles"}
 	account.AddCommand(
 		browserAccountCommand(),
-		tokenCommand("add", cobra.NoArgs, func(cmd *cobra.Command, p *accounts.Profiles, token string, _ []string) error {
-			profile, err := p.Add(cmd.Context(), token)
-			if err != nil {
-				return err
-			}
-			return output(cmd, profile)
-		}),
-		tokenCommand("rotate ID", cobra.ExactArgs(1), func(cmd *cobra.Command, p *accounts.Profiles, token string, args []string) error {
+		addTokenCommand(),
+		addAppCommand(),
+		appInstallationsCommand(),
+		rotateAppKeyCommand(),
+		withShort(tokenCommand("rotate ID", cobra.ExactArgs(1), func(cmd *cobra.Command, p *accounts.Profiles, token string, args []string) error {
 			return p.Rotate(cmd.Context(), args[0], token)
-		}),
+		}), "Replace an account's token with a new one for the same GitHub identity"),
 		&cobra.Command{Use: "gh-sessions", Short: "List accounts already signed in to GitHub CLI", Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				items, err := accounts.CLISessions(cmd.Context())
@@ -227,7 +224,7 @@ func accountCommand(selected *string) *cobra.Command {
 				return withProfiles(cmd.Context(), func(p *accounts.Profiles) error { return p.SetDefault(id) })
 			}},
 
-		&cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		&cobra.Command{Use: "list", Short: "List saved accounts", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
 				profiles, err := p.List()
 				if err != nil {
@@ -236,7 +233,7 @@ func accountCommand(selected *string) *cobra.Command {
 				return output(cmd, profiles)
 			})
 		}},
-		&cobra.Command{Use: "remove ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		&cobra.Command{Use: "remove ID", Short: "Remove a saved account and its vault credential", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
 				return p.Remove(args[0])
 			})
@@ -268,15 +265,15 @@ func accountCommand(selected *string) *cobra.Command {
 				return output(cmd, report)
 			},
 		},
-		&cobra.Command{Use: "verify", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		&cobra.Command{Use: "verify", Short: "Check that the selected account still works and show who it acts as", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
 			client, err := githubClient(ctx, *selected)
 			if err != nil {
 				return err
 			}
-			var user githubapi.User
-			if err := client.Get(ctx, "/user", &user); err != nil {
+			user, err := client.Self(ctx)
+			if err != nil {
 				return err
 			}
 			return output(cmd, user)
@@ -284,6 +281,8 @@ func accountCommand(selected *string) *cobra.Command {
 	)
 	return account
 }
+
+func withShort(c *cobra.Command, short string) *cobra.Command { c.Short = short; return c }
 
 func tokenCommand(use string, args cobra.PositionalArgs, action func(*cobra.Command, *accounts.Profiles, string, []string) error) *cobra.Command {
 	var fromStdin bool
@@ -370,12 +369,22 @@ func githubClient(ctx context.Context, profile string) (*githubapi.Client, error
 	return p.Client(ctx, profile)
 }
 
-func discoveryCommand(use, endpoint string, selected *string) *cobra.Command {
+func discoveryCommand(use string, list func(*githubapi.Client, context.Context) ([]json.RawMessage, error), selected *string) *cobra.Command {
 	return &cobra.Command{
 		Use:  use,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return discover(cmd, *selected, endpoint, false)
+			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
+			defer cancel()
+			client, err := githubClient(ctx, *selected)
+			if err != nil {
+				return err
+			}
+			items, err := list(client, ctx)
+			if err != nil {
+				return err
+			}
+			return output(cmd, items)
 		},
 	}
 }

@@ -1,6 +1,8 @@
 import { Call } from '@wailsio/runtime';
 
 export type Account = { id: string; login: string; github_id: number; host?: string; method?: string; display_name?: string; default?: boolean };
+export type AppInstallation = { id: number; account: { login: string; id: number }; target_type: string; repository_selection: string };
+export type AppChoice = { app: { id: number; slug: string; name: string }; installations: AppInstallation[] };
 export type DevicePrompt = {id: string; user_code: string; expires_at: string};
 type NativeCall<T> = ReturnType<typeof Call.ByName> & Promise<T>;
 export type CLISession = {host: string; login: string; state: string; active: boolean};
@@ -78,8 +80,8 @@ export type Job = {id: number; name: string; status: string; conclusion?: string
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
-  probeCredential: (token: string, scope: string, owner: string, repo: string) =>
-    Call.ByName(service + '.ProbeCredential', token, scope, owner, repo) as Promise<AccessReport>,
+  probeCredential: (token: string, host: string, scope: string, owner: string, repo: string) =>
+    Call.ByName(service + '.ProbeCredential', token, host, scope, owner, repo) as Promise<AccessReport>,
   probeAccount: (id: string, scope: string, owner: string, repo: string) =>
     Call.ByName(service + '.ProbeAccount', id, scope, owner, repo) as Promise<AccessReport>,
   updatePreferences: () => Call.ByName(service + '.UpdatePreferences') as Promise<UpdatePreferences>,
@@ -99,7 +101,12 @@ export const api = {
   browserFinish: (id: string) => Call.ByName(service + '.FinishBrowserAuthorization', id) as NativeCall<Account>,
   cliSessions: () => Call.ByName(service + '.CLISessions') as Promise<CLISession[]>,
   connectCLI: (host: string, login: string) => Call.ByName(service + '.ConnectCLI', host, login) as Promise<Account>,
-  add: (token: string) => Call.ByName(service + '.AddAccount', token) as Promise<Account>,
+  add: (token: string, host: string) => Call.ByName(service + '.AddAccount', token, host) as Promise<Account>,
+  chooseAppKey: () => Call.ByName(service + '.ChooseAppKey') as Promise<{name: string}>,
+  forgetAppKey: () => Call.ByName(service + '.ForgetAppKey') as Promise<void>,
+  appInstallations: (host: string, appID: number) => Call.ByName(service + '.AppInstallations', host, appID) as Promise<AppChoice>,
+  addApp: (host: string, appID: number, installation: number) => Call.ByName(service + '.AddApp', host, appID, installation) as Promise<Account>,
+  rotateAppKey: (id: string) => Call.ByName(service + '.RotateAppKey', id) as Promise<void>,
   rename: (id: string, name: string) => Call.ByName(service + '.RenameAccount', id, name) as Promise<void>,
   setDefault: (id: string) => Call.ByName(service + '.SetDefaultAccount', id) as Promise<void>,
   remove: (id: string) => Call.ByName(service + '.RemoveAccount', id) as Promise<void>,

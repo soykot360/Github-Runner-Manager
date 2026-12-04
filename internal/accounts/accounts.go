@@ -40,7 +40,9 @@ type Profiles struct {
 	db     *state.DB
 	vault  vault
 	lock   *flock.Flock
-	verify func(context.Context, string) (githubapi.User, error)
+	verify func(ctx context.Context, host, token string) (githubapi.User, error)
+	// describeApp reads a GitHub App and its installations; tests replace it.
+	describeApp func(ctx context.Context, host string, appID int64, keyPEM []byte) (githubapi.AppInfo, []githubapi.Installation, error)
 }
 
 func Open(ctx context.Context) (*Profiles, error) {
@@ -80,7 +82,7 @@ func open(ctx context.Context, dir string, credentials vault) (*Profiles, error)
 	if err != nil {
 		return nil, errors.Join(err, lock.Close())
 	}
-	return &Profiles{db: db, vault: credentials, lock: lock, verify: verifyCloud}, nil
+	return &Profiles{db: db, vault: credentials, lock: lock, verify: verifyToken, describeApp: AppInstallations}, nil
 }
 
 func openDatabase(path string, credentials vault) (*state.DB, error) {
@@ -117,8 +119,18 @@ func (p *Profiles) Close() error {
 	return errors.Join(p.db.Close(), p.lock.Close())
 }
 
+// Add saves a personal access token for github.com.
 func (p *Profiles) Add(ctx context.Context, token string) (state.Account, error) {
-	user, err := p.verify(ctx, token)
+	return p.AddForHost(ctx, "", token)
+}
+
+// AddForHost saves a personal access token for github.com (host "") or a
+// GitHub Enterprise Server or GHE.com host.
+func (p *Profiles) AddForHost(ctx context.Context, host, token string) (state.Account, error) {
+	if host == "github.com" {
+		host = ""
+	}
+	user, err := p.verify(ctx, hostOrCloud(host), token)
 	if err != nil {
 		return state.Account{}, err
 	}
@@ -129,18 +141,30 @@ func (p *Profiles) Add(ctx context.Context, token string) (state.Account, error)
 	if err != nil {
 		return state.Account{}, err
 	}
-	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID}
+	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID, Host: host}
+	return account, p.store(account, token)
+}
+
+// store saves a new profile and its secret together, leaving neither behind on failure.
+func (p *Profiles) store(account state.Account, secret string) error {
 	if err := p.db.AddAccount(account); err != nil {
-		return state.Account{}, err
+		return err
 	}
-	if err := p.vault.Set(account.ID, token); err != nil {
+	if err := p.vault.Set(account.ID, secret); err != nil {
 		// Keep the profile if vault cleanup fails so removal can be retried.
 		if deleteErr := p.vault.Delete(account.ID); deleteErr != nil && !errors.Is(deleteErr, ErrSecretMissing) {
-			return state.Account{}, errors.Join(err, deleteErr)
+			return errors.Join(err, deleteErr)
 		}
-		return state.Account{}, errors.Join(err, p.db.RemoveAccount(account.ID))
+		return errors.Join(err, p.db.RemoveAccount(account.ID))
 	}
-	return account, nil
+	return nil
+}
+
+func hostOrCloud(host string) string {
+	if host == "" {
+		return "github.com"
+	}
+	return host
 }
 
 func (p *Profiles) CheckState() error {
@@ -195,8 +219,12 @@ func (p *Profiles) find(id string) (state.Account, error) {
 }
 
 func (p *Profiles) Token(id string) (string, error) {
-	if _, err := p.find(id); err != nil {
+	account, err := p.find(id)
+	if err != nil {
 		return "", err
+	}
+	if account.Method == MethodApp {
+		return "", errors.New("a GitHub App profile has no fixed token; it requests short-lived installation tokens")
 	}
 	return p.vault.Get(id)
 }
@@ -221,11 +249,14 @@ func (p *Profiles) Client(ctx context.Context, id string) (*githubapi.Client, er
 		}
 		return client, nil
 	}
-	token, err := p.vault.Get(id)
+	secret, err := p.vault.Get(id)
 	if err != nil {
 		return nil, err
 	}
-	return githubapi.New(token)
+	if account.Method == MethodApp {
+		return appClient(secret, account.Host)
+	}
+	return githubapi.NewForHost(secret, hostOrCloud(account.Host))
 }
 
 func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
@@ -236,7 +267,10 @@ func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
 	if account.Method == "gh" {
 		return errors.New("sign in again with GitHub CLI, then refresh this connection")
 	}
-	user, err := p.verify(ctx, token)
+	if account.Method == MethodApp {
+		return errors.New("replace the GitHub App key with RotateAppKey")
+	}
+	user, err := p.verify(ctx, hostOrCloud(account.Host), token)
 	if err != nil {
 		return err
 	}
@@ -260,8 +294,8 @@ func (p *Profiles) Remove(id string) error {
 	return p.db.RemoveAccount(id)
 }
 
-func verifyCloud(ctx context.Context, token string) (githubapi.User, error) {
-	client, err := githubapi.New(token)
+func verifyToken(ctx context.Context, host, token string) (githubapi.User, error) {
+	client, err := githubapi.NewForHost(token, host)
 	if err != nil {
 		return githubapi.User{}, err
 	}

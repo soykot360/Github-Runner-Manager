@@ -11,6 +11,7 @@ import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './app.scss';
 import { BrowserConnection } from './BrowserConnection';
+import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { LocalRunners } from './Runners';
@@ -167,7 +168,7 @@ function App() {
   );
 }
 
-type AccountAction = { kind: 'add' | 'gh' | 'browser' } | { kind: 'rotate' | 'remove'; account: Account };
+type AccountAction = { kind: 'add' | 'gh' | 'browser' | 'app' } | { kind: 'rotate' | 'remove' | 'rotate-app'; account: Account };
 
 function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disabled: boolean }) {
   const [mode, setMode] = useState<'create' | 'restore'>();
@@ -243,6 +244,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
+  const [tokenHost, setTokenHost] = useState('github.com');
   const [validated, setValidated] = useState(false);
   const [browserConfigured, setBrowserConfigured] = useState(false);
   useEffect(() => { void api.browserConfigured().then(setBrowserConfigured, () => {}); }, []);
@@ -261,6 +263,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
   function close() {
     if (busy || sessionLoading) return;
     setToken('');
+    setTokenHost('github.com');
     setSession('');
     setSessions(undefined);
     setSessionError('');
@@ -286,7 +289,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
   }
 
   async function perform() {
-    if (!action || action.kind === 'browser' || busy || (action.kind === 'gh' ? !selectedSession :
+    if (!action || action.kind === 'browser' || action.kind === 'app' || action.kind === 'rotate-app' || busy || (action.kind === 'gh' ? !selectedSession :
       action.kind !== 'remove' && (!token || !validated))) return;
     const credential = token;
     setBusy(true);
@@ -298,7 +301,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
         case 'add': {
           const account = action.kind === 'gh' && selectedSession
             ? await api.connectCLI(selectedSession.host, selectedSession.login)
-            : await api.add(credential);
+            : await api.add(credential, tokenHost);
           close();
           await reload();
           select(account.id);
@@ -366,6 +369,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
     }
   }
 
+  const wizardHost = action && 'account' in action ? action.account.host || 'github.com' : tokenHost || 'github.com';
   const verb = action?.kind === 'browser' ? 'Connect with GitHub' : action?.kind === 'gh' ? 'Connect GitHub CLI account' : action?.kind === 'rotate' ? 'Replace token' : action?.kind === 'remove' ? 'Remove account' : 'Connect account';
 
   return (
@@ -392,14 +396,15 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
             <TableBody>
               {profiles.map((account) => <TableRow key={account.id}>
                 <TableCell>{account.display_name && <strong>{account.display_name} · </strong>}{account.login}{account.default && ' · Default'}</TableCell>
-                <TableCell>{account.host ?? 'github.com'} · {account.method === 'gh' ? 'GitHub CLI' : 'Vault credential'}</TableCell>
+                <TableCell>{account.host || 'github.com'} · {account.method === 'gh' ? 'GitHub CLI' : account.method === 'app' ? 'GitHub App' : 'Vault credential'}</TableCell>
                 <TableCell className="actions-cell">
                   <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                     <Button size="sm" kind="ghost" disabled={busy} onClick={() => select(account.id)}>Discover</Button>
                     <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={busy}>
                       <MenuItem label="Verify identity" onClick={() => void verifyIdentity(account.id)} />
                       <MenuItem label="Check access" onClick={() => setPermissionAccount(account.id)} />
-                      {account.method !== 'gh' && <MenuItem label="Replace token" onClick={() => setAction({kind: 'rotate', account})} />}
+                      {account.method === 'app' ? <MenuItem label="Replace key" onClick={() => setAction({kind: 'rotate-app', account})} />
+                        : account.method !== 'gh' && <MenuItem label="Replace token" onClick={() => setAction({kind: 'rotate', account})} />}
                       <MenuItem label="Rename" onClick={() => { setDisplayName(account.display_name ?? ''); setRenaming(account); }} />
                       <MenuItem label={account.default ? 'Clear default' : 'Set as default'} onClick={() => void saveProfilePreference(
                         () => api.setDefault(account.default ? '' : account.id), account.default ? 'Default account cleared' : 'Default account updated')} />
@@ -428,7 +433,14 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
       {action?.kind === 'browser' && <Dialog passiveModal hasScrollingContent modalHeading="Connect with GitHub" onRequestClose={close}>
         <BrowserConnection onConnected={async (account) => { close(); await reload(); select(account.id); }} />
       </Dialog>}
-      {action && action.kind !== 'browser' && <Dialog key={action.kind} hasScrollingContent
+      {(action?.kind === 'app' || action?.kind === 'rotate-app') && <Dialog passiveModal hasScrollingContent
+        modalHeading={action.kind === 'rotate-app' ? 'Replace the key of ' + action.account.login : 'Connect a GitHub App'} onRequestClose={close}>
+        <AppConnection rotate={action.kind === 'rotate-app' ? action.account : undefined} onConnected={async (account) => {
+          close(); await reload();
+          if (account) select(account.id); else setFeedback('Replaced the GitHub App key');
+        }} />
+      </Dialog>}
+      {action && action.kind !== 'browser' && action.kind !== 'app' && action.kind !== 'rotate-app' && <Dialog key={action.kind} hasScrollingContent
         size={action.kind === 'remove' ? 'sm' : undefined}
         danger={action.kind === 'remove'}
         modalHeading={verb}
@@ -445,6 +457,7 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
               {browserConfigured && <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'browser'})}>Authorize in browser</Button>}
               <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => void loadSessions()}>{sessions ? 'Refresh GitHub CLI sessions' : 'Find GitHub CLI sessions'}</Button>
               <Button size="sm" kind="ghost" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'add'})}>Use a personal access token</Button>
+              <Button size="sm" kind="ghost" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'app'})}>Use a GitHub App</Button>
             </div>
             {sessionLoading && <InlineLoading description="Finding authenticated GitHub CLI accounts…" />}
             <ErrorNotice error={sessionError} />
@@ -457,7 +470,12 @@ function Accounts({ profiles, loading, available, reload, select, addRunner }: {
               })}
             </Select>}
             {sessions && !sessions.some(item => item.state === 'success') && <p>Open Terminal and run <code>gh auth login</code>, then refresh. You can also connect with a personal access token.</p>}
-          </div> : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
+          </div> : <div className="stack">
+            {action.kind === 'add' && <TextInput id="token-host" labelText="GitHub host" value={tokenHost}
+              helperText="github.com, a GitHub Enterprise Server hostname, or SUBDOMAIN.ghe.com"
+              onChange={(event) => { setTokenHost(event.target.value.trim()); setValidated(false); }} />}
+            <TokenWizard key={wizardHost} token={token} onToken={setToken} onValidated={setValidated} host={wizardHost} />
+          </div>}
       </Dialog>}
     </>
   );

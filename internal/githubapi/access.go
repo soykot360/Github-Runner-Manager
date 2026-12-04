@@ -85,11 +85,17 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 		}
 		prefix = strings.TrimSuffix(endpoint, "/actions/runners")
 	}
-	body, headers, err := c.exchange(ctx, http.MethodGet, "/user", http.StatusOK, nil)
+	identityPath := "/user"
+	if c.installation != nil {
+		identityPath = "/installation/repositories?per_page=1"
+	}
+	body, headers, err := c.exchange(ctx, http.MethodGet, identityPath, http.StatusOK, nil)
 	if err != nil {
 		return report, err
 	}
-	if err := json.Unmarshal(body, &report.User); err != nil || report.User.ID <= 0 || report.User.Login == "" {
+	if c.installation != nil {
+		report.User = User{Login: c.installation.Account.Login, ID: c.installation.ID}
+	} else if err := json.Unmarshal(body, &report.User); err != nil || report.User.ID <= 0 || report.User.Login == "" {
 		return AccessReport{}, errors.New("GitHub returned an invalid account identity")
 	}
 	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05 MST", time.RFC1123} {
@@ -117,8 +123,12 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 		report.Capabilities = append(report.Capabilities, result)
 	}
 	if scope == "identity" {
-		probe("View repositories", "/user/repos?per_page=1")
-		probe("View organizations", "/user/orgs?per_page=1")
+		if c.installation != nil {
+			probe("View repositories", "/installation/repositories?per_page=1")
+		} else {
+			probe("View repositories", "/user/repos?per_page=1")
+			probe("View organizations", "/user/orgs?per_page=1")
+		}
 		report.Capabilities = append(report.Capabilities,
 			Capability{Feature: "View runners and groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
 			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},

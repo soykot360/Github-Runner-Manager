@@ -20,7 +20,11 @@ const maxResponse = 16 << 20
 type Client struct {
 	base  string
 	token string
-	http  *http.Client
+	// tokens, when set, supplies a current token for each request (GitHub App installations).
+	tokens func(context.Context) (string, error)
+	// installation is set when the client acts as a GitHub App installation.
+	installation *Installation
+	http         *http.Client
 }
 
 type User struct {
@@ -129,7 +133,13 @@ func (c *Client) exchange(ctx context.Context, method, endpoint string, expected
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	token := c.token
+	if c.tokens != nil {
+		if token, err = c.tokens(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if c.base == "https://api.github.com" {
 		req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
@@ -153,6 +163,43 @@ func (c *Client) exchange(ctx context.Context, method, endpoint string, expected
 	}
 	return body, resp.Header, nil
 }
+
+// Self returns who the client acts as. An App installation has no user, so
+// it reports the installation's account after proving its token works.
+func (c *Client) Self(ctx context.Context) (User, error) {
+	if c.installation != nil {
+		_, _, err := c.exchange(ctx, http.MethodGet, "/installation/repositories?per_page=1", http.StatusOK, nil)
+		return User{Login: c.installation.Account.Login, ID: c.installation.ID}, err
+	}
+	var user User
+	err := c.Get(ctx, "/user", &user)
+	return user, err
+}
+
+// Repositories lists what the credential can see: the user's repositories,
+// or those the App installation was granted.
+func (c *Client) Repositories(ctx context.Context) ([]json.RawMessage, error) {
+	if c.installation != nil {
+		return c.list(ctx, "/installation/repositories", "repositories")
+	}
+	return c.list(ctx, "/user/repos", "")
+}
+
+// Organizations lists the user's organizations, or the installation's
+// organization when the App is installed on one.
+func (c *Client) Organizations(ctx context.Context) ([]json.RawMessage, error) {
+	if c.installation != nil {
+		if c.installation.Target != "Organization" {
+			return []json.RawMessage{}, nil
+		}
+		data, err := json.Marshal(c.installation.Account)
+		return []json.RawMessage{data}, err
+	}
+	return c.list(ctx, "/user/orgs", "")
+}
+
+// Installation reports the App installation the client acts for, if any.
+func (c *Client) Installation() *Installation { return c.installation }
 
 func (c *Client) List(ctx context.Context, endpoint string, runners bool) ([]json.RawMessage, error) {
 	if runners {

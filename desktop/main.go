@@ -81,7 +81,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		app.Menu.Set(menu)
 	}
 
-	app.RegisterService(application.NewService(desktopbackend.WithEmitter(desktopbackend.New(func() (string, error) {
+	app.RegisterService(application.NewService(desktopbackend.WithKeyChooser(desktopbackend.WithEmitter(desktopbackend.New(func() (string, error) {
 		return app.Dialog.OpenFile().
 			AttachToWindow(window).
 			SetTitle("Choose where to save the runner archive").
@@ -105,6 +105,9 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		}
 		return dialog.SetTitle("Choose a downloaded application package").
 			CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
-	}), func(name string, data any) { app.Event.Emit(name, data) })))
+	}), func(name string, data any) { app.Event.Emit(name, data) }), func() (string, error) {
+		return app.Dialog.OpenFile().AttachToWindow(window).SetTitle("Choose the GitHub App private key").
+			AddFilter("Private key", "*.pem").CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
+	})))
 	return app, window, nil
 }
