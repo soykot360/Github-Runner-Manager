@@ -399,6 +399,7 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 		return "No extra folders", errSkip
 	}
 	owner, _ := user.LookupId(strconv.Itoa(rec.Owner))
+	others := peers(rec)
 	var done []string
 	for _, f := range rec.Request.Folders {
 		resolved, err := GrantProblem(f.Path, owner)
@@ -409,7 +410,18 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 		if err := rec.save(); err != nil { // journaled before a partial change can happen
 			return "", err
 		}
-		if err := grantPath(h, acct, resolved, f.Access); err != nil {
+		// The user's access is shared, so a weaker grant must not take away what
+		// another runner of this user needs; each service's sandbox still limits
+		// its own runner to what it asked for.
+		access := f.Access
+		for _, r := range others {
+			for _, g := range r.Grants {
+				if g.Path == resolved && g.Access != "workspace" && strength(g.Access) > strength(access) {
+					access = g.Access
+				}
+			}
+		}
+		if err := grantPath(h, acct, resolved, access); err != nil {
 			return "", err
 		}
 		traverse, err := addTraverse(ctx, h, acct, filepath.Dir(resolved))

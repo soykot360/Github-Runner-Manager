@@ -452,6 +452,9 @@ func TestSharedUser(t *testing.T) {
 	if _, err := Install(context.Background(), h, second, token, 0, nil); err != nil {
 		t.Fatal(err)
 	}
+	if h.grants[shared] != ReadWrite {
+		t.Fatalf("a read-only runner took write access away from build-01: %v", h.grants)
+	}
 	if h.snapshots != 1 || len(h.logins) != 1 || len(h.outbound) != 1 {
 		t.Fatalf("shared path snapshotted %d times (want once), logins %v, outbound %v", h.snapshots, h.logins, h.outbound)
 	}
