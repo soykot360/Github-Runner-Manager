@@ -1,21 +1,21 @@
-import { Events } from '@wailsio/runtime';
-import { useEffect, useState } from 'react';
+import { Events, Window } from '@wailsio/runtime';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Button, ComboBox, DataTable, InlineLoading, InlineNotification, Modal, Select, SelectItem,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow,
-  TextInput, Theme,
+  Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
+  Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
+  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, TextInput, Theme,
 } from '@carbon/react';
 import { CloudDownload, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
-import './carbon.scss';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
-import './style.css';
+import './app.scss';
 import { BrowserConnection } from './BrowserConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { api } from './backend';
 import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
+import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, type Resource } from './ui';
 
 const items = [
   { id: 'accounts', title: 'Accounts', icon: UserMultiple },
@@ -27,22 +27,43 @@ const items = [
   { id: 'updates', title: 'Application updates', icon: Renew },
 ] as const;
 
-function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+type ThemeChoice = 'system' | 'light' | 'dark';
+const themeLabels: Record<ThemeChoice, string> = { system: 'Match system', light: 'Light', dark: 'Dark' };
+const themeKey = 'grm.theme';
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function storedTheme(): ThemeChoice {
+  try {
+    const value = localStorage.getItem(themeKey);
+    return value === 'light' || value === 'dark' ? value : 'system';
+  } catch {
+    return 'system';
+  }
 }
 
-function ErrorNotice({ error }: { error: string }) {
-  return error ? <InlineNotification kind="error" title="Operation failed" subtitle={error} hideCloseButton lowContrast /> : null;
+// The CSS theme follows data-theme on <html>; the native window background follows too, so resizing
+// and window gaps never show the other theme's colour.
+function applyTheme(choice: ThemeChoice) {
+  if (choice === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = choice;
+  const dark = choice === 'dark' || (choice === 'system' && systemDark.matches);
+  void Window.SetBackgroundColour(...(dark ? [22, 22, 22, 255] : [255, 255, 255, 255]) as [number, number, number, number]).catch(() => {});
 }
+
+applyTheme(storedTheme());
 
 function App() {
-  const [theme, setTheme] = useState<'g100' | 'white'>(() => window.matchMedia('(prefers-color-scheme: dark)').matches ? 'g100' : 'white');
+  const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
   useEffect(() => {
-    const system = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => setTheme(system.matches ? 'g100' : 'white');
-    system.addEventListener('change', update);
-    return () => system.removeEventListener('change', update);
-  }, []);
+    applyTheme(theme);
+    try {
+      if (theme === 'system') localStorage.removeItem(themeKey); else localStorage.setItem(themeKey, theme);
+    } catch { /* preference stays for this session */ }
+    if (theme !== 'system') return;
+    const update = () => applyTheme('system');
+    systemDark.addEventListener('change', update);
+    return () => systemDark.removeEventListener('change', update);
+  }, [theme]);
   const [about, setAbout] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateRequest, requestUpdate] = useState(0);
@@ -80,23 +101,30 @@ function App() {
     return () => { active = false; };
   }, []);
 
+  const channel = 'Development preview' + (version && version !== 'development' ? ' · ' + version : '');
   return (
-    <Theme theme={theme} className="shell">
-      <header className="topbar">
-        <span className="app-brand"><img src="/grm.svg" width="26" height="26" alt="" />GitHub Runner Manager</span>
-        <div className="app-brand">
-          <span className="release-channel">Development preview{version && version !== 'development' && ' · ' + version}</span>
+    <div className="shell">
+      <Theme theme="g100" as="header" className="topbar">
+        <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
+        <div className="topbar-actions">
+          <span className="release-channel" title={channel}>{channel}</span>
           {updateAvailable && <Button kind="ghost" size="sm" onClick={() => setView('updates')}>Update available</Button>}
+          <MenuButton label="Theme" kind="ghost" size="sm" menuAlignment="bottom-end">
+            <MenuItemRadioGroup label="Theme" items={['system', 'light', 'dark']}
+              itemToString={(item) => themeLabels[item as ThemeChoice]} selectedItem={theme} onChange={(item) => setTheme(item as ThemeChoice)} />
+          </MenuButton>
           <Button kind="ghost" size="sm" onClick={() => setAbout(true)}>About</Button>
         </div>
-      </header>
-      <Modal open={about} passiveModal modalHeading="GitHub Runner Manager" onRequestClose={() => setAbout(false)}>
-        <div className="app-brand"><img src="/grm.svg" width="48" height="48" alt="" />
-          <p>{version ? `Version ${version}` : 'Development preview'}</p>
+      </Theme>
+      {about && <Dialog passiveModal size="sm" modalHeading="GitHub Runner Manager" onRequestClose={() => setAbout(false)}>
+        <div className="stack">
+          <div className="app-brand"><img src="/grm.svg" width="48" height="48" alt="" />
+            <p>{version ? `Version ${version}` : 'Development preview'}</p>
+          </div>
+          <p>Independent open-source application for inspecting GitHub Actions runner resources.</p>
+          <div><Button size="sm" kind="tertiary" onClick={openUpdates}>Check for updates</Button></div>
         </div>
-        <p>Independent open-source application for inspecting GitHub Actions runner resources.</p>
-        <Button size="sm" kind="ghost" onClick={openUpdates}>Check for Updates</Button>
-      </Modal>
+      </Dialog>}
       <nav className="navigation" aria-label="Workspace">
         {items.map(({id, title, icon: Icon}) => (
           <button key={id} type="button" aria-current={id === view ? 'page' : undefined} onClick={() => setView(id)}>
@@ -106,7 +134,7 @@ function App() {
       </nav>
       <main className="workspace">
         <h1>{items.find((item) => item.id === view)?.title}</h1>
-        <ErrorNotice error={error} />
+        <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
         {view === 'updates' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} loading={loading} available={!error} reload={loadProfiles} select={(id) => {
@@ -115,16 +143,20 @@ function App() {
           }} />
         ) : view === 'packages' ? <Packages /> : (
           <>
-            <Select id="profile" labelText="GitHub account" value={profile} onChange={(event) => setProfile(event.target.value)}>
-              <SelectItem value="" text="Choose an account" />
-              {profiles.map((account) => <SelectItem key={account.id} value={account.id} text={(account.display_name ? account.display_name + ' (' + account.login + ')' : account.login) + ' · ' + (account.host ?? 'github.com') + ' · ' + account.id.slice(0, 8)} />)}
-            </Select>
+            <div className="field field--account">
+              <Select id="profile" labelText="GitHub account" value={profile} onChange={(event) => setProfile(event.target.value)}>
+                <SelectItem value="" text="Choose an account" />
+                {profiles.map((account) => <SelectItem key={account.id} value={account.id} text={(account.display_name ? account.display_name + ' (' + account.login + ')' : account.login) + ' · ' + (account.host ?? 'github.com') + ' · ' + account.id.slice(0, 8)} />)}
+              </Select>
+            </div>
             {profile ? <Inventory key={view + ':' + profile} view={view} profile={profile} host={profiles.find((item) => item.id === profile)?.host ?? 'github.com'} />
-              : <p className="empty">Connect and select an account to discover GitHub resources.</p>}
+              : <EmptyState title="Choose an account">
+                <p>{profiles.length ? 'Select a connected GitHub account to discover its resources.' : 'Connect a GitHub account in Accounts to discover its resources.'}</p>
+              </EmptyState>}
           </>
         )}
       </main>
-    </Theme>
+    </div>
   );
 }
 
@@ -157,7 +189,7 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
       const result = await api.profileBackup(secret, restore);
       if (!result.path) return;
       if (restore) {
-        setNotice(`Restored ${result.restored_profiles} profiles. Connect credentials with Rotate.`);
+        setNotice(`Restored ${result.restored_profiles} profiles. Connect credentials with Replace token.`);
         await reload();
       } else {
         setNotice('Encrypted profile backup saved.');
@@ -169,24 +201,27 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
     }
   }
   return (
-    <section aria-label="Profile recovery">
+    <section className="stack" aria-label="Profile recovery">
       <div className="toolbar">
-        <Button size="sm" kind="tertiary" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
-        <Button size="sm" kind="tertiary" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
+        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
+        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
+        {busy && <InlineLoading description="Processing encrypted profile backup…" />}
       </div>
-      {busy && <InlineLoading description="Processing encrypted profile backup…" />}
       <ErrorNotice error={error} />
       {notice && <p role="status" className="feedback">{notice}</p>}
-      {mode && <Modal open modalHeading={label} primaryButtonText="Choose file"
+      {mode && <Dialog size="sm" modalHeading={label} primaryButtonText="Choose file"
         secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
         onRequestClose={dismiss} onRequestSubmit={() => void submit()}>
-        <p>Backups contain account identifiers and logins. GitHub tokens stay in the operating system vault.</p>
-        <TextInput type="password" id="backup-passphrase" labelText="Backup passphrase" helperText="Use 14 to 1,024 UTF-8 bytes."
-          autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase}
-          onChange={(event) => setPassphrase(event.target.value)} data-modal-primary-focus />
-        {!restore && <TextInput type="password" id="backup-confirm" labelText="Confirm passphrase"
-          autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />}
-      </Modal>}
+        <div className="stack">
+          <p>Backups contain account identifiers and logins. GitHub tokens stay in the operating system vault.</p>
+          <PasswordInput id="backup-passphrase" labelText="Backup passphrase" helperText="Use 14 to 1,024 UTF-8 bytes."
+            autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase}
+            onChange={(event) => setPassphrase(event.target.value)} data-modal-primary-focus />
+          {!restore && <PasswordInput id="backup-confirm" labelText="Confirm passphrase" autoComplete="new-password" value={confirm}
+            invalid={confirm !== '' && confirm !== passphrase} invalidText="Passphrases don’t match."
+            onChange={(event) => setConfirm(event.target.value)} />}
+        </div>
+      </Dialog>}
     </section>
   );
 }
@@ -323,44 +358,44 @@ function Accounts({ profiles, loading, available, reload, select }: {
     }
   }
 
-  const verb = action?.kind === 'browser' ? 'Connect with GitHub' : action?.kind === 'gh' ? 'Connect GitHub CLI account' : action?.kind === 'rotate' ? 'Rotate credential' : action?.kind === 'remove' ? 'Remove account' : 'Connect account';
+  const verb = action?.kind === 'browser' ? 'Connect with GitHub' : action?.kind === 'gh' ? 'Connect GitHub CLI account' : action?.kind === 'rotate' ? 'Replace token' : action?.kind === 'remove' ? 'Remove account' : 'Connect account';
 
   return (
     <>
       <p className="description">Connect your GitHub CLI session or save a personal access token in the operating system vault.</p>
       <div className="toolbar">
-        <Button size="sm" disabled={loading || busy || !available} onClick={() => setAction({kind: 'gh'})}>Connect account</Button>
-        <Button size="sm" kind="ghost" disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
-        <Button size="sm" kind="ghost" disabled={loading || busy || !available} onClick={() => void checkDatabase()}>Check local database</Button>
+        <Button size="md" disabled={loading || busy || !available} onClick={() => setAction({kind: 'gh'})}>Connect account</Button>
+        <Button size="md" kind="ghost" disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
+        <Button size="md" kind="ghost" disabled={loading || busy || !available} onClick={() => void checkDatabase()}>Check local database</Button>
+        {(loading || busy) && <InlineLoading description="Updating account information…" />}
       </div>
       <ProfileBackup reload={reload} disabled={loading || busy || !available} />
       <ErrorNotice error={error} />
       {feedback && <p role="status" className="feedback">{feedback}</p>}
-      {(loading || busy) && <InlineLoading description="Updating account information…" />}
-      {available && !profiles.length && !loading ? <section aria-label="First connection">
-        <p className="empty">No GitHub accounts are connected.</p>
+      {available && !profiles.length && !loading ? <EmptyState title="No GitHub accounts are connected.">
         <p>Local storage is ready. Connect an account to see the repositories it can access, then choose a target in Runners.</p>
         <p>You can also check for application updates without a GitHub account.</p>
-      </section> : (available && (
+      </EmptyState> : (available && profiles.length > 0 && (
         <TableContainer>
-          <Table size="sm" aria-label="Connected GitHub accounts">
+          <Table size="md" aria-label="Connected GitHub accounts">
             <TableHead><TableRow><TableHeader>GitHub login</TableHeader><TableHeader>Host and method</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
             <TableBody>
               {profiles.map((account) => <TableRow key={account.id}>
                 <TableCell>{account.display_name && <strong>{account.display_name} · </strong>}{account.login}{account.default && ' · Default'}</TableCell>
                 <TableCell>{account.host ?? 'github.com'} · {account.method === 'gh' ? 'GitHub CLI' : 'Vault credential'}</TableCell>
-                <TableCell>
-                  <div className="row-actions" role="group" aria-label={'Actions for ' + account.login}>
+                <TableCell className="actions-cell">
+                  <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                     <Button size="sm" kind="ghost" disabled={busy} onClick={() => select(account.id)}>Discover</Button>
-                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => void verifyIdentity(account.id)}>Verify identity</Button>
-                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => setPermissionAccount(account.id)}>Check access</Button>
-                    {account.method !== 'gh' && <Button size="sm" kind="ghost" disabled={busy} onClick={() => setAction({kind: 'rotate', account})}>Replace token</Button>}
-                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => { setDisplayName(account.display_name ?? ''); setRenaming(account); }}>Rename</Button>
-                    <Button size="sm" kind="ghost" disabled={busy} onClick={() => void saveProfilePreference(
-                      () => api.setDefault(account.default ? '' : account.id), account.default ? 'Default account cleared' : 'Default account updated')}>
-                      {account.default ? 'Clear default' : 'Set default'}
-                    </Button>
-                    <Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setAction({kind: 'remove', account})}>Remove</Button>
+                    <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={busy}>
+                      <MenuItem label="Verify identity" onClick={() => void verifyIdentity(account.id)} />
+                      <MenuItem label="Check access" onClick={() => setPermissionAccount(account.id)} />
+                      {account.method !== 'gh' && <MenuItem label="Replace token" onClick={() => setAction({kind: 'rotate', account})} />}
+                      <MenuItem label="Rename" onClick={() => { setDisplayName(account.display_name ?? ''); setRenaming(account); }} />
+                      <MenuItem label={account.default ? 'Clear default' : 'Set as default'} onClick={() => void saveProfilePreference(
+                        () => api.setDefault(account.default ? '' : account.id), account.default ? 'Default account cleared' : 'Default account updated')} />
+                      <MenuItemDivider />
+                      <MenuItem kind="danger" label="Remove" onClick={() => setAction({kind: 'remove', account})} />
+                    </MenuButton>
                   </div>
                 </TableCell>
               </TableRow>)}
@@ -368,20 +403,23 @@ function Accounts({ profiles, loading, available, reload, select }: {
           </Table>
         </TableContainer>
       ))}
-      {renaming && <Modal open modalHeading={'Rename ' + renaming.login} primaryButtonText="Save name" secondaryButtonText="Cancel"
+      {renaming && <Dialog size="sm" modalHeading={'Rename ' + renaming.login} primaryButtonText="Save name" secondaryButtonText="Cancel"
         primaryButtonDisabled={busy} onRequestClose={() => !busy && setRenaming(undefined)}
         onRequestSubmit={() => void saveProfilePreference(() => api.rename(renaming.id, displayName), 'Profile name saved')}>
-        <TextInput id="account-display-name" labelText="Local profile name" helperText="Leave blank to use the GitHub login."
-          maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} data-modal-primary-focus />
-        <ErrorNotice error={error} />
-      </Modal>}
-      {permissionAccount && <Modal open passiveModal hasScrollingContent modalHeading="Check GitHub access" onRequestClose={() => setPermissionAccount(undefined)}>
+        <div className="stack">
+          <TextInput id="account-display-name" labelText="Local profile name" helperText="Leave blank to use the GitHub login."
+            maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} data-modal-primary-focus />
+          <ErrorNotice error={error} />
+        </div>
+      </Dialog>}
+      {permissionAccount && <Dialog passiveModal hasScrollingContent modalHeading="Check GitHub access" onRequestClose={() => setPermissionAccount(undefined)}>
         <TokenWizard token="" onToken={() => {}} account={permissionAccount} />
-      </Modal>}
-      {action?.kind === 'browser' && <Modal open passiveModal hasScrollingContent modalHeading="Connect with GitHub" onRequestClose={close}>
+      </Dialog>}
+      {action?.kind === 'browser' && <Dialog passiveModal hasScrollingContent modalHeading="Connect with GitHub" onRequestClose={close}>
         <BrowserConnection onConnected={async (account) => { close(); await reload(); select(account.id); }} />
-      </Modal>}
-      {action && action.kind !== 'browser' && <Modal key={action.kind} open hasScrollingContent
+      </Dialog>}
+      {action && action.kind !== 'browser' && <Dialog key={action.kind} hasScrollingContent
+        size={action.kind === 'remove' ? 'sm' : undefined}
         danger={action.kind === 'remove'}
         modalHeading={verb}
         primaryButtonText={verb}
@@ -390,9 +428,9 @@ function Accounts({ profiles, loading, available, reload, select }: {
         onRequestClose={close}
         onRequestSubmit={() => void perform()}
       >
-        {action.kind === 'remove' ? <p>Disconnect {action.account.login} from this application? GitHub runners and your GitHub CLI sessions stay active. For a stored PAT, you can also revoke it in GitHub.</p>
-          : action.kind === 'gh' ? <>
-            <p>Connect an account already signed in to GitHub CLI, or use a personal access token.</p>
+        {action.kind === 'remove' ? <p>Disconnect {action.account.login} from this application? GitHub runners and your GitHub CLI sessions stay active. For a stored token, you can also revoke it in GitHub.</p>
+          : action.kind === 'gh' ? <div className="stack">
+            <p>Connect an account already signed in to GitHub CLI, authorize in your browser, or use a personal access token.</p>
             <div className="toolbar">
               {browserConfigured && <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'browser'})}>Authorize in browser</Button>}
               <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => void loadSessions()}>{sessions ? 'Refresh GitHub CLI sessions' : 'Find GitHub CLI sessions'}</Button>
@@ -409,8 +447,8 @@ function Accounts({ profiles, loading, available, reload, select }: {
               })}
             </Select>}
             {sessions && !sessions.some(item => item.state === 'success') && <p>Open Terminal and run <code>gh auth login</code>, then refresh. You can also connect with a personal access token.</p>}
-          </> : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
-      </Modal>}
+          </div> : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
+      </Dialog>}
     </>
   );
 }
@@ -450,6 +488,8 @@ function row(item: InventoryItem, view: InventoryView) {
   }
 }
 
+const nouns: Record<InventoryView, string> = { repositories: 'repositories', organizations: 'organizations', runners: 'runners', groups: 'runner groups' };
+
 function Inventory({ view, profile, host }: { view: InventoryView; profile: string; host: string }) {
   const requiresTarget = view === 'runners' || view === 'groups';
   const [scope, setScope] = useState(view === 'groups' ? 'org' : 'repo');
@@ -458,13 +498,14 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
   const [records, setRecords] = useState<InventoryItem[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState('');
   const [runnerID, setRunnerID] = useState('');
-  const [choices, setChoices] = useState<string[]>([]);
+  const [choices, setChoices] = useState<Resource[]>([]);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryFailure, setDiscoveryFailure] = useState(false);
   const [manual, setManual] = useState(false);
   const [targetError, setTargetError] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
     if (!requiresTarget || scope === 'enterprise' || manual) return;
@@ -475,7 +516,10 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
     const repository = scope === 'repo';
     void api.inventory(profile, repository ? 'repositories' : 'organizations', '', '').then(
       (items) => {
-        if (current) setChoices(items.map(item => repository ? item.full_name : item.login).filter((value): value is string => Boolean(value)));
+        if (current) setChoices(items.flatMap((item) => {
+          const name = repository ? item.full_name : item.login;
+          return name ? [{ name, private: repository ? Boolean(item.private) : undefined }] : [];
+        }));
       },
       () => { if (current) setDiscoveryFailure(true); },
     ).finally(() => { if (current) setDiscovering(false); });
@@ -491,6 +535,7 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
       (result) => {
         if (!active) return;
         setRecords(result);
+        setPage(1);
         setStatus('ready');
       },
       (failure: unknown) => {
@@ -502,14 +547,14 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
     return () => { active = false; };
   }, [profile, query, view, requiresTarget]);
 
-  const rows = records.map((item) => row(item, view)).filter((item) =>
-    Object.values(item).some((value) => value.toLowerCase().includes(filter.trim().toLowerCase())));
+  const rows = records.map((item) => row(item, view));
   const scopeTarget = scope === 'repo' ? 'Owner/repository' : scope === 'enterprise' ? 'Enterprise slug' : 'Organization login';
-  const resource = view === 'groups' ? 'runner groups' : 'runners';
+  const resource = nouns[view];
+  const refresh = () => setQuery({ ...query, request: query.request + 1 });
   return (
-    <section className="inventory" aria-label="Results">
+    <section className="stack" aria-label="Results">
       {requiresTarget && (
-        <form className="runner-form" onSubmit={(event) => {
+        <form className="stack" aria-label={'Choose where to list ' + resource} onSubmit={(event) => {
           event.preventDefault();
           setTargetError('');
           let name = target.trim();
@@ -528,69 +573,88 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
             setQuery({ scope, target: name, request: query.request + 1 });
           }
         }}>
-          <Select id="scope" labelText="Scope" value={scope} onChange={(event) => {
-            setScope(event.target.value);
-            setManual(false);
-            setTargetError('');
-            setTarget('');
-          }}>
-            {view !== 'groups' && <SelectItem value="repo" text="Repository" />}
-            <SelectItem value="org" text="Organization" />
-            <SelectItem value="enterprise" text="Enterprise" />
-          </Select>
-          {manual || scope === 'enterprise' ?
-            <TextInput id="target" labelText={scopeTarget} value={target} required
-              helperText={scope === 'repo' ? 'Paste a repository URL or enter owner/repository.' : undefined}
-              onChange={(event) => setTarget(event.target.value)} /> :
-            <ComboBox key={scope} id="target-picker" items={choices} titleText={scope === 'repo' ? 'Repository' : 'Organization'}
-              placeholder={discovering ? 'Discovering…' : 'Search authorized resources'} disabled={discovering}
-              selectedItem={target || null} onChange={({selectedItem}) => setTarget(selectedItem ?? '')} />}
-          {scope !== 'enterprise' && <Button size="sm" kind="ghost" onClick={() => { setManual(!manual); setTarget(''); setTargetError(''); }}>
-            {manual ? 'Search my resources' : 'Enter target manually'}
-          </Button>}
-          <Button disabled={!target.trim() || status === 'loading'} type="submit">List {resource}</Button>
+          <div className="form-row">
+          <div className="field field--narrow">
+            <Select id="scope" labelText="Scope" value={scope} onChange={(event) => {
+              setScope(event.target.value);
+              setManual(false);
+              setTargetError('');
+              setTarget('');
+            }}>
+              {view !== 'groups' && <SelectItem value="repo" text="Repository" />}
+              <SelectItem value="org" text="Organization" />
+              <SelectItem value="enterprise" text="Enterprise" />
+            </Select>
+          </div>
+          <div className="field">
+            {manual || scope === 'enterprise' ?
+              <TextInput id="target" labelText={scopeTarget} value={target} required
+                helperText={scope === 'repo' ? 'Paste a repository URL or enter owner/repository.' : scope === 'org' ? 'Enter the organization login.' : 'Enter the enterprise slug from its GitHub URL.'}
+                invalid={Boolean(targetError)} invalidText={targetError}
+                onChange={(event) => setTarget(event.target.value)} /> :
+              <ResourcePicker key={scope} id="target-picker" label={scope === 'repo' ? 'Repository' : 'Organization'}
+                kind={scope === 'repo' ? 'repositories' : 'organizations'} resources={choices} loading={discovering}
+                value={target} onChange={setTarget} />}
+          </div>
+          </div>
+          <div className="toolbar">
+            <Button size="md" disabled={!target.trim() || status === 'loading'} type="submit">List {resource}</Button>
+            {scope !== 'enterprise' && <Button size="md" kind="ghost" onClick={() => { setManual(!manual); setTarget(''); setTargetError(''); }}>
+              {manual ? 'Search my resources' : 'Enter target manually'}
+            </Button>}
+          </div>
         </form>
       )}
-      {discoveryFailure && !manual && scope !== 'enterprise' && <p role="status">GitHub couldn’t list resources for this account. You can enter a target manually.</p>}
-      <ErrorNotice error={targetError} />
-      {status === 'idle' && requiresTarget && <p className="empty">Choose a scope and select a target to list {resource}.</p>}
-      {!requiresTarget && <Button kind="ghost" size="sm" disabled={status === 'loading'} onClick={() =>
-        setQuery({ ...query, request: query.request + 1 })}>Refresh</Button>}
-      <ErrorNotice error={error} />
+      {discoveryFailure && !manual && scope !== 'enterprise' && <InlineNotification kind="warning" lowContrast hideCloseButton
+        title="Your resources couldn’t be listed" subtitle="GitHub didn’t return them for this account. Choose Enter target manually to continue." />}
+      {status === 'idle' && requiresTarget && <EmptyState title="Choose a target">
+        <p>Pick a scope and a target above, then choose List {resource}.</p>
+      </EmptyState>}
+      <ErrorNotice error={error} title={'Couldn’t list ' + resource} />
       {status === 'loading' && <InlineLoading description="Retrieving GitHub inventory…" />}
-      {status === 'ready' && (
-        <>
-          {query.target && <p className="feedback">Live results for <strong>{query.target}</strong> on {host}</p>}
-          {view === 'runners' && <p>{records.length} runners · {records.filter(record => record.status === 'online').length} online ·
-            {' '}{records.filter(record => record.status === 'offline').length} offline · {records.filter(record => record.busy).length} busy</p>}
-          <TextInput type="search" id="filter" labelText="Filter results" value={filter} onChange={(event) => setFilter(event.target.value)} />
-          {rows.length === 0 ? <p className="empty">No matching results.</p> : (
-            <DataTable rows={rows} headers={columns[view]} isSortable size="sm">
-              {({ rows: visible, headers, getHeaderProps, getTableProps }) => (
-                <TableContainer>
-                  <Table {...getTableProps()} aria-label={view}>
-                    <TableHead><TableRow>
-                      {headers.map((header) => {
-                        const { key, ...props } = getHeaderProps({header});
-                        return <TableHeader key={key} {...props}>{header.header}</TableHeader>;
-                      })}
-                    </TableRow></TableHead>
-                    <TableBody>
-                      {visible.map((record) => <TableRow key={record.id}>
-                        {record.cells.map((cell) => <TableCell key={cell.id}>
-                          {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
-                            ? <Button kind="ghost" size="sm" onClick={() => setRunnerID(record.id)}>{cell.value}</Button>
-                            : cell.value}
-                        </TableCell>)}
-                      </TableRow>)}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </DataTable>
-          )}
-        </>
-      )}
+      {status === 'error' && <div><Button size="md" kind="tertiary" onClick={refresh}>Try again</Button></div>}
+      {status === 'ready' && (records.length === 0 ? <EmptyState title={'No ' + resource + ' found'}>
+        <p>{query.target ? `GitHub returned no ${resource} for ${query.target} on ${host}.` : `This account can’t see any ${resource} on ${host}.`}</p>
+        <div><Button size="md" kind="tertiary" onClick={refresh}>Refresh</Button></div>
+      </EmptyState> : (
+        <DataTable rows={rows} headers={columns[view]} isSortable size="md">
+          {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, onInputChange }) => {
+            const lastPage = Math.max(1, Math.ceil(visible.length / pageSize));
+            const current = Math.min(page, lastPage);
+            return <TableContainer title={query.target ? `${query.target} on ${host}` : `${host} ${resource}`}
+              description={view === 'runners' ? `${records.length} runners · ${records.filter(record => record.status === 'online').length} online · ${records.filter(record => record.status === 'offline').length} offline · ${records.filter(record => record.busy).length} busy`
+                : `${records.length.toLocaleString()} ${resource}, live from GitHub`}>
+              <TableToolbar {...getToolbarProps()} aria-label={resource + ' table toolbar'}>
+                <TableToolbarContent>
+                  <TableToolbarSearch persistent labelText={'Filter ' + resource} placeholder={'Filter ' + resource}
+                    onChange={(event, value) => { if (event && typeof event !== 'string') onInputChange(event as ChangeEvent<HTMLInputElement>, value); setPage(1); }} />
+                  <Button kind="ghost" renderIcon={Renew} onClick={refresh}>Refresh</Button>
+                </TableToolbarContent>
+              </TableToolbar>
+              <Table {...getTableProps()} aria-label={resource}>
+                <TableHead><TableRow>
+                  {headers.map((header) => {
+                    const { key, ...props } = getHeaderProps({header});
+                    return <TableHeader key={key} {...props}>{header.header}</TableHeader>;
+                  })}
+                </TableRow></TableHead>
+                <TableBody>
+                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No {resource} match the filter.</TableCell></TableRow>}
+                  {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
+                    {record.cells.map((cell) => <TableCell key={cell.id}>
+                      {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
+                        ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
+                        : cell.value}
+                    </TableCell>)}
+                  </TableRow>)}
+                </TableBody>
+              </Table>
+              {visible.length > 25 && <Pagination page={current} pageSize={pageSize} pageSizes={[25, 50, 100]} totalItems={visible.length}
+                onChange={(next) => { setPage(next.page); setPageSize(next.pageSize); }} />}
+            </TableContainer>;
+          }}
+        </DataTable>
+      ))}
       {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
         runnerID={runnerID} onClose={() => setRunnerID('')} />}
     </section>
@@ -613,10 +677,10 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
   }, [profile, scope, target, runnerID]);
 
   return (
-    <Modal open passiveModal modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
-      <ErrorNotice error={error} />
+    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
+      <ErrorNotice error={error} title="Couldn’t load runner details" />
       {!details && !error && <InlineLoading description="Retrieving runner details…" />}
-      {details && <dl>
+      {details && <dl className="details-list">
         <dt>Runner ID</dt><dd>{runnerID}</dd>
         <dt>Operating system</dt><dd>{details.os || 'Unknown'}</dd>
         <dt>GitHub status</dt><dd>{details.status}</dd>
@@ -626,7 +690,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
         <dt>Labels</dt><dd>{details.labels.length ? details.labels.map((label) =>
           `${label.name} (${label.type})`).join(', ') : 'None'}</dd>
       </dl>}
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -653,11 +717,11 @@ function Packages() {
     <>
       <p className="description">Download the official runner package for this machine. The download is checked against its pinned size and SHA-256 digest.</p>
       <div className="toolbar">
-        <Button disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive(false)}>Download archive</Button>
-        <Button disabled={loading} kind="secondary" onClick={() => void fetchArchive(true)}>Prepare directory</Button>
+        <Button size="md" disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive(false)}>Download archive</Button>
+        <Button size="md" disabled={loading} kind="secondary" onClick={() => void fetchArchive(true)}>Prepare directory</Button>
+        {loading && <InlineLoading description="Preparing runner archive…" />}
       </div>
       <p className="description">Preparing a directory extracts the executable files and skips the bundled Node tool symlinks.</p>
-      {loading && <InlineLoading description="Preparing runner archive…" />}
       <ErrorNotice error={error} />
       {download && <p role="status" className="feedback">Verified runner {download.version}<br /><code>{download.path}</code></p>}
     </>
@@ -665,4 +729,5 @@ function Packages() {
 }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<App />);
+// Carbon's keydown focus trap keeps focus inside dialogs instead of letting it leave and pulling it back.
+if (root) createRoot(root).render(<FeatureFlags enableFocusWrapWithoutSentinels><App /></FeatureFlags>);

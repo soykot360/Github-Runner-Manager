@@ -1,5 +1,12 @@
 ## GitHub Runner Manager beta
 
+The desktop interface now fills the whole window in light and dark themes,
+including around dialogs and menus. Theme can follow the system or stay light
+or dark. Repository and organization pickers stay inside the window, search by
+owner or name and show visibility. Large tables page and filter, dialogs fit
+small windows and keep keyboard focus, and long names wrap instead of
+overflowing.
+
 Application updates can now use GitHub’s public release feed when its
 anonymous API quota is exhausted. Update checks still verify the immutable
 release, annotated tag, package digests and signatures. This preview also

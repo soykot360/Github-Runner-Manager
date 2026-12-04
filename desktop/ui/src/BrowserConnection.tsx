@@ -43,14 +43,14 @@ export function BrowserConnection({ onConnected }: { onConnected: (account: Acco
     }
   }
 
-  return <section aria-label="GitHub browser authorization">
+  return <section className="stack" aria-label="GitHub browser authorization">
     <p>Sign in on GitHub in your system browser. The default access lets the app read organization membership.</p>
     <Checkbox id="browser-private-repos" labelText="Request private repository access"
       checked={privateRepos} disabled={pending} onChange={(_, value) => setPrivateRepos(value.checked)} />
     <p>Private repository access uses GitHub’s broad <code>repo</code> scope. For more precise access, connect with a fine-grained personal access token.</p>
-    {!pending && <Button size="sm" onClick={() => void authorize()}>{error ? 'Start again' : 'Get authorization code'}</Button>}
+    {!pending && <div><Button size="sm" onClick={() => void authorize()}>{error ? 'Start again' : 'Get authorization code'}</Button></div>}
     {pending && <InlineLoading description={prompt ? 'Waiting for authorization on GitHub…' : 'Requesting an authorization code…'} />}
-    {prompt && pending && <div>
+    {prompt && pending && <div className="stack">
       <p>Enter <strong><code>{prompt.user_code}</code></strong> on GitHub before {new Date(prompt.expires_at).toLocaleTimeString()}.</p>
       <div className="toolbar">
         <Button size="sm" onClick={() => void Browser.OpenURL('https://github.com/login/device')}>Open GitHub</Button>
@@ -59,6 +59,6 @@ export function BrowserConnection({ onConnected }: { onConnected: (account: Acco
       </div>
       {copyStatus && <p role="status">{copyStatus}</p>}
     </div>}
-    {error && <InlineNotification kind="error" title="Browser connection failed" subtitle={error} hideCloseButton />}
+    {error && <InlineNotification kind="error" lowContrast title="Browser connection failed" subtitle={error} hideCloseButton />}
   </section>;
 }

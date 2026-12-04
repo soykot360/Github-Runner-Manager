@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, InlineLoading, InlineNotification, Select, SelectItem } from '@carbon/react';
+import { Accordion, AccordionItem, Button, InlineLoading, InlineNotification, Select, SelectItem } from '@carbon/react';
 import { Application, Browser } from '@wailsio/runtime';
 import { api } from './backend';
 import type { UpdatePreferences, UpdateResult } from './backend';
@@ -87,33 +87,33 @@ export function Updates({ current, request, onAvailable }: { current: string; re
     }
   }
 
-  return <section className="update-settings" aria-label="Application update settings">
+  const installable = result?.artifact && result.status === 'available' && failedAction !== 'install';
+  return <section className="stack" aria-label="Application update settings">
     <p className="description">Installed application version {current || 'unknown'}. Update checks query public GitHub Releases and Sigstore without using your GitHub account.</p>
-    {prefs && <div className="scope-fields">
-      <Select id="update-channel" labelText="Release channel" value={prefs.channel} disabled={!!operation}
+    {prefs && <div className="form-row">
+      <div className="field"><Select id="update-channel" labelText="Release channel" value={prefs.channel} disabled={!!operation}
         onChange={(event) => void save({ ...prefs, channel: event.target.value })}>
         <SelectItem value="stable" text="Stable only" /><SelectItem value="beta" text="Beta and other prereleases" />
-      </Select>
-      <Select id="update-interval" labelText="Automatic checks while Desktop is open" value={String(prefs.hours)} disabled={!!operation}
+      </Select></div>
+      <div className="field"><Select id="update-interval" labelText="Automatic checks while Desktop is open" value={String(prefs.hours)} disabled={!!operation}
         onChange={(event) => void save({ ...prefs, hours: Number(event.target.value) })}>
         <SelectItem value="0" text="Manual only" /><SelectItem value="6" text="Every 6 hours" /><SelectItem value="24" text="Every day" />
-      </Select>
+      </Select></div>
     </div>}
     <div className="toolbar">
-      <Button disabled={!current || !!operation} onClick={() => prefs ? void run('check') : void loadPreferences()}>{prefs ? 'Check now' : 'Retry loading preferences'}</Button>
-      {prefs && <Button kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>}
-      {failedAction && <Button kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
+      {installable && <Button size="md" disabled={!!operation} onClick={() => void run('install')}>Install update</Button>}
+      <Button size="md" kind={installable ? 'secondary' : 'primary'} disabled={!current || !!operation} onClick={() => prefs ? void run('check') : void loadPreferences()}>{prefs ? 'Check now' : 'Retry loading preferences'}</Button>
+      {prefs && <Button size="md" kind="ghost" disabled={!!operation} onClick={() => void run('verify')}>Verify downloaded package</Button>}
+      {failedAction && <Button size="md" kind="tertiary" disabled={!!operation} onClick={() => void run(failedAction)}>Retry {failedAction}</Button>}
       {result?.artifact && <>
-        {result.status === 'available' && failedAction !== 'install' &&
-          <Button kind="tertiary" disabled={!!operation} onClick={() => void run('install')}>Install update</Button>}
         {result.status === 'available' && !result.artifact_verified && !failedAction &&
-          <Button kind="ghost" disabled={!!operation} onClick={() => void run('download')}>Download only</Button>}
-        <Button kind="ghost" onClick={() => void Browser.OpenURL(result.release_url ?? install)}>View release notes</Button>
+          <Button size="md" kind="ghost" disabled={!!operation} onClick={() => void run('download')}>Download only</Button>}
+        <Button size="md" kind="ghost" onClick={() => void Browser.OpenURL(result.release_url ?? install)}>View release notes</Button>
       </>}
+      {operation && <InlineLoading description={operation} />}
     </div>
-    {operation && <InlineLoading description={operation} />}
-    {failure && <InlineNotification kind="error" title="Update operation failed" subtitle={failure} hideCloseButton />}
-    {result && <section aria-label="Update result" aria-live="polite">
+    {failure && <InlineNotification kind="error" lowContrast title="Update operation failed" subtitle={failure} hideCloseButton />}
+    {result && <section className="stack" aria-label="Update result" aria-live="polite">
       <p>Last successful check {new Date(result.checked).toLocaleString()}</p>
       {result.status === 'up_to_date' && <p>No newer version is available on this channel.</p>}
       {result.status === 'unsupported_platform' && <p>Package selection is unavailable for this operating system or architecture.</p>}
@@ -123,8 +123,8 @@ export function Updates({ current, request, onAvailable }: { current: string; re
         <p>{result.artifact.platform} · {(result.artifact.size / 1024 / 1024).toFixed(1)} MiB{result.published && Date.parse(result.published) > 0 && ' · Published ' + new Date(result.published).toLocaleDateString()}</p>
         <p>Release signatures and build provenance verified. {result.native_signing && ' ' + result.native_signing + '.'}</p>
         {result.path && <p>Verified file <code>{result.path}</code>.</p>}
-        <Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button>
-        {result.notes && <details><summary>Release notes</summary><p className="release-notes">{result.notes}</p></details>}
+        <div><Button size="sm" kind="ghost" onClick={() => void Browser.OpenURL(install)}>Installation instructions</Button></div>
+        {result.notes && <Accordion><AccordionItem title="Release notes"><p className="release-notes">{result.notes}</p></AccordionItem></Accordion>}
       </>}
     </section>}
   </section>;

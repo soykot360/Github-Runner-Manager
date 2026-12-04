@@ -1,0 +1,110 @@
+import { test as base, expect, type Page } from '@playwright/test';
+
+// Deterministic answers for the Wails binding calls the UI makes. Long names and a large
+// inventory exercise truncation, filtering and list rendering.
+const longOwner = 'enterprise-platform-infrastructure-automation';
+export const longRepository = `${longOwner}/self-hosted-runner-provisioning-and-lifecycle-management-service`;
+
+const repositories = [
+  { id: 1, full_name: longRepository, private: true },
+  { id: 2, full_name: 'soykot360/Github-Runner-Manager', private: false },
+  ...Array.from({ length: 1498 }, (_, index) => ({
+    id: index + 3, full_name: `org-${index % 40}/service-${String(index).padStart(4, '0')}`, private: index % 3 === 0,
+  })),
+];
+
+const runners = Array.from({ length: 24 }, (_, index) => ({
+  id: index + 100,
+  name: index === 0 ? 'macos-arm64-build-runner-with-an-unusually-long-descriptive-hostname-01' : `runner-${index}`,
+  os: index % 2 ? 'Linux' : 'macOS',
+  status: index % 4 ? 'online' : 'offline',
+  busy: index % 5 === 0,
+  labels: [{ name: 'self-hosted' }, { name: index % 2 ? 'linux' : 'macos' }, { name: 'arm64' }],
+}));
+
+export const fixtures: Record<string, (args: unknown[]) => unknown> = {
+  Version: () => '0.9.0',
+  Accounts: () => [
+    { id: '0a1b2c3d-0000-4000-8000-000000000001', login: 'octo-operator', github_id: 1, host: 'github.com', method: 'gh', default: true },
+    {
+      id: '0a1b2c3d-0000-4000-8000-000000000002', login: 'platform-automation-service-account', github_id: 2,
+      host: 'github.com', method: 'pat', display_name: 'Platform automation (production estate)',
+    },
+  ],
+  BrowserAuthorizationConfigured: () => true,
+  CLISessions: () => [{ host: 'github.com', login: 'octo-operator', state: 'success', active: true }],
+  UpdatePreferences: () => ({ channel: 'stable', hours: 0 }),
+  Inventory: ([, kind]) => kind === 'repositories' ? repositories
+    : kind === 'organizations' ? Array.from({ length: 30 }, (_, index) => ({ id: 5000 + index, login: `organization-${index}` }))
+      : runners,
+  Groups: () => [
+    { id: 1, name: 'Default', visibility: 'all', default: true, inherited: false, allows_public_repositories: false },
+    { id: 2, name: 'Production deployment runners', visibility: 'selected', default: false, inherited: true, allows_public_repositories: true },
+  ],
+  InspectRunner: () => ({ ...runners[0], version: '2.330.0', ephemeral: false, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }] }),
+};
+
+type Overrides = Record<string, (args: unknown[]) => unknown>;
+
+export async function mockBackend(page: Page, overrides: Overrides = {}) {
+  const handlers = { ...fixtures, ...overrides };
+  await page.route('**/wails/runtime*', async (route) => {
+    const body = route.request().postDataJSON() as { object: number; args?: { methodName?: string; args?: unknown[] } };
+    const name = body.object === 0 ? body.args?.methodName?.split('.').pop() ?? '' : '';
+    const handler = handlers[name];
+    if (!handler) return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+    try {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await handler(body.args?.args ?? []) ?? null) });
+    } catch (error) {
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'RuntimeError', message: String(error) }) });
+    }
+  });
+}
+
+export const viewports = {
+  minimum: { width: 760, height: 520 },
+  default: { width: 1120, height: 760 },
+  wide: { width: 1680, height: 1050 },
+} as const;
+
+export const test = base.extend<{ app: Page }>({
+  app: async ({ page }, use) => {
+    await mockBackend(page);
+    await use(page);
+  },
+});
+
+export { expect };
+
+export async function openView(page: Page, title: string) {
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: title, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+}
+
+// Every visible element must stay inside the window and the page itself must not scroll.
+export const backgrounds = { light: 'rgb(255, 255, 255)', dark: 'rgb(22, 22, 22)' } as const;
+
+export async function layoutProblems(page: Page, scheme: keyof typeof backgrounds) {
+  return page.evaluate((expected) => {
+    const problems: string[] = [];
+    const root = document.scrollingElement ?? document.documentElement;
+    if (root.scrollWidth > root.clientWidth + 1) problems.push(`page scrolls horizontally (${root.scrollWidth} > ${root.clientWidth})`);
+    if (root.scrollHeight > root.clientHeight + 1) problems.push(`page scrolls vertically (${root.scrollHeight} > ${root.clientHeight})`);
+    for (const element of [document.documentElement, document.body, document.querySelector('main')]) {
+      const colour = element && getComputedStyle(element).backgroundColor;
+      if (colour !== expected) problems.push(`${element?.tagName ?? 'main'} background ${colour} is not the theme background ${expected}`);
+    }
+    return problems;
+  }, backgrounds[scheme]);
+}
+
+export async function withinViewport(page: Page, selector: string) {
+  const box = await page.locator(selector).first().boundingBox();
+  const size = page.viewportSize();
+  expect(box, `${selector} is rendered`).not.toBeNull();
+  if (!box || !size) return;
+  expect(box.x, `${selector} left edge`).toBeGreaterThanOrEqual(-1);
+  expect(box.y, `${selector} top edge`).toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width, `${selector} right edge`).toBeLessThanOrEqual(size.width + 1);
+  expect(box.y + box.height, `${selector} bottom edge`).toBeLessThanOrEqual(size.height + 1);
+}
