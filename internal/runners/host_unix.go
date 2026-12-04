@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -113,31 +114,56 @@ func busy(a Account) bool {
 }
 
 // copyRunsvc places the upstream service wrapper where svc.sh would put it.
+// The install folder belongs to the runner user, so the copy runs as that
+// user: root must never follow links a job could plant there.
 func copyRunsvc(r *Record, a Account) (string, error) {
 	dir := InstallDir(r.Request.Name)
-	data, err := os.ReadFile(filepath.Join(dir, "bin", "runsvc.sh"))
-	if err != nil {
-		return "", errors.New("the runner package has no bin/runsvc.sh; repair the runner files")
-	}
 	dst := filepath.Join(dir, "runsvc.sh")
-	if err := os.WriteFile(dst, data, 0o755); err != nil {
-		return "", err
+	if out, err := runAs(context.Background(), a, dir, nil, "/bin/cp", "-f", "--", filepath.Join(dir, "bin", "runsvc.sh"), dst); err != nil {
+		return "", fmt.Errorf("the runner package has no usable bin/runsvc.sh; repair the runner files: %s", tail(out, 2))
 	}
-	return dst, os.Chown(dst, a.UID, a.GID)
+	if out, err := runAs(context.Background(), a, dir, nil, "/bin/chmod", "755", dst); err != nil {
+		return "", errors.New(tail(out, 2))
+	}
+	return dst, nil
 }
 
-// diagTail returns the end of the newest runner diagnostic log.
+// diagTail returns the end of the newest runner diagnostic log, read as the
+// runner user because the folder is theirs.
 func diagTail(r *Record, lines int) string {
 	matches, _ := filepath.Glob(filepath.Join(InstallDir(r.Request.Name), "_diag", "Runner_*.log"))
 	if len(matches) == 0 {
 		return ""
 	}
+	a, ok, err := lookupAccount(r.Request.User)
+	if err != nil || !ok {
+		return ""
+	}
 	newest := matches[len(matches)-1]
-	data, err := os.ReadFile(newest)
+	out, err := runAs(context.Background(), a, "/", nil, "/usr/bin/tail", "-n", strconv.Itoa(lines), "--", newest)
 	if err != nil {
 		return ""
 	}
-	return "\n--- " + filepath.Base(newest) + " ---\n" + lastLines(string(data), lines)
+	return "\n--- " + filepath.Base(newest) + " ---\n" + out
+}
+
+// secureDir sets the owner and mode of an existing folder through a handle
+// opened without following links, so the path cannot be swapped for a link
+// between the check and the change.
+func secureDir(path string, a Account, created bool) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return fmt.Errorf("%s must be a folder, not a link: %w", path, err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !created && ownerOf(info) != a.UID {
+		return fmt.Errorf("workspace %s already exists and belongs to someone else; choose a new folder name", path)
+	}
+	return errors.Join(f.Chown(a.UID, a.GID), f.Chmod(0o700))
 }
 
 func lastLines(text string, n int) string {

@@ -127,7 +127,7 @@ func checkPathSyntax(p string) error {
 			return fmt.Errorf("system location %s cannot be granted", root)
 		}
 	}
-	if p == Base || strings.HasPrefix(p, Base+"/") {
+	if p == Base || strings.HasPrefix(p, Base+"/") || strings.HasPrefix(Base, p+"/") {
 		return errors.New("the runner manager's own files cannot be granted")
 	}
 	return nil

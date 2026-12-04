@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -67,6 +68,9 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
+		return HelperResult{}, err
+	}
+	if err := trustedExecutable(exe, os.Getuid()); err != nil {
 		return HelperResult{}, err
 	}
 	dir, err := os.MkdirTemp("", "ghrunner-helper-")
@@ -178,11 +182,18 @@ func Serve(ctx context.Context, socket string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("the runner helper must be started through administrator authorization")
 	}
-	if err := trustedExecutable(); err != nil {
-		return err
-	}
 	owner, err := socketOwner(socket)
 	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return err
+	}
+	if err := trustedExecutable(exe, owner); err != nil {
 		return err
 	}
 	for _, env := range []string{"PKEXEC_UID", "SUDO_UID"} {
@@ -237,24 +248,32 @@ func socketOwner(socket string) (int, error) {
 	return owner, nil
 }
 
-// trustedExecutable refuses to run elevated from a file other users could
-// have replaced. On Linux the packaged binary is also owned by root.
-func trustedExecutable() error {
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
+// trustedExecutable refuses administrator authorization for a binary another
+// account could replace: the file and every folder above it must belong to root
+// (on macOS, also to the person asking) and not be writable by others. It runs
+// before asking and again in the helper. Code running as that same person can
+// still replace a copy they own; see the threat model.
+func trustedExecutable(exe string, user int) error {
+	for p := exe; ; p = filepath.Dir(p) {
+		info, err := os.Stat(p)
+		if err != nil {
+			return err
+		}
+		owner, group := ownerOf(info), -1
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			group = int(st.Gid)
+		}
+		mode := info.Mode()
+		ownerOK := owner == 0 || (runtime.GOOS == "darwin" && owner == user)
+		groupWritable := mode.Perm()&0o020 != 0 && !(runtime.GOOS == "darwin" && group == 80) // /Applications is admin-writable
+		sticky := info.IsDir() && mode&os.ModeSticky != 0
+		if !ownerOK || (!sticky && (groupWritable || mode.Perm()&0o002 != 0)) {
+			return fmt.Errorf("refusing administrator authorization for %s: %s could be replaced by another account. Install the app where only administrators can change it", exe, p)
+		}
+		if p == "/" {
+			return nil
+		}
 	}
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(exe)
-	if err != nil {
-		return err
-	}
-	if info.Mode().Perm()&0o022 != 0 || (runtime.GOOS == "linux" && ownerOf(info) != 0) {
-		return fmt.Errorf("refusing to run the helper from %s: it is writable by other users or not owned by root", exe)
-	}
-	return nil
 }
 
 // Dispatch performs one typed request for owner and never panics on bad input.

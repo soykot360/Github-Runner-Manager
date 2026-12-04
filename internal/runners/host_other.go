@@ -47,3 +47,5 @@ func (unsupportedHost) ServiceState(string) (ServiceState, error) {
 }
 func (unsupportedHost) Busy(Account) bool                 { return false }
 func (unsupportedHost) Logs(*Record, int) (string, error) { return "", errHostUnsupported }
+
+func secureDir(string, Account, bool) error { return errHostUnsupported }

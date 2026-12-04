@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -114,9 +115,11 @@ func TestInstallRetryAndRemove(t *testing.T) {
 	if rec.step(StepRegister).Status != Failed || rec.step(StepUser).Status != Done || len(seen) == 0 {
 		t.Fatalf("steps after failure = %+v", rec.Steps)
 	}
-	data, _ := os.ReadFile(recordPath(req.Name))
-	if strings.Contains(string(data), token) {
-		t.Fatal("the journal contains the registration token")
+	for _, dir := range []string{journalDir(), ownerDir(os.Getuid())} {
+		data, err := os.ReadFile(filepath.Join(dir, req.Name+".json"))
+		if err != nil || strings.Contains(string(data), token) {
+			t.Fatalf("journal copy in %s: %v, or it contains the registration token", dir, err)
+		}
 	}
 	if !strings.HasPrefix(h.registered[0], "ACTIONS_RUNNER_INPUT_TOKEN="+token+" --unattended") {
 		t.Fatalf("token must travel in the environment, not as an argument: %s", h.registered[0])
@@ -137,6 +140,20 @@ func TestInstallRetryAndRemove(t *testing.T) {
 	}
 	if info, err := os.Stat(ownerDir(os.Getuid())); err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("owner journal folder must be private: %v %v", info.Mode(), err)
+	}
+	if info, err := os.Stat(journalDir()); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("authoritative journal folder must be private: %v %v", info.Mode(), err)
+	}
+	// The owner's copy is for display: editing it must not change what the helper acts on.
+	tampered := strings.Replace(mustRead(t, filepath.Join(ownerDir(os.Getuid()), req.Name+".json")), `"workspace_created": true`, `"workspace_created": false`, 1)
+	if err := os.WriteFile(filepath.Join(ownerDir(os.Getuid()), req.Name+".json"), []byte(tampered), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := LoadRecord(req.Name); err != nil || !loaded.WorkspaceCreated || loaded.Workspace == "" {
+		t.Fatalf("LoadRecord must read the authoritative journal: %+v %v", loaded, err)
+	}
+	if _, err := lockRunner("../../etc/x"); err == nil {
+		t.Fatal("a runner name with a path must be refused before it reaches the lock path")
 	}
 	if info, _ := os.Stat(Base); info.Mode().Perm() != 0o755 {
 		t.Fatalf("base folder must stay listable for the runner: %v", info.Mode())
@@ -261,6 +278,12 @@ func TestGrantProblem(t *testing.T) {
 			t.Errorf("GrantProblem(%s) = %v; want %q", path, err, want)
 		}
 	}
+	old := Base
+	Base = "/opt/github-runner-manager"
+	defer func() { Base = old }()
+	if err := checkPathSyntax("/opt"); err == nil || !strings.Contains(err.Error(), "own files") {
+		t.Errorf("a parent of the manager's folder (every runner's credentials) was accepted: %v", err)
+	}
 }
 
 func TestDispatchAndProtocol(t *testing.T) {
@@ -317,5 +340,35 @@ func TestDispatchAndProtocol(t *testing.T) {
 	}
 	if got := appleScriptString(`a "b" \c`); got != `"a \"b\" \\c"` {
 		t.Fatalf("appleScriptString = %s", got)
+	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestTrustedExecutable(t *testing.T) {
+	dir, err := os.MkdirTemp(".", "exe-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	exe, _ := filepath.Abs(filepath.Join(dir, "ghrunner"))
+	if err := os.WriteFile(exe, nil, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(exe, 0o775) // umask may have dropped the group bit
+	if err := trustedExecutable(exe, os.Getuid()); err == nil {
+		t.Fatal("a group-writable binary was trusted for elevation")
+	}
+	_ = os.Chmod(exe, 0o755)
+	err = trustedExecutable(exe, os.Getuid())
+	if runtime.GOOS == "linux" && os.Getuid() != 0 && err == nil {
+		t.Fatal("on Linux the elevated binary must belong to root")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 
@@ -67,6 +68,11 @@ func Preview(req Request, credential string) (Plan, error) {
 		return plan, fmt.Errorf("a runner named %s already exists with different settings", req.Name)
 	}
 	me, _ := user.Current()
+	if req.Workspace != "" {
+		if _, err := GrantProblem(filepath.Dir(req.Workspace), me); err != nil {
+			return plan, fmt.Errorf("workspace folder: %w", err)
+		}
+	}
 	for _, f := range req.Folders {
 		if _, err := GrantProblem(f.Path, me); err != nil {
 			return plan, err

@@ -72,6 +72,9 @@ func Repair(ctx context.Context, h Host, name string, owner int, progress Progre
 	case !rec.Registered:
 		return nil, errors.New("this runner never finished registering; retry setup with a fresh registration token")
 	}
+	if acct, ok, err := h.LookupUser(rec.Request.User); err != nil || (ok && (acct.UID == 0 || acct.Admin)) {
+		return nil, errors.Join(err, fmt.Errorf("%s is an administrator; runners must use a non-admin user", rec.Request.User))
+	}
 	for _, s := range []string{StepDirectories, StepFolders, StepDocker, StepService, StepVerify} {
 		if st := rec.step(s); st.Status != Skipped {
 			st.Status = Pending
@@ -146,6 +149,9 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		return prepareDirectories(h, rec, acct)
 	case StepPackage:
 		if _, err := os.Stat(filepath.Join(InstallDir(req.Name), "config.sh")); err == nil {
+			if info, err := os.Lstat(InstallDir(req.Name)); err == nil && ownerOf(info) == 0 {
+				return "Runner files already in place", chownTree(InstallDir(req.Name), acct) // an earlier handover stopped partway
+			}
 			return "Runner files already in place", nil
 		}
 		if err := h.Stage(ctx, InstallDir(req.Name)); err != nil {
@@ -269,27 +275,21 @@ func prepareDirectories(h Host, rec *Record, acct Account) (string, error) {
 		if err := checkPathSyntax(ws); err != nil {
 			return "", fmt.Errorf("workspace resolves to %s: %w", ws, err)
 		}
-	}
-	info, err := os.Lstat(ws)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := os.Mkdir(ws, 0o700); err != nil {
-			return "", err
+		owner, _ := user.LookupId(strconv.Itoa(rec.Owner))
+		if _, err := GrantProblem(resolvedParent, owner); err != nil {
+			return "", fmt.Errorf("workspace folder: %w", err)
 		}
+	}
+	switch err := os.Mkdir(ws, 0o700); {
+	case err == nil:
 		rec.WorkspaceCreated = true
-	case err != nil:
-		return "", err
-	case !info.IsDir():
-		return "", fmt.Errorf("workspace %s exists and is not a folder", ws)
-	case !rec.WorkspaceCreated && ownerOf(info) != acct.UID:
-		return "", fmt.Errorf("workspace %s already exists and belongs to someone else; choose a new folder name", ws)
-	}
-	if err := os.Chown(ws, acct.UID, acct.GID); err != nil {
+	case !errors.Is(err, fs.ErrExist):
 		return "", err
 	}
-	if err := os.Chmod(ws, 0o700); err != nil {
+	if err := secureDir(ws, acct, rec.WorkspaceCreated); err != nil {
 		return "", err
 	}
+	rec.Workspace = ws
 	traverse, err := addTraverse(context.Background(), h, acct, filepath.Dir(ws))
 	if err != nil {
 		return "", err
@@ -539,17 +539,18 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 	case "runner files":
 		return "Deleted " + InstallDir(req.Name), os.RemoveAll(InstallDir(req.Name))
 	case "workspace":
+		ws := firstSet(rec.Workspace, req.WorkspaceFor())
 		if !opts.DeleteWorkspace {
-			return "Kept " + req.WorkspaceFor(), errSkip
+			return "Kept " + ws, errSkip
 		}
 		if !rec.WorkspaceCreated {
 			return "Kept: the workspace existed before setup", errSkip
 		}
-		if err := os.RemoveAll(req.WorkspaceFor()); err != nil {
+		if err := os.RemoveAll(ws); err != nil {
 			return "", err
 		}
 		rec.WorkspaceCreated = false
-		return "Deleted " + req.WorkspaceFor(), nil
+		return "Deleted " + ws, nil
 	case "user":
 		if !opts.DeleteUser {
 			return "Kept user " + req.User, errSkip
@@ -612,13 +613,19 @@ func Logs(h Host, name string, lines int, owner int) (string, error) {
 	return Redact(out, ""), err
 }
 
+// chownTree hands a freshly staged, root-only tree to the runner user. The top
+// folder goes last: until then the runner cannot reach inside to swap paths.
 func chownTree(root string, a Account) error {
-	return filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
-		if err != nil {
+	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil || p == root {
 			return err
 		}
 		return os.Lchown(p, a.UID, a.GID)
 	})
+	if err != nil {
+		return err
+	}
+	return os.Lchown(root, a.UID, a.GID)
 }
 
 var secretPattern = regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|[A-Z0-9]{29})\b`)
@@ -629,6 +636,13 @@ func Redact(text, token string) string {
 		text = strings.ReplaceAll(text, token, "[redacted]")
 	}
 	return secretPattern.ReplaceAllString(text, "[redacted]")
+}
+
+func firstSet(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func tail(text string, n int) string {

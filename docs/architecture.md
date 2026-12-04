@@ -47,11 +47,12 @@ flowchart LR
    own executable in helper mode (`ghrunner helper --socket PATH`, or
    `ghrunner-desktop --runner-helper --socket PATH`) through polkit's `pkexec`,
    `sudo` in a terminal, or the macOS administrator prompt.
-2. The helper refuses to start unless it runs as root from an executable that
-   other users cannot modify (on Linux, owned by root). It reads the socket
-   owner and requires the folder to be private and owned by the same user,
-   matching `PKEXEC_UID` or `SUDO_UID` when present. It also checks the
-   connected process's user ID from the kernel.
+2. Before asking, and again in the helper, the executable and every folder
+   above it must belong to root (on macOS, also to the person asking) and not
+   be writable by other accounts. The helper refuses to start unless it runs
+   as root, reads the socket owner, requires the folder to be private and owned
+   by the same user, matching `PKEXEC_UID` or `SUDO_UID` when present, and
+   checks the connected process's user ID from the kernel.
 3. The caller checks from the kernel that the other end of the socket is root
    before sending anything.
 4. One typed request (`install`, `repair`, `remove`, `control`, `logs`,
@@ -63,12 +64,17 @@ flowchart LR
    the upstream runner's protected environment input.
 
 Each runner has a non-secret journal in
-`/opt/github-runner-manager/state/<owner uid>/<name>.json`. It records the
+`/opt/github-runner-manager/state/journal/<name>.json`, readable and writable
+only by root, and a display copy in `state/<owner uid>/` that only its owner
+can list. The helper reads only the root copy, so editing the display copy
+changes nothing it does. The journal records the
 request and what the manager created (user, work folder, folder grants,
 Docker group membership, registration), so retries resume at the failed step,
 the same request is required to resume, and removal undoes only those changes.
-The state folder is traverse-only and each owner folder is private, so runner
-jobs cannot list other runners. A per-runner lock serializes operations, and
+The state folder is traverse-only, so runner jobs cannot list other runners.
+Inside a runner's own folders, which its jobs control, file work such as
+copying the service wrapper and reading diagnostics runs as the runner user,
+so a link planted by a job cannot make root write or read elsewhere. A per-runner lock serializes operations, and
 only the user who set up a runner can operate it.
 
 Runner files live in `/opt/github-runner-manager/runners/<name>` (owned by the

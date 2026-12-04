@@ -171,6 +171,12 @@ func (darwinHost) RunAs(ctx context.Context, a Account, dir string, env []string
 
 func plistPath(name string) string { return "/Library/LaunchDaemons/" + name + ".plist" }
 
+// serviceLog is root-owned, outside the runner's folder, so launchd never
+// opens a path a job controls.
+const serviceLogDir = "/Library/Logs/github-runner-manager"
+
+func serviceLog(name string) string { return filepath.Join(serviceLogDir, name+".log") }
+
 // InstallService writes upstream's launchd definition as a system daemon that
 // runs as the runner user, so it works without anyone signed in.
 func (darwinHost) InstallService(r *Record, a Account) error {
@@ -191,18 +197,15 @@ func (darwinHost) InstallService(r *Record, a Account) error {
   <key>GroupName</key><string>%s</string>
   <key>WorkingDirectory</key><string>%s</string>
   <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>%s/_diag/service.log</string>
-  <key>StandardErrorPath</key><string>%s/_diag/service.log</string>
+  <key>StandardOutPath</key><string>%s</string>
+  <key>StandardErrorPath</key><string>%s</string>
   <key>EnvironmentVariables</key><dict><key>ACTIONS_RUNNER_SVC</key><string>1</string></dict>
   <key>ProcessType</key><string>Interactive</string>
   <key>SessionCreate</key><true/>
 </dict>
 </plist>
-`, esc(name), esc(script), esc(a.Name), esc(a.Name), esc(dir), esc(dir), esc(dir))
-	if err := os.MkdirAll(filepath.Join(dir, "_diag"), 0o700); err != nil {
-		return err
-	}
-	if err := os.Chown(filepath.Join(dir, "_diag"), a.UID, a.GID); err != nil {
+`, esc(name), esc(script), esc(a.Name), esc(a.Name), esc(dir), esc(serviceLog(name)), esc(serviceLog(name)))
+	if err := os.MkdirAll(serviceLogDir, 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(plistPath(name), []byte(plist), 0o644); err != nil {
@@ -231,6 +234,7 @@ func (darwinHost) RemoveService(name string) error {
 	ctx := context.Background()
 	_, _ = command(ctx, "/bin/launchctl", "bootout", "system/"+name)
 	_, _ = command(ctx, "/bin/launchctl", "enable", "system/"+name)
+	_ = os.Remove(serviceLog(name))
 	return os.Remove(plistPath(name))
 }
 
@@ -276,7 +280,7 @@ func (darwinHost) ServiceState(name string) (ServiceState, error) {
 func (darwinHost) Busy(a Account) bool { return busy(a) }
 
 func (darwinHost) Logs(r *Record, lines int) (string, error) {
-	data, err := os.ReadFile(filepath.Join(InstallDir(r.Request.Name), "_diag", "service.log"))
+	data, err := os.ReadFile(serviceLog(ServiceName(r.Request.Name)))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
