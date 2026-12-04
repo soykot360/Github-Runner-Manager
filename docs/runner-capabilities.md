@@ -24,7 +24,7 @@ Evidence keys:
 | --- | --- | --- | --- | --- | --- |
 | Registration token, copied from the target's *New self-hosted runner* page (1 hour) | Yes, only its own target | No | No | No | No |
 | Removal token (1 hour) | No | Yes, only its own target | No | No | No |
-| Saved account (PAT, GitHub CLI session, browser device login) | Requests a fresh registration token just before registering | Requests a removal token just before removing | Yes | Yes | Yes, with the permissions below |
+| Saved account (PAT, GitHub CLI session, browser device login, GitHub App installation) | Requests a fresh registration token just before registering | Requests a removal token just before removing | Yes | Yes | Yes, with the permissions below |
 
 Host changes (users, folders, Docker, services, dependencies) never use a
 GitHub credential. They go through operating-system authorization to the

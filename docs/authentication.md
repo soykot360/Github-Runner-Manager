@@ -18,11 +18,48 @@ Open **Accounts → Connect account** and pick an available method.
   code, and approve. The default asks for organization read access. Private
   repository access is optional and requests the broad OAuth `repo` scope.
   Use a fine-grained PAT for narrower repository grants.
+- **GitHub App** acts as one installation of an App you own. Enter the App ID,
+  choose its `.pem` private key, then pick the installation (a user or an
+  organization). The key is stored in the operating system vault as compact
+  DER; the app signs a 9-minute JWT and requests 1-hour installation tokens
+  itself, caching each until 5 minutes before it expires. The key never
+  reaches the Desktop window. Use **Replace key** after generating a new key on
+  GitHub; the new key must work before the old one is replaced.
+
+### GitHub App permissions
+
+| Runner scope | Repository or organization permission |
+| --- | --- |
+| Repository runners | Repository *Administration: read and write*, *Metadata: read* |
+| Organization runners and groups | Organization *Self-hosted runners: read and write* |
+| Discovery | *Metadata: read*; organizations come from the installation's account |
+
+Installation tokens have no user, so **Verify identity** reports the App and
+installation instead of a login. Enterprise runner endpoints don't accept App
+installation tokens; use a classic token with `manage_runners:enterprise`.
+
+```sh
+ghrunner account app-installations --app-id 123456 --key-file app.pem
+ghrunner account add-app --app-id 123456 --key-file app.pem --installation 7890
+ghrunner account rotate-app-key ID --key-file new.pem
+```
+
+The key file must be a regular file of at most 16 KiB holding an RSA key of at
+least 2048 bits (PKCS#1 or PKCS#8 PEM). Delete the downloaded copy once it is
+saved.
+
+### GitHub Enterprise Server and GHE.com
+
+Personal access tokens and GitHub Apps accept a host: enter it in the
+**GitHub host** field, or pass `--host HOST` to `account add` or `add-app`.
+GHES uses `https://HOST/api/v3`; GHE.com tenants (`SUBDOMAIN.ghe.com`) use
+`https://api.SUBDOMAIN.ghe.com`. The token settings link opens on that host.
 
 GitHub CLI profiles can use GitHub.com, a configured GHE.com tenant, or a
 configured GitHub Enterprise Server over HTTPS. API coverage depends on the
-server version and permissions. GitHub.com was exercised live. A separate
-enterprise tenant is needed for live verification of each enterprise platform.
+server version and permissions. GitHub.com was exercised live; GHES and GHE.com
+are covered by Go tests against a mocked API until an enterprise tenant is
+available for live verification.
 
 ```sh
 ghrunner account gh-sessions
@@ -118,7 +155,6 @@ where GitHub requires it. **Remove** erases the local profile and vault
 credential. Revoke a token in GitHub to end its remote access.
 
 Short-lived runner registration and removal tokens are distinct from account
-credentials. The preview supports GitHub Cloud PATs and read-only inventory.
-GitHub App installation credentials and manual runner registration are unavailable in the preview.
+credentials.
 
 [GitHub token lifecycle and organization policy](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
