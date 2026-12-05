@@ -1,0 +1,99 @@
+name: probe
+run-name: probe ${{ inputs.label }} ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Runner label to target
+        required: true
+      tag:
+        description: Free text that makes this run's title unique
+        default: ""
+      expect_user:
+        description: Account the job must run as
+        default: ""
+      sleep:
+        description: Seconds to stay busy
+        default: "0"
+      node:
+        description: Node version that must come from the runner's tool cache
+        default: ""
+permissions: {}
+jobs:
+  probe:
+    runs-on: [self-hosted, "${{ inputs.label }}"]
+    timeout-minutes: 10
+    steps:
+      - name: Identity and isolation (macOS and Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          EXPECT_USER: ${{ inputs.expect_user }}
+        run: |
+          fail=0
+          echo "user=$(id -un)"
+          if [ -n "$EXPECT_USER" ] && [ "$(id -un)" != "$EXPECT_USER" ]; then echo "::error::ran as $(id -un), expected $EXPECT_USER"; fail=1; fi
+          if grep -qxE 'admin|sudo|wheel' <<<"$(id -Gn | tr ' ' '\n')"; then echo "::error::the runner account is an administrator"; fail=1; fi
+          if ls /opt/github-runner-manager/state >/dev/null 2>&1; then echo "::error::the manager's state is listable"; fail=1; fi
+          if sudo -n true 2>/dev/null; then echo "::error::sudo works"; fail=1; fi
+          system=/etc; if [ "$RUNNER_OS" = macOS ]; then system=/Library; fi
+          if touch "$system/ghrm-job-wrote" 2>/dev/null; then echo "::error::a system folder is writable"; fail=1; fi
+          exit "$fail"
+      - name: Identity and isolation (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          EXPECT_USER: ${{ inputs.expect_user }}
+        run: |
+          $fail = 0
+          $me = $env:USERNAME
+          "user=$me"
+          if ($env:EXPECT_USER -and $me -ne $env:EXPECT_USER) { "::error::ran as $me, expected $env:EXPECT_USER"; $fail = 1 }
+          $p = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+          if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { "::error::the runner account is an administrator"; $fail = 1 }
+          $admins = Get-LocalGroupMember -SID S-1-5-32-544 | ForEach-Object { $_.Name.Split('\')[-1] }
+          if ($admins -contains $me) { "::error::the runner account is in Administrators"; $fail = 1 }
+          try { Get-ChildItem "$env:ProgramData\github-runner-manager\state" -ErrorAction Stop | Out-Null; "::error::the manager's state is listable"; $fail = 1 } catch { "state=denied" }
+          try { Set-Content "$env:SystemRoot\ghrm-job-wrote" x -ErrorAction Stop; "::error::a system folder is writable"; $fail = 1 } catch { "system-write=denied" }
+          exit $fail
+      - name: Stay busy (macOS and Linux)
+        if: inputs.sleep != '0' && runner.os != 'Windows'
+        shell: bash
+        env:
+          SECONDS_BUSY: ${{ inputs.sleep }}
+        run: sleep "$SECONDS_BUSY"
+      - name: Stay busy (Windows)
+        if: inputs.sleep != '0' && runner.os == 'Windows'
+        shell: powershell
+        env:
+          SECONDS_BUSY: ${{ inputs.sleep }}
+        run: Start-Sleep -Seconds ([int]$env:SECONDS_BUSY)
+      - name: The managed toolchain is already in the tool cache (macOS and Linux)
+        if: inputs.node != '' && runner.os != 'Windows'
+        shell: bash
+        env:
+          NODE_VERSION: ${{ inputs.node }}
+        run: |
+          for node in "$RUNNER_TOOL_CACHE/node/$NODE_VERSION"/*/bin/node; do
+            if [ -x "$node" ]; then echo "found $node"; exit 0; fi
+          done
+          echo "::error::node $NODE_VERSION is not in $RUNNER_TOOL_CACHE"
+          exit 1
+      - name: The managed toolchain is already in the tool cache (Windows)
+        if: inputs.node != '' && runner.os == 'Windows'
+        shell: powershell
+        env:
+          NODE_VERSION: ${{ inputs.node }}
+        run: |
+          $found = Get-ChildItem -Path (Join-Path $env:RUNNER_TOOL_CACHE "node\$env:NODE_VERSION\*\node.exe") -ErrorAction SilentlyContinue
+          if (-not $found) { "::error::node $env:NODE_VERSION is not in $env:RUNNER_TOOL_CACHE"; exit 1 }
+          "found $($found[0].FullName)"
+      - name: Node from the runner's tool cache
+        if: inputs.node != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node }}
+          package-manager-cache: false
+      - name: Node version
+        if: inputs.node != ''
+        run: node --version
