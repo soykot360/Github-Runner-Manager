@@ -14,27 +14,29 @@ import (
 // typed and validated again inside the helper; there is no command or path
 // field a caller could use to run arbitrary programs or write arbitrary files.
 type HelperRequest struct {
-	Version int            `json:"v"`  // helperProtocol; a mismatched helper refuses the request
-	Op      string         `json:"op"` // install, repair, remove, control, logs, deps
-	Request *Request       `json:"request,omitempty"`
-	Token   string         `json:"token,omitempty"`
-	Name    string         `json:"name,omitempty"`
-	Action  string         `json:"action,omitempty"`
-	Force   bool           `json:"force,omitempty"`
-	Remove  *RemoveOptions `json:"remove,omitempty"`
-	Lines   int            `json:"lines,omitempty"`
-	Runner  string         `json:"runner_version,omitempty"` // update: the official version to install
-	Role    string         `json:"role,omitempty"`           // access: admin, operator, auditor or viewer
-	Kind    string         `json:"kind,omitempty"`           // access: user or group
-	Backup  *StateBackup   `json:"backup,omitempty"`         // restore: the backup to bring back
-	Tool    *ToolRequest   `json:"toolchain,omitempty"`      // toolchain, toolchain-all
+	Version int             `json:"v"`  // helperProtocol; a mismatched helper refuses the request
+	Op      string          `json:"op"` // install, repair, remove, control, logs, deps
+	Request *Request        `json:"request,omitempty"`
+	Token   string          `json:"token,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Action  string          `json:"action,omitempty"`
+	Force   bool            `json:"force,omitempty"`
+	Remove  *RemoveOptions  `json:"remove,omitempty"`
+	Lines   int             `json:"lines,omitempty"`
+	Runner  string          `json:"runner_version,omitempty"` // update: the official version to install
+	Role    string          `json:"role,omitempty"`           // access: admin, operator, auditor or viewer
+	Kind    string          `json:"kind,omitempty"`           // access: user or group
+	Backup  *StateBackup    `json:"backup,omitempty"`         // restore: the backup to bring back
+	Tool    *ToolRequest    `json:"toolchain,omitempty"`      // toolchain, toolchain-all
+	Batch   []HelperRequest `json:"batch,omitempty"`          // batch: run these in order under one authorization
 }
 
 // HelperResult is the helper's final answer.
 type HelperResult struct {
-	Record *Record `json:"record,omitempty"`
-	Text   string  `json:"text,omitempty"`
-	Error  string  `json:"error,omitempty"`
+	Record  *Record        `json:"record,omitempty"`
+	Text    string         `json:"text,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	Results []HelperResult `json:"results,omitempty"` // batch: one per request, in order
 }
 
 type message struct {
@@ -43,7 +45,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 4
+const helperProtocol = 5
 
 // maxRequest bounds a helper request; the largest real one is a few kilobytes.
 const maxRequest = 1 << 20
@@ -92,6 +94,9 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			result = HelperResult{Error: "the helper hit an internal error; nothing further was changed"}
 		}
 	}()
+	if req.Op == "batch" {
+		return dispatchBatch(ctx, h, req, owner, progress)
+	}
 	requester := owner
 	owner, err := authorize(h, req, owner) // 0 when a role reaches every runner
 	if err != nil {
@@ -174,4 +179,37 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		result.Error = strings.TrimSpace(result.Error + " The audit trail could not record this: " + err.Error())
 	}
 	return result
+}
+
+// dispatchBatch runs several requests under one authorization. Each is
+// authorized and audited on its own, and a failure does not stop the rest.
+func dispatchBatch(ctx context.Context, h Host, req HelperRequest, owner int, progress Progress) HelperResult {
+	if len(req.Batch) == 0 || len(req.Batch) > 200 {
+		return HelperResult{Error: "a batch holds 1 to 200 operations"}
+	}
+	for _, sub := range req.Batch {
+		if sub.Op == "batch" {
+			return HelperResult{Error: "batches cannot be nested; nothing was changed"}
+		}
+	}
+	var out HelperResult
+	failed := 0
+	for i, sub := range req.Batch {
+		if ctx.Err() != nil {
+			out.Results = append(out.Results, HelperResult{Error: "cancelled before it started"})
+			continue
+		}
+		sub.Version = req.Version
+		label := firstSet(sub.Name, sub.Op)
+		note(progress, "batch", fmt.Sprintf("%d/%d %s %s", i+1, len(req.Batch), sub.Op, label))
+		r := Dispatch(ctx, h, sub, owner, progress)
+		if r.Error != "" {
+			failed++
+		}
+		out.Results = append(out.Results, r)
+	}
+	if failed > 0 {
+		out.Error = fmt.Sprintf("%d of %d operations failed", failed, len(req.Batch))
+	}
+	return out
 }

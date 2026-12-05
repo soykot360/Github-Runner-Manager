@@ -103,6 +103,16 @@ GitHub permissions each needs, and what Windows and macOS support.
   for runners still installed here, and the roles when none are set; it never
   replaces live state. Runner registrations are not in the backup: a runner
   lost with its computer is set up again.
+- Before setting up a runner, `ghrunner preflight --url URL` checks disk
+  space, the workspace mount, HTTPS to the GitHub hosts the runner needs and
+  missing dependencies.
+- `ghrunner monitor` reports memory, load, disks, runner services and alerts.
+  Add `--github` for online and busy state, `--format csv` for spreadsheets,
+  `--watch 60` to repeat, and `--fail-on-alert` to use it as a health probe.
+- `ghrunner runner bulk restart --all` (or a list of names) changes several
+  runners after one authorization; each change is checked and recorded alone.
+- `ghrunner workflow runs|dispatch|cancel|rerun` manages workflow runs with an
+  account that has Actions access.
 - On Linux, unlock the user's Secret Service collection before opening the
   application. The desktop and CLI use the same vault and local state.
 - Treat staged runner working folders as ordinary files on the host. Protect

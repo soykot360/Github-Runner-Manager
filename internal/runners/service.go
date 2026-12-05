@@ -467,3 +467,12 @@ func ChangeToolchain(ctx context.Context, req ToolRequest, progress Progress) (T
 	}
 	return st, err
 }
+
+// Batch runs several helper operations under one authorization.
+func Batch(ctx context.Context, reqs []HelperRequest, progress Progress) ([]HelperResult, error) {
+	res, err := Call(ctx, HelperRequest{Op: "batch", Batch: reqs}, progress)
+	if err == nil && res.Error != "" {
+		err = errors.New(res.Error)
+	}
+	return res.Results, err
+}

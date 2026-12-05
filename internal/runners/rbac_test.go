@@ -74,3 +74,33 @@ func TestSudoersRules(t *testing.T) {
 		t.Error("viewers alone need no rule")
 	}
 }
+
+func TestBatchAuthorizesEachOperation(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, os.Getuid()+1000, nil); err != nil {
+		t.Fatal(err)
+	}
+	mine := req
+	mine.Name, mine.User = "mine-01", "ghr-mine-01"
+	if _, err := Install(context.Background(), h, mine, token, os.Getuid(), nil); err != nil {
+		t.Fatal(err)
+	}
+	batch := HelperRequest{Version: helperProtocol, Op: "batch", Batch: []HelperRequest{
+		{Op: "control", Name: mine.Name, Action: "stop"},
+		{Op: "control", Name: req.Name, Action: "stop"},
+	}}
+	nested := batch
+	nested.Batch = append(nested.Batch, HelperRequest{Op: "batch"})
+	if res := Dispatch(context.Background(), h, nested, os.Getuid(), nil); !strings.Contains(res.Error, "nothing was changed") || len(res.Results) != 0 {
+		t.Fatalf("a nested batch is refused before anything runs: %+v", res)
+	}
+	res := Dispatch(context.Background(), h, batch, os.Getuid(), nil)
+	if len(res.Results) != 2 || res.Results[0].Error != "" || !strings.Contains(res.Results[1].Error, "another user") {
+		t.Fatalf("each operation is authorized on its own, nesting refused: %+v", res)
+	}
+	entries, _ := ReadAudit(0)
+	if n := len(entries); n < 2 || entries[n-1].Result != "failed" || entries[n-2].Result != "ok" {
+		t.Fatalf("each operation is audited: %+v", entries)
+	}
+}

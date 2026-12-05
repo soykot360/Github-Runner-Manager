@@ -502,6 +502,58 @@ the busy state are read from GitHub first (--offline skips this).`,
 	af.BoolVar(&adoptDry, "dry-run", false, "Show every change without changing anything")
 	af.BoolVarP(&adoptYes, "yes", "y", false, "Apply without asking")
 
+	var bulkAll, bulkForce, bulkDry bool
+	var bulkVersion string
+	bulk := &cobra.Command{Use: "bulk ACTION [NAME...]", Short: "Start, stop, restart, enable, disable, repair or update several runners under one authorization",
+		Long: `ACTION is start, stop, restart, enable, disable, repair or update. Name the
+runners, or pass --all for every runner you may manage. Each change is
+checked and recorded on its own; one failure does not stop the others.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			action, names := args[0], args[1:]
+			if bulkAll == (len(names) > 0) {
+				return invalid(errors.New("name the runners, or pass --all"))
+			}
+			if bulkAll {
+				recs, err := runners.List()
+				if err != nil {
+					return err
+				}
+				for _, r := range recs {
+					names = append(names, r.Request.Name)
+				}
+			}
+			var reqs []runners.HelperRequest
+			for _, n := range names {
+				switch action {
+				case "start", "stop", "restart", "enable", "disable":
+					reqs = append(reqs, runners.HelperRequest{Op: "control", Name: n, Action: action, Force: bulkForce})
+				case "repair":
+					reqs = append(reqs, runners.HelperRequest{Op: "repair", Name: n, Force: bulkForce})
+				case "update":
+					reqs = append(reqs, runners.HelperRequest{Op: "update", Name: n, Runner: bulkVersion, Force: bulkForce})
+				default:
+					return invalid(errors.New("ACTION is start, stop, restart, enable, disable, repair or update"))
+				}
+			}
+			if bulkDry || len(reqs) == 0 {
+				return output(cmd, reqs)
+			}
+			results, err := runners.Batch(cmd.Context(), reqs, printStep(cmd))
+			report := make([]map[string]string, len(results))
+			for i, r := range results {
+				report[i] = map[string]string{"runner": reqs[i].Name, "action": action, "result": firstNonEmpty(r.Error, "done")}
+			}
+			if outErr := output(cmd, report); outErr != nil {
+				return outErr
+			}
+			return err
+		}}
+	bulk.Flags().BoolVar(&bulkAll, "all", false, "Every runner you may manage")
+	bulk.Flags().BoolVar(&bulkForce, "force", false, "Act even if a job is running; running jobs are cancelled")
+	bulk.Flags().BoolVar(&bulkDry, "dry-run", false, "List the operations without changing anything")
+	bulk.Flags().StringVar(&bulkVersion, "version", "", "update: the runner version (default: the pinned one)")
+
 	var jitJobs int
 	jitCmd := &cobra.Command{Use: "jit NAME", Short: "Run a JIT runner: a new single-use registration for each job",
 		Long: `For each job, registers a single-use runner on GitHub with the account,
@@ -738,7 +790,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, jitCmd, update, rollback, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, jitCmd, bulk, update, rollback, remove, deps, labels, deleteRemote, jobs}
 }
 
 // review prints a dry-run plan; invalid requests exit with code 2.
