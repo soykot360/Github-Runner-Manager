@@ -1,6 +1,7 @@
 package runners
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -384,13 +386,8 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 	for i := 0; i < 60 && !exists(bus); i++ {
 		time.Sleep(500 * time.Millisecond)
 	}
-	if restrictedUserNS() && !exists(appArmorFile) {
-		// Ubuntu 23.10+ lets only profiled programs create user namespaces.
-		profile := managedMarker + "abi <abi/4.0>,\ninclude <tunables/global>\n\"/usr/bin/rootlesskit\" flags=(unconfined) {\n  userns,\n  include if exists <local/usr.bin.rootlesskit>\n}\n"
-		if err := os.WriteFile(appArmorFile, []byte(profile), 0o644); err != nil {
-			return done, err
-		}
-		if _, err := command(ctx, "/usr/sbin/apparmor_parser", "-r", appArmorFile); err != nil {
+	if restrictedUserNS() {
+		if err := rootlesskitProfile(ctx); err != nil {
 			return done, err
 		}
 	}
@@ -452,6 +449,45 @@ func rootlessInUse(except Account) bool {
 	matches, _ := filepath.Glob(filepath.Join(Base, "home", "*", ".config", "systemd", "user", "docker.service"))
 	for _, m := range matches {
 		if !strings.HasPrefix(m, except.Home+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// rootlesskitProfile lets rootlesskit create user namespaces where Ubuntu
+// 23.10+ allows that only to profiled programs. Ubuntu 24.04+ ships its own
+// profile; a second one for the same path conflicts, and the kernel then
+// denies the namespace, so ours is added only when no other exists.
+func rootlesskitProfile(ctx context.Context) error {
+	if otherRootlesskitProfile(filepath.Dir(appArmorFile), appArmorFile) {
+		if !managedFile(appArmorFile) {
+			return nil
+		}
+		_, _ = command(ctx, "/usr/sbin/apparmor_parser", "-R", appArmorFile) // left by an earlier build
+		return os.Remove(appArmorFile)
+	}
+	if exists(appArmorFile) {
+		return nil
+	}
+	profile := managedMarker + "abi <abi/4.0>,\ninclude <tunables/global>\n\"/usr/bin/rootlesskit\" flags=(unconfined) {\n  userns,\n  include if exists <local/usr.bin.rootlesskit>\n}\n"
+	if err := os.WriteFile(appArmorFile, []byte(profile), 0o644); err != nil {
+		return err
+	}
+	_, err := command(ctx, "/usr/sbin/apparmor_parser", "-r", appArmorFile)
+	return err
+}
+
+// otherRootlesskitProfile reports a profile in dir, other than ours, that lets
+// rootlesskit create user namespaces.
+func otherRootlesskitProfile(dir, ours string) bool {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		if !e.Type().IsRegular() || p == ours {
+			continue
+		}
+		if data, err := os.ReadFile(p); err == nil && strings.Contains(string(data), "rootlesskit") && strings.Contains(string(data), "userns") {
 			return true
 		}
 	}
@@ -555,9 +591,21 @@ func (linuxHost) RestrictLogins(ctx context.Context, users []string) error {
 	return reloadSSH(ctx)
 }
 
+// reloadSSH reloads the SSH server: ssh.service on Debian and Ubuntu,
+// sshd.service on Fedora. systemctl fails outright when one named unit is
+// missing, so each is tried alone.
 func reloadSSH(ctx context.Context) error {
-	_, err := command(ctx, "/usr/bin/systemctl", "try-reload-or-restart", "ssh.service", "sshd.service")
-	return err
+	var errs []error
+	for _, unit := range []string{"ssh.service", "sshd.service"} {
+		out, err := command(ctx, "/usr/bin/systemctl", "try-reload-or-restart", unit)
+		if err == nil {
+			return nil
+		}
+		if !strings.Contains(out, "not found") {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // RestrictOutbound loads an nftables table that lets these users reach only
@@ -633,7 +681,7 @@ func (linuxHost) Controls(ctx context.Context, r *Record, a Account) []Isolation
 			fresh, _, _ := lookupAccount(a.Name)
 			member = contains(intsToStrings(fresh.Groups), strconv.Itoa(gid))
 		}
-		denied := err == nil && regexp.MustCompile(`(?m)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
+		denied := err == nil && regexp.MustCompile(`(?mi)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
 		ssh.Enforced = denied && member
 		ssh.Detail = "sshd refuses members of " + loginGroup + ", checked with sshd -T"
 		if !ssh.Enforced {
@@ -778,6 +826,36 @@ var linuxLibraries = map[string][]string{
 	"libssl.so.3":         {"libssl3t64", "libssl3"},
 }
 
+// fedoraPackages names the Fedora package for each library in linuxLibraries and
+// each Debian tool package that is named differently there. Fedora 45 moved to
+// OpenSSL 4 while the runner's .NET loads libssl.so.3.
+var fedoraPackages = map[string]string{
+	"libicuuc.so": "libicu", "libgssapi_krb5.so.2": "krb5-libs", "libz.so.1": "zlib-ng-compat", "libssl.so.3": "openssl3-libs",
+	"uidmap": "shadow-utils", "dbus-user-session": "dbus-daemon",
+}
+
+// dependencyAdvice tells a non-apt system what to install: shared libraries by
+// file name (package names differ between distributions), tools by package,
+// and on Fedora the exact dnf command.
+func dependencyAdvice(missing, libraries []string, fedora bool) string {
+	var needs, dnf []string
+	sort.Strings(libraries)
+	for _, so := range libraries {
+		needs = append(needs, so)
+		dnf = append(dnf, fedoraPackages[so])
+	}
+	for _, pkg := range missing {
+		if !slices.ContainsFunc(libraries, func(so string) bool { return linuxLibraries[so][0] == pkg }) {
+			needs = append(needs, pkg)
+			dnf = append(dnf, cmp.Or(fedoraPackages[pkg], pkg))
+		}
+	}
+	if fedora {
+		return "the runner needs " + strings.Join(needs, ", ") + "; install them with: sudo dnf install " + strings.Join(dnf, " ")
+	}
+	return "the runner needs " + strings.Join(needs, ", ") + "; install the packages that provide them with your package manager (automatic installation supports apt-based systems)"
+}
+
 // MissingDependencies names the missing runtime libraries by their package
 // family; InstallDependencies resolves them to this release's apt packages.
 func (linuxHost) MissingDependencies(req *Request) ([]string, error) {
@@ -785,10 +863,11 @@ func (linuxHost) MissingDependencies(req *Request) ([]string, error) {
 	if err != nil {
 		return nil, errors.New("could not read the shared library cache")
 	}
-	var missing []string
+	var missing, libraries []string
 	for so, pkgs := range linuxLibraries {
 		if !strings.Contains(string(cache), so) {
 			missing = append(missing, pkgs[0])
+			libraries = append(libraries, so)
 		}
 	}
 	if _, err := os.Stat("/usr/bin/setfacl"); err != nil {
@@ -814,7 +893,7 @@ func (linuxHost) MissingDependencies(req *Request) ([]string, error) {
 	sort.Strings(missing)
 	if len(missing) > 0 {
 		if _, err := os.Stat("/usr/bin/apt-get"); err != nil {
-			return missing, fmt.Errorf("install %s with your package manager; automatic installation supports apt-based systems", strings.Join(missing, ", "))
+			return missing, errors.New(dependencyAdvice(missing, libraries, exists("/etc/fedora-release")))
 		}
 	}
 	return missing, nil

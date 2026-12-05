@@ -13,6 +13,7 @@ desktop="$output/ghrunner-desktop_${version}_fedora${release}_${architecture}.rp
 for package in "$cli" "$desktop"; do
     test "$(rpm -qp --qf '%{VERSION}' "$package")" = "${version/-/\~}"
     rpm -qp --requires "$package" | grep -q sqlcipher
+    grep -qx libicu <<<"$(rpm -qp --recommends "$package")"
 done
 if rpm -q ghrunner-cli ghrunner-desktop >/dev/null 2>&1; then
     echo "Run package tests on a host without ghrunner packages" >&2

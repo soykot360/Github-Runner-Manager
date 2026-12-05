@@ -1,6 +1,8 @@
 package runners
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,5 +59,39 @@ func TestOutboundCovers(t *testing.T) {
 	}
 	if outboundCovers("meta skuid != 9990 accept", 999) || outboundCovers("meta skuid != { 998, 1999 } accept", 999) {
 		t.Fatal("another uid taken for this one")
+	}
+}
+
+func TestDependencyAdvice(t *testing.T) {
+	missing, libraries := []string{"acl", "libicu", "libssl3t64", "uidmap"}, []string{"libssl.so.3", "libicuuc.so"}
+	if got, want := dependencyAdvice(missing, libraries, true),
+		"the runner needs libicuuc.so, libssl.so.3, acl, uidmap; install them with: sudo dnf install libicu openssl3-libs acl shadow-utils"; got != want {
+		t.Errorf("Fedora advice:\n got %s\nwant %s", got, want)
+	}
+	if got := dependencyAdvice(missing, libraries, false); strings.Contains(got, "libssl3t64") || !strings.Contains(got, "libssl.so.3") {
+		t.Errorf("other systems must be told the library, not a Debian package: %s", got)
+	}
+}
+
+func TestOtherRootlesskitProfile(t *testing.T) {
+	dir := t.TempDir()
+	ours := filepath.Join(dir, "github-runner-manager-rootlesskit")
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("github-runner-manager-rootlesskit", "\"/usr/bin/rootlesskit\" flags=(unconfined) {\n  userns,\n}\n")
+	write("firefox", "profile firefox /usr/lib/firefox/firefox flags=(unconfined) {\n  userns,\n}\n")
+	if err := os.Mkdir(filepath.Join(dir, "abstractions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if otherRootlesskitProfile(dir, ours) {
+		t.Fatal("only our own profile names rootlesskit")
+	}
+	// What Ubuntu 24.04+ ships in /etc/apparmor.d/rootlesskit.
+	write("rootlesskit", "profile rootlesskit /usr/bin/rootlesskit flags=(unconfined) {\n  userns,\n}\n")
+	if !otherRootlesskitProfile(dir, ours) {
+		t.Fatal("the distribution's rootlesskit profile was not found")
 	}
 }

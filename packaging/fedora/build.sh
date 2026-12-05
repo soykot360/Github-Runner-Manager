@@ -65,5 +65,8 @@ SPEC
     install -m644 "$work"/rpm/RPMS/*/"$name"-*.rpm "$dist/${name}_${version}_fedora${release}_${architecture}.rpm"
 }
 
-make_package ghrunner-cli ghrunner 'GitHub Runner Manager command-line interface' gnome-keyring
-make_package ghrunner-desktop ghrunner-desktop 'GitHub Runner Manager desktop application' 'gnome-keyring, polkit'
+# What the .NET-based Actions runner (it loads libssl.so.3, not Fedora 45's OpenSSL 4) and folder
+# grants need; on apt systems the app installs these itself.
+runner='libicu, krb5-libs, openssl3-libs, zlib-ng-compat, acl'
+make_package ghrunner-cli ghrunner 'GitHub Runner Manager command-line interface' "gnome-keyring, $runner"
+make_package ghrunner-desktop ghrunner-desktop 'GitHub Runner Manager desktop application' "gnome-keyring, polkit, $runner"
