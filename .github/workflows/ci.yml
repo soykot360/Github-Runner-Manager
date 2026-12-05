@@ -314,6 +314,82 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+  fedora:
+    name: Fedora RPM packages (${{ matrix.arch }})
+    # Reuses the dependency notices the Ubuntu build of the same commit collected.
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-26.04, arch: amd64}
+          - {os: ubuntu-26.04-arm, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    container:
+      image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      # WebKit's sandbox (bubblewrap) needs user namespaces to start the desktop in the install test.
+      options: --privileged
+    steps:
+      - name: Install Fedora build and test packages
+        run: dnf -y install git tar gcc pkgconf-pkg-config sqlcipher sqlcipher-devel gtk4-devel webkitgtk6.0-devel rpm-build desktop-file-utils gnome-keyring dbus-daemon xorg-x11-server-Xvfb xdotool util-linux
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Build desktop assets
+        working-directory: desktop/ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Build on Fedora
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p dist
+          go build -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o dist/ghrunner ./cmd/ghrunner
+          go build -tags desktop,production -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o dist/ghrunner-desktop ./desktop
+          test "$(./dist/ghrunner version)" = "$APP_VERSION"
+          go test -count=1 ./internal/state ./internal/accounts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-binaries-${{ matrix.os }}
+          path: ${{ runner.temp }}/ubuntu
+      - name: Build and test RPM packages
+        shell: bash
+        run: |
+          cp "$RUNNER_TEMP/ubuntu/third-party-notices.tar.gz" dist/
+          bash packaging/fedora/build.sh dist
+          bash packaging/fedora/test-install.sh dist "$APP_VERSION"
+      - name: Generate preview checksums and SBOMs
+        shell: bash
+        run: |
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json dist/ghrunner
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json dist/ghrunner-desktop
+          npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
+          {
+            printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
+            go version
+            sqlcipher :memory: 'PRAGMA cipher_version;'
+            grep -E '^(NAME|VERSION_ID)=' /etc/os-release
+          } > dist/BUILDINFO.txt
+          rm dist/ghrunner dist/ghrunner-desktop
+          (cd dist && sha256sum -- * > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-binaries-fedora-45-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
   security:
     name: Vulnerability and workflow checks
     runs-on: ubuntu-24.04
@@ -390,16 +466,17 @@ jobs:
   gate:
     name: CI passed
     if: always()
-    needs: [native, security, ui]
+    needs: [native, fedora, security, ui]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Reject failed, cancelled or skipped checks
         env:
           NATIVE: ${{ needs.native.result }}
+          FEDORA: ${{ needs.fedora.result }}
           SECURITY: ${{ needs.security.result }}
           UI: ${{ needs.ui.result }}
-        run: test "$NATIVE" = success && test "$SECURITY" = success && test "$UI" = success
+        run: test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$UI" = success
   attest-preview:
     name: Attest preview artifacts
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'
@@ -419,7 +496,7 @@ jobs:
       - name: Verify artifact checksums
         shell: bash
         run: |
-          for platform in ubuntu-26.04 ubuntu-26.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel; do
+          for platform in ubuntu-26.04 ubuntu-26.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel fedora-45-amd64 fedora-45-arm64; do
             (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
           done
       - id: attest

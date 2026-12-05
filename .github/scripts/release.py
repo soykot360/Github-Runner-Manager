@@ -21,6 +21,8 @@ PLATFORMS = {
     "windows-11-arm": "windows_arm64",
     "macos-26": "macos_arm64",
     "macos-26-intel": "macos_amd64",
+    "fedora-45-amd64": "fedora45_amd64",
+    "fedora-45-arm64": "fedora45_arm64",
 }
 COMMON = {"BUILDINFO.txt", "cli.cdx.json", "desktop-go.cdx.json", "desktop-npm.cdx.json", "third-party-notices.tar.gz"}
 SOURCE = "refs/heads/production"
@@ -105,6 +107,8 @@ def packages(platform, version):
     family, arch = platform.split("_")
     if family == "linux":
         return {f"ghrunner-{part}_{version}_{arch}.{ext}" for part in ("desktop", "cli") for ext in ("deb", "tar.gz")}
+    if family.startswith("fedora"):
+        return {f"ghrunner-{part}_{version}_{platform}.rpm" for part in ("desktop", "cli")}
     if family == "macos":
         return {f"ghrunner-desktop_{version}_{platform}.dmg", f"ghrunner-cli_{version}_{platform}.tar.gz"}
     archives = {f"ghrunner-portable_{version}_{platform}.zip", f"ghrunner-cli_{version}_{platform}.zip"}

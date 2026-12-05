@@ -66,8 +66,25 @@ sudo apt remove ghrunner-desktop ghrunner-cli
 
 The CLI DEB also works as the standalone headless package. Account access
 requires Secret Service in the user's session. Portable Linux archives use
-the matching Ubuntu system libraries. Debian and RPM distributions require
-separate native validation.
+the matching Ubuntu system libraries. Other Debian-based distributions
+require separate native validation.
+
+## Fedora 45
+
+Choose both RPMs for your architecture, `amd64` or `arm64`. They are built on
+Fedora 45 against its own GTK, WebKitGTK and SQLCipher packages, and CI
+installs, starts, reinstalls and removes them on Fedora 45.
+
+```sh
+sudo dnf install ./ghrunner-cli_*_fedora45_*.rpm ./ghrunner-desktop_*_fedora45_*.rpm
+ghrunner version
+ghrunner doctor
+sudo dnf remove ghrunner-desktop ghrunner-cli
+```
+
+Update with `dnf` from a newer release: the in-app updater supports the
+Ubuntu, macOS and Windows packages only and reports Fedora as unsupported.
+Other RPM distributions require separate native validation.
 
 ## Windows
 
