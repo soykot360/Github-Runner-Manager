@@ -3,6 +3,7 @@
 package runners
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -188,3 +189,8 @@ func secureDir(path string, a Account, created bool) error {
 func ownerOf(fs.FileInfo) int { return -1 }
 
 var errNotLocal = errors.New("use a local account of this computer, not a domain or Microsoft account")
+
+// Windows has no sudo: only administrators can authorize the helper, and the
+// access policy narrows or widens what each of them may do.
+func sudoersPath() string                               { return "" }
+func applySudoers(context.Context, []AccessGrant) error { return nil }

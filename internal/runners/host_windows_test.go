@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDACLParts(t *testing.T) {
@@ -119,14 +120,16 @@ func TestWindowsHostAccount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "who.cmd"), []byte("@echo user=%USERNAME% token=%GHRM_T%\r\n@whoami\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.RunAs(context.Background(), a, work, []string{"GHRM_T=passed"}, "who.cmd", "arg one")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	out, err := h.RunAs(ctx, a, work, []string{"GHRM_T=passed"}, "who.cmd", "arg one")
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	if !strings.Contains(strings.ToLower(out), strings.ToLower(`\`+name)) || !strings.Contains(out, "token=passed") {
 		t.Fatalf("RunAs did not run as %s with the given environment: %q", name, out)
 	}
-	if _, err := h.RunAs(context.Background(), a, work, nil, "who.cmd", "a&b%PATH%"); err == nil {
+	if _, err := h.RunAs(ctx, a, work, nil, "who.cmd", "a&b%PATH%"); err == nil {
 		t.Fatal("an argument cmd.exe would expand must be refused")
 	}
 	if busy, err := h.Busy(&Record{Request: Request{Name: "none"}}, a); err != nil || busy {

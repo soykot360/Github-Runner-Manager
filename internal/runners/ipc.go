@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // HelperRequest is the only input the privileged helper accepts. Each field is
@@ -23,6 +24,8 @@ type HelperRequest struct {
 	Remove  *RemoveOptions `json:"remove,omitempty"`
 	Lines   int            `json:"lines,omitempty"`
 	Runner  string         `json:"runner_version,omitempty"` // update: the official version to install
+	Role    string         `json:"role,omitempty"`           // access: admin, operator, auditor or viewer
+	Kind    string         `json:"kind,omitempty"`           // access: user or group
 }
 
 // HelperResult is the helper's final answer.
@@ -38,7 +41,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 3
+const helperProtocol = 4
 
 // maxRequest bounds a helper request; the largest real one is a few kilobytes.
 const maxRequest = 1 << 20
@@ -52,7 +55,7 @@ func exchange(conn io.ReadWriter, req HelperRequest, progress Progress) (HelperR
 		return HelperResult{}, err
 	}
 	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	scanner.Buffer(make([]byte, 64<<10), 32<<20)
 	for scanner.Scan() {
 		var m message
 		if err := json.Unmarshal(scanner.Bytes(), &m); err != nil {
@@ -87,8 +90,19 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			result = HelperResult{Error: "the helper hit an internal error; nothing further was changed"}
 		}
 	}()
-	var err error
+	requester := owner
+	owner, err := authorize(h, req, owner) // 0 when a role reaches every runner
+	if err != nil {
+		result.Error = err.Error()
+		_ = recordAudit(req, requester, result)
+		return result
+	}
 	switch req.Op {
+	case "access":
+		var v AccessView
+		v, err = changeAccess(ctx, h, req.Action, req.Role, req.Kind, req.Name)
+		data, _ := json.Marshal(v)
+		result.Text = string(data)
 	case "install":
 		if req.Request == nil {
 			return HelperResult{Error: "missing runner settings"}
@@ -109,6 +123,8 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":
 		result.Text, err = Logs(h, req.Name, req.Lines, owner)
+	case "audit":
+		result.Text, err = auditText(req.Action, req.Lines)
 	case "deps":
 		var missing []string
 		if missing, err = h.MissingDependencies(nil); err == nil && len(missing) > 0 {
@@ -123,6 +139,9 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		if req.Remove != nil {
 			result.Error = Redact(result.Error, req.Remove.Token)
 		}
+	}
+	if err := recordAudit(req, requester, result); err != nil {
+		result.Error = strings.TrimSpace(result.Error + " The audit trail could not record this: " + err.Error())
 	}
 	return result
 }
