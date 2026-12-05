@@ -70,7 +70,7 @@ func TestExtractStaysInside(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dest, "bin", "node")); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0) { // Windows reports synthetic modes; ACLs protect the store there
 		t.Fatalf("stripped, never group- or world-writable: %v %v", info, err)
 	}
-	if target, _ := os.Readlink(filepath.Join(dest, "bin", "npm")); target != "../lib/npm.js" {
+	if target, _ := os.Readlink(filepath.Join(dest, "bin", "npm")); target != filepath.FromSlash("../lib/npm.js") {
 		t.Fatalf("in-tree link: %q", target)
 	}
 	for _, bad := range [][]member{
