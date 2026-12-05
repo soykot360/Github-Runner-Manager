@@ -179,6 +179,7 @@ export const api = {
   changeToolchain: (request: ToolRequest) => Call.ByName(service + '.ChangeToolchain', request) as NativeCall<ToolState>,
   audit: (action: string, limit: number) => Call.ByName(service + '.Audit', action, limit) as Promise<string>,
   access: (action: string, role: string, kind: string, name: string) => Call.ByName(service + '.Access', action, role, kind, name) as Promise<AccessView>,
+  exportFleet: () => Call.ByName(service + '.ExportFleet') as Promise<string>,
   planFleet: (text: string) => Call.ByName(service + '.PlanFleet', text) as Promise<FleetChange[]>,
   applyFleet: (text: string, accountID: string, force: boolean) => Call.ByName(service + '.ApplyFleet', text, accountID, force) as NativeCall<FleetChange[]>,
   workflowRuns: (accountID: string, host: string, repository: string, status: string) =>

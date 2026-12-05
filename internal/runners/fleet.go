@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"slices"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 )
 
@@ -51,8 +53,25 @@ func strictDecode(data []byte, v any) error {
 	return nil
 }
 
-// ParseFleet reads a fleet file into complete, validated requests.
+// fleetJSON accepts JSON or YAML; YAML is turned into JSON so the same
+// strict decoding (unknown fields refused) applies to both.
+func fleetJSON(data []byte) ([]byte, error) {
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && trimmed[0] == '{' {
+		return data, nil
+	}
+	var v any
+	if err := yaml.Unmarshal(data, &v); err != nil {
+		return nil, err
+	}
+	return json.Marshal(v)
+}
+
+// ParseFleet reads a fleet file (JSON or YAML) into complete, validated requests.
 func ParseFleet(data []byte) ([]Request, bool, error) {
+	data, err := fleetJSON(data)
+	if err != nil {
+		return nil, false, fmt.Errorf("fleet file: %w", err)
+	}
 	var f fleetFile
 	if err := strictDecode(data, &f); err != nil {
 		return nil, false, fmt.Errorf("fleet file: %w", err)
@@ -206,4 +225,18 @@ func applyChange(ctx context.Context, c FleetChange, account func(context.Contex
 		err = errors.New("unknown fleet action " + c.Action)
 	}
 	return err
+}
+
+// ExportFleet writes the managed runners as a fleet file that plans as
+// unchanged on this computer.
+func ExportFleet(have []*Record) ([]byte, error) {
+	f := struct {
+		Runners []Request `json:"runners"`
+	}{Runners: []Request{}}
+	for _, rec := range have {
+		r := rec.Request
+		r.Adopt = ""
+		f.Runners = append(f.Runners, r)
+	}
+	return json.MarshalIndent(f, "", "  ")
 }

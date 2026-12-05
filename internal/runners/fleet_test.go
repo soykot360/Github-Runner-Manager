@@ -72,3 +72,29 @@ func TestApplyFleetRefusesConflicts(t *testing.T) {
 		t.Fatalf("failures are reported per step: %+v %v", res, err)
 	}
 }
+
+func TestFleetYAMLAndExport(t *testing.T) {
+	yamlFile := "defaults:\n  url: https://github.com/acme\n  labels: [build]\nrunners:\n  - name: y-01\n  - name: y-02\n    docker: true\n"
+	want, _, err := ParseFleet([]byte(yamlFile))
+	if err != nil || len(want) != 2 || !want[1].Docker || want[0].Labels[0] != "build" {
+		t.Fatalf("yaml: %+v %v", want, err)
+	}
+	if _, _, err := ParseFleet([]byte("runners:\n  - name: y-01\n    url: https://github.com/acme\n    lables: [x]\n")); err == nil || !strings.Contains(err.Error(), "lables") {
+		t.Fatalf("yaml typos are refused like JSON ones: %v", err)
+	}
+	have := []*Record{{Request: want[0]}, {Request: want[1]}}
+	have[0].Request.Adopt = "/old/runner"
+	data, err := ExportFleet(have)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := ParseFleet(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range PlanFleet(again, false, have) {
+		if c.Action != "unchanged" {
+			t.Fatalf("an export plans as unchanged: %+v", c)
+		}
+	}
+}

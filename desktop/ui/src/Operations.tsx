@@ -327,9 +327,10 @@ function FleetPanel({ profile }: { profile: string }) {
   return <section className="ops-panel" aria-labelledby="fleet-heading">
     <h2 id="fleet-heading" className="section-heading">Fleet</h2>
     <p>Describe this computer’s runners: <code>defaults</code> is a template every runner starts from and each entry overrides it. Plan shows the difference; nothing changes until you apply.</p>
-    <TextArea id="fleet-text" labelText="Fleet file (JSON)" rows={10} value={text} onChange={(event) => { setText(event.target.value); setPlan(undefined); }} />
+    <TextArea id="fleet-text" labelText="Fleet file (JSON or YAML)" rows={10} value={text} onChange={(event) => { setText(event.target.value); setPlan(undefined); }} />
     <div className="button-row">
       <Button size="sm" kind="secondary" disabled={!!op.busy} onClick={() => op.run('Planning…', async () => setPlan(await api.planFleet(text)))}>Plan</Button>
+      <Button size="sm" kind="tertiary" disabled={!!op.busy} onClick={() => op.run('Reading runners…', async () => { setText(await api.exportFleet()); setPlan(undefined); })}>Load this computer’s runners</Button>
       <Button size="sm" disabled={!plan || !pending.length || conflicts || !profile || !!op.busy} onClick={() => setConfirming(true)}>Apply {pending.length} changes</Button>
     </div>
     {plan && !profile && pending.length > 0 && <p className="helper">Choose an account: it registers, relabels and unregisters runners.</p>}

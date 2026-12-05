@@ -13,7 +13,7 @@ import (
 
 func fleetCommand(profile *string) *cobra.Command {
 	cmd := &cobra.Command{Use: "fleet", Short: "Declare this computer's runners in a file; plan and apply the difference",
-		Long: `A fleet file is JSON: "defaults" is a template every runner starts from,
+		Long: `A fleet file is JSON or YAML: "defaults" is a template every runner starts from,
 each entry in "runners" overrides it, "url" may stand in for "target", and
 "prune": true removes managed runners the file does not list.
 
@@ -80,6 +80,19 @@ labels, groups and unregistering.`}
 		}}
 	apply.Flags().BoolVar(&force, "force", false, "Go ahead while a job may be running; it is cancelled")
 	apply.Flags().BoolVarP(&yes, "yes", "y", false, "Apply without asking")
-	cmd.AddCommand(plan, apply)
+	export := &cobra.Command{Use: "export", Short: "Print this computer's managed runners as a fleet file", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			have, err := runners.List()
+			if err != nil {
+				return err
+			}
+			data, err := runners.ExportFleet(have)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			return err
+		}}
+	cmd.AddCommand(plan, apply, export)
 	return cmd
 }

@@ -164,6 +164,16 @@ func (c *Console) PlanFleet(text string) ([]runners.FleetChange, error) {
 	return runners.PlanFleet(want, prune, have), nil
 }
 
+// ExportFleet returns this computer's managed runners as a fleet file.
+func (c *Console) ExportFleet() (string, error) {
+	have, err := runners.List()
+	if err != nil {
+		return "", err
+	}
+	data, err := runners.ExportFleet(have)
+	return string(data), err
+}
+
 // ApplyFleet plans the file again and applies it with the account.
 func (c *Console) ApplyFleet(ctx context.Context, text, accountID string, force bool) ([]runners.FleetChange, error) {
 	if accountID == "" {
