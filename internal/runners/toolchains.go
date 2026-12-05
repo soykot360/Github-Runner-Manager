@@ -329,7 +329,7 @@ func postInstall(ctx context.Context, c toolchain.Catalog, tree string) error {
 		_ = os.Remove(filepath.Join(tree, name))
 	}
 	if out, err := exec.CommandContext(ctx, py, "-m", "ensurepip", "--default-pip").CombinedOutput(); err != nil {
-		return fmt.Errorf("installing pip into Python: %s", tail(string(out), 3))
+		return fmt.Errorf("installing pip into Python: %s", failure(string(out), err))
 	}
 	return nil
 }
@@ -353,12 +353,12 @@ func (t *toolRun) attach(rec *Record, s *StoredTool, copyIt bool) error {
 		mode = "copy"
 	}
 	if out, err := runAsScript(t.ctx, t.h, acct, mode, dst, s.Path); err != nil {
-		return fmt.Errorf("adding %s %s to %s: %s", t.cat.Name(), s.Version, rec.Request.Name, tail(out, 3))
+		return fmt.Errorf("adding %s %s to %s: %s", t.cat.Name(), s.Version, rec.Request.Name, failure(out, err))
 	}
 	bin, args := t.cat.Binary(platform())
 	out, err := t.h.RunAs(t.ctx, acct, rec.Request.WorkspaceFor(), nil, filepath.Join(dst, filepath.FromSlash(bin)), args...)
 	if err != nil {
-		return fmt.Errorf("%s %s does not run as %s: %s", t.cat.Name(), s.Version, acct.Name, tail(out, 3))
+		return fmt.Errorf("%s %s does not run as %s: %s", t.cat.Name(), s.Version, acct.Name, failure(out, err))
 	}
 	verified := strings.TrimSpace(firstLine(out))
 	t.st.Attached = slices.DeleteFunc(t.st.Attached, func(a AttachedTool) bool {
@@ -376,7 +376,7 @@ func (t *toolRun) detach(rec *Record, version, arch string) error {
 	}
 	dst := filepath.Join(toolCache(rec), t.cat.CacheName(), version, arch)
 	if out, err := runAsScript(t.ctx, t.h, acct, "remove", dst, ""); err != nil {
-		return fmt.Errorf("removing %s %s from %s: %s", t.cat.Name(), version, rec.Request.Name, tail(out, 3))
+		return fmt.Errorf("removing %s %s from %s: %s", t.cat.Name(), version, rec.Request.Name, failure(out, err))
 	}
 	t.st.Attached = slices.DeleteFunc(t.st.Attached, func(a AttachedTool) bool {
 		return a.Runner == rec.Request.Name && a.Tool == t.cat.Name() && a.Version == version && a.Arch == arch

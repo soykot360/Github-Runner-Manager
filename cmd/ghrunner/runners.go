@@ -565,7 +565,10 @@ that long. Run it under a process manager to keep it going.`,
 			if err != nil {
 				return err
 			}
-			rec, err = runners.SuperviseJIT(cmd.Context(), args[0], client.BearerToken, jitJobs, printStep(cmd))
+			// The supervisor runs for long: its waiting notes show it is alive.
+			rec, err = runners.SuperviseJIT(cmd.Context(), args[0], client.BearerToken, jitJobs, func(s runners.Step) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "[%s] %s %s\n", s.Status, s.Name, s.Detail)
+			})
 			if err != nil {
 				return incomplete(rec, err)
 			}

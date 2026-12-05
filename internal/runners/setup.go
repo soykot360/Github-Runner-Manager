@@ -928,6 +928,15 @@ func firstSet(a, b string) string {
 	return b
 }
 
+// failure explains a failed command: its last lines, or the error when it
+// printed nothing (it may not have started at all).
+func failure(out string, err error) string {
+	if t := tail(out, 3); t != "" {
+		return t
+	}
+	return err.Error()
+}
+
 func tail(text string, n int) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	if len(lines) > n {

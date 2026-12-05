@@ -114,6 +114,9 @@ func Supervise(ctx context.Context, h Host, name, token string, jobs int, owner 
 		id := RemoteID(&cfg.Runner)
 		files, err := decodeJIT(cfg.Encoded)
 		if err == nil {
+			files[".credentials_rsaparams"], err = protectRunnerKey(files[".credentials_rsaparams"])
+		}
+		if err == nil {
 			err = placeRegistration(rec, acct, files)
 		}
 		if err == nil {

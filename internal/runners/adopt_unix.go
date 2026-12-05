@@ -44,3 +44,6 @@ func removeForeignService(h Host, dir, recorded string) (string, error) {
 	}
 	return "Removed its LaunchAgent " + label, nil
 }
+
+// protectRunnerKey is a no-op: the runner reads its key file as is here.
+func protectRunnerKey(key []byte) ([]byte, error) { return key, nil }

@@ -21,5 +21,6 @@ func runAsScript(ctx context.Context, h Host, a Account, mode, dst, src string) 
 		"remove": clear,
 	}[mode]
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
-	return h.RunAs(ctx, a, filepath.Dir(dst), nil, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; "+script)
+	// The script creates dst's folder, so it cannot start in it.
+	return h.RunAs(ctx, a, os.Getenv("SystemRoot"), nil, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; "+script)
 }
