@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -183,17 +184,57 @@ func TestWindowsHostAccount(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(store, "node.txt")); err != nil {
 		t.Fatalf("removing the copy deleted the shared copy: %v", err)
 	}
-	// Removal force-unloads the account's hives; loaded or not, it must succeed.
+	// Removal force-unloads the account's hives: not loaded, and loaded with a
+	// key held open, as the service manager leaves a stopped runner's profile.
 	if err := unloadHives(a.SID); err != nil {
-		t.Fatal(err)
+		t.Fatalf("no hive loaded: %v", err)
 	}
-	var hive windows.Handle
-	key, _ := windows.UTF16PtrFromString(a.SID)
-	if err := windows.RegOpenKeyEx(windows.HKEY_USERS, key, 0, windows.KEY_READ, &hive); err == nil {
-		windows.RegCloseKey(hive)
-		t.Fatal("the account's hive is still loaded")
+	held := loadProfile(t, a)
+	if err := unloadHives(a.SID); err != nil {
+		t.Fatalf("held hive: %v", err)
+	}
+	windows.RegCloseKey(held)
+	for _, hive := range []string{a.SID, a.SID + "_Classes"} {
+		var k windows.Handle
+		p, _ := windows.UTF16PtrFromString(hive)
+		if err := windows.RegOpenKeyEx(windows.HKEY_USERS, p, 0, windows.KEY_READ, &k); err == nil {
+			windows.RegCloseKey(k)
+			t.Fatalf("HKU\\%s is still loaded", hive)
+		}
 	}
 	if busy, err := h.Busy(&Record{Request: Request{Name: "none"}}, a); err != nil || busy {
 		t.Fatalf("busy %v %v", busy, err)
 	}
+}
+
+// loadProfile loads an account's profile as the service manager does for a
+// runner service, and returns a key held open in its hive.
+func loadProfile(t *testing.T, a Account) windows.Handle {
+	t.Helper()
+	pw, err := newPassword(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := logonService(a.Name, pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer token.Close()
+	name, _ := windows.UTF16PtrFromString(a.Name)
+	info := struct {
+		Size, Flags                                        uint32
+		UserName, ProfilePath, DefaultPath, Server, Policy *uint16
+		Profile                                            windows.Handle
+	}{Flags: 1, UserName: name} // PROFILEINFOW, PI_NOUI
+	info.Size = uint32(unsafe.Sizeof(info))
+	if r, _, err := userenv.NewProc("LoadUserProfileW").Call(uintptr(token), uintptr(unsafe.Pointer(&info))); r == 0 {
+		t.Fatalf("LoadUserProfile: %v", err)
+	}
+	var k windows.Handle
+	p, _ := windows.UTF16PtrFromString(a.SID + `\Software`)
+	if err := windows.RegOpenKeyEx(windows.HKEY_USERS, p, 0, windows.KEY_READ, &k); err != nil {
+		t.Fatalf("the loaded profile has no Software key: %v", err)
+	}
+	// The profile handle is left open on purpose: it holds the hive too.
+	return k
 }

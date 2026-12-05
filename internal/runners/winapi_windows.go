@@ -412,16 +412,28 @@ func unloadHives(sid string) error {
 		return fmt.Errorf("unload the profile of %s: %w", sid, err)
 	}
 	defer restore()
-	for _, key := range []string{`\Registry\User\` + sid + "_Classes", `\Registry\User\` + sid} {
-		name, err := windows.NewNTUnicodeString(key)
+	for _, hive := range []string{sid + "_Classes", sid} {
+		// Windows answers "invalid parameter" for a hive that is not loaded,
+		// as for real mistakes, so only loaded ones are unloaded.
+		var k windows.Handle
+		p, err := windows.UTF16PtrFromString(hive)
+		if err != nil {
+			return err
+		}
+		if err := windows.RegOpenKeyEx(windows.HKEY_USERS, p, 0, windows.KEY_READ, &k); errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("unload the profile of %s: %w", sid, err)
+		}
+		windows.RegCloseKey(k)
+		name, err := windows.NewNTUnicodeString(`\Registry\User\` + hive)
 		if err != nil {
 			return err
 		}
 		oa := windows.OBJECT_ATTRIBUTES{ObjectName: name, Attributes: windows.OBJ_CASE_INSENSITIVE}
 		oa.Length = uint32(unsafe.Sizeof(oa))
-		r, _, _ := procNtUnloadKey2.Call(uintptr(unsafe.Pointer(&oa)), regForceUnload)
-		if st := windows.NTStatus(r); st != 0 && st != windows.STATUS_OBJECT_NAME_NOT_FOUND {
-			return fmt.Errorf("unload the profile of %s: %w", sid, st)
+		if r, _, _ := procNtUnloadKey2.Call(uintptr(unsafe.Pointer(&oa)), regForceUnload); r != 0 {
+			return fmt.Errorf("unload the profile of %s: %w", sid, windows.NTStatus(r))
 		}
 	}
 	return nil
