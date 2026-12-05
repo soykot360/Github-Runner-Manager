@@ -17,7 +17,17 @@ uses only the CLI to set up runners, and real jobs to check them:
 | JIT runner | `runner jit NAME --jobs 1` registers a single-use runner, serves one job and exits; the registration is gone |
 
 It runs on Ubuntu 26.04 (x64, ARM64), Windows Server 2025, Windows 11 ARM64
-and macOS 26 (Apple Silicon, Intel). On macOS and Linux the CLI runs in a
+and macOS 26 (Apple Silicon, Intel). Two more jobs run on Ubuntu 26.04 x64:
+
+| Job | What must hold |
+| --- | --- |
+| Recovery and upgrades | Update to another official runner version and roll back, GitHub reporting each version; `runner repair` restores a deleted service; a setup stopped after the package step finishes when the same command runs again; `runner adopt` takes over a runner configured by hand with `config.sh` |
+| Privilege and permissions | A job can read a `--read` folder but not write it, write a `--write` folder, cannot read an ungranted folder, runs rootless Docker with container root mapped to an unprivileged user, and reaches HTTPS but not SSH with `--outbound web`; after removal every folder's ACL is exactly as before (including an entry another tool set) and no firewall table is left |
+
+The privilege job installs `docker-ce-rootless-extras` from Docker's signed
+apt repository, as [runner capabilities](runner-capabilities.md) asks of users.
+
+On macOS and Linux the CLI runs in a
 terminal and authorizes with `sudo`, as a person would; GitHub-hosted Windows
 machines run it elevated, so the UAC prompt and the helper pipe are not part
 of this run (the Windows host test in CI covers the runner account itself).
@@ -43,8 +53,7 @@ contains a token or key (the transcript is filtered and Actions masks secrets).
 ## Not yet covered
 
 A stable release also requires these jobs (`release.py`), which do not exist
-yet, so stable releases stay blocked: native lifecycle on Fedora 45,
-*Privilege and permissions* (folder grants, Docker, outbound limit, ACL
-restore), *Recovery and upgrades* (update, rollback, repair, adopt, resuming an
-interrupted setup) and *Enterprise acceptance* (enterprise runners and GitHub
-Enterprise Server, which need an enterprise account).
+yet, so stable releases stay blocked: native lifecycle on Fedora 45 and
+*Enterprise acceptance* (enterprise runners and GitHub Enterprise Server, which
+need an enterprise account). Recovery and privilege checks run on Linux only;
+macOS and Windows have unit and host tests for them, not live ones.

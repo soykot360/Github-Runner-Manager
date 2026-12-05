@@ -58,7 +58,7 @@ jobs:
           echo "::error::no CI run for $SHA finished in time"
           exit 1
   native:
-    name: Native lifecycle (${{ matrix.os }})
+    name: ${{ matrix.name || format('Native lifecycle ({0})', matrix.os) }}
     needs: build
     environment: acceptance
     strategy:
@@ -71,6 +71,8 @@ jobs:
           - {os: windows-11-arm, id: wa}
           - {os: macos-26, id: ma}
           - {os: macos-26-intel, id: mx}
+          - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
+          - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -100,6 +102,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gnome-keyring dbus "$RUNNER_TEMP"/packages/ghrunner-cli_*.deb
           echo "CLI=/usr/bin/ghrunner" >> "$GITHUB_ENV"
+      - name: Install Docker's rootless tools as documented
+        if: matrix.suite == 'privilege'
+        run: |
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$RUNNER_TEMP/docker.asc"
+          grep -q '^fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:' <<<"$(gpg --show-keys --with-colons "$RUNNER_TEMP/docker.asc")"
+          sudo install -D -m 644 "$RUNNER_TEMP/docker.asc" /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+            | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y "docker-ce-rootless-extras=$(dpkg-query -W -f='${Version}' docker-ce)"
       - name: Install the macOS CLI as documented
         if: runner.os == 'macOS'
         run: |
@@ -136,13 +148,14 @@ jobs:
           ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
           ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
           PREFIX: ${{ matrix.id }}${{ github.run_number }}
+          SUITE: ${{ matrix.suite || 'native' }}
         run: |
           dbus-run-session -- bash -e -s <<'SCRIPT'
             export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
             mkdir -m 700 "$XDG_DATA_HOME"
             printf "%s" acceptance-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null
             python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
-              --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence"
+              --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence" --suite "$SUITE"
           SCRIPT
       - name: Set up runners and prove them with jobs (macOS)
         if: runner.os == 'macOS'
