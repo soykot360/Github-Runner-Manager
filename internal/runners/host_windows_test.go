@@ -184,6 +184,23 @@ func TestWindowsHostAccount(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(store, "node.txt")); err != nil {
 		t.Fatalf("removing the copy deleted the shared copy: %v", err)
 	}
+	// The runner's .env names its own tool cache, keeping the other settings.
+	rec := &Record{Request: Request{Name: "envtest"}}
+	if err := os.MkdirAll(InstallDir(rec.Request.Name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := filepath.Join(InstallDir(rec.Request.Name), ".env")
+	if err := os.WriteFile(env, []byte("LANG=C\r\nrunner_tool_cache=C:\\hostedtoolcache\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := pinToolCache(rec, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := os.ReadFile(env); string(got) != "LANG=C\r\nRUNNER_TOOL_CACHE="+toolCache(rec)+"\r\n" {
+		t.Fatalf(".env is %q", got)
+	}
 	// Removal force-unloads the account's hives: not loaded, and loaded with a
 	// key held open, as the service manager leaves a stopped runner's profile.
 	if err := unloadHives(a.SID); err != nil {

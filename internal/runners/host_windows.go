@@ -536,6 +536,28 @@ func readRegular(path string, limit int64) string {
 	return string(data)
 }
 
+// pinToolCache names the runner's own tool cache in its .env, which the runner
+// reads at start. A service inherits the machine's environment, and a
+// RUNNER_TOOL_CACHE set there (GitHub's images set one) would hide the
+// toolchains the manager installed.
+func pinToolCache(r *Record, a Account) error {
+	path := filepath.Join(InstallDir(r.Request.Name), ".env")
+	var lines []string
+	for _, l := range strings.Split(readRegular(path, 1<<16), "\n") {
+		if l = strings.TrimRight(l, "\r"); l != "" && !strings.HasPrefix(strings.ToUpper(l), "RUNNER_TOOL_CACHE=") {
+			lines = append(lines, l)
+		}
+	}
+	lines = append(lines, "RUNNER_TOOL_CACHE="+toolCache(r))
+	_ = os.Remove(path) // never write through a link the runner user left
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.WriteString(strings.Join(lines, "\r\n") + "\r\n")
+	return errors.Join(werr, f.Close(), giveTo(path, a))
+}
+
 func (windowsHost) InstallService(r *Record, a Account) error {
 	sid, err := windows.StringToSid(a.SID)
 	if err != nil {
@@ -550,6 +572,9 @@ func (windowsHost) InstallService(r *Record, a Account) error {
 	}
 	if err := runnerEventSource(); err != nil {
 		return err
+	}
+	if err := pinToolCache(r, a); err != nil {
+		return fmt.Errorf("set the runner's tool cache: %w", err)
 	}
 	m, err := mgr.Connect()
 	if err != nil {
