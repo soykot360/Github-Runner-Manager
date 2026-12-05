@@ -135,7 +135,8 @@ jobs:
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.ACCEPTANCE_APP_ID }}
+          # GitHub accepts the App ID wherever it asks for the client ID ('app-id' is deprecated).
+          client-id: ${{ secrets.ACCEPTANCE_APP_ID }}
           private-key: ${{ secrets.ACCEPTANCE_APP_KEY }}
           owner: Nexping
           repositories: ghrm-acceptance
