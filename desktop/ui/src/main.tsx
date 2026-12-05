@@ -172,6 +172,7 @@ type AccountAction = { kind: 'add' | 'gh' | 'browser' | 'app' } | { kind: 'rotat
 
 function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disabled: boolean }) {
   const [mode, setMode] = useState<'create' | 'restore'>();
+  const [rotating, setRotating] = useState(false);
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -185,6 +186,20 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
     setMode(undefined);
     setPassphrase('');
     setConfirm('');
+  }
+  async function rotateKey() {
+    setRotating(false);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.rotateDatabaseKey();
+      setNotice('The account database now uses a new encryption key.');
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit() {
     if (!mode || !ready || busy) return;
@@ -213,10 +228,15 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
       <div className="toolbar">
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
-        {busy && <InlineLoading description="Processing encrypted profile backup…" />}
+        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setRotating(true)}>Rotate database key</Button>
+        {busy && <InlineLoading description="Updating encrypted profile data…" />}
       </div>
       <ErrorNotice error={error} />
       {notice && <p role="status" className="feedback">{notice}</p>}
+      {rotating && <Dialog size="sm" modalHeading="Rotate database key" primaryButtonText="Rotate key"
+        secondaryButtonText="Cancel" onRequestClose={() => setRotating(false)} onRequestSubmit={() => void rotateKey()}>
+        <p>The local account database is re-encrypted with a new random key, and the key in the operating system vault is replaced. GitHub tokens are not changed. Existing backups keep working: they use their own passphrase.</p>
+      </Dialog>}
       {mode && <Dialog size="sm" modalHeading={label} primaryButtonText="Choose file"
         secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
         onRequestClose={dismiss} onRequestSubmit={() => void submit()}>

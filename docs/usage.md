@@ -91,6 +91,18 @@ GitHub permissions each needs, and what Windows and macOS support.
   rejects conflicting vault entries. Reconnect an imported profile with
   **Rotate** or `ghrunner account rotate ID`. The token must belong to the
   original GitHub identity.
+- Use **Rotate database key** or `ghrunner backup rotate-key` to re-encrypt
+  the local account database with a new random key and replace the key in the
+  OS vault. Tokens and existing backups are unaffected. An interrupted rotation
+  finishes the next time the database opens.
+- Use `ghrunner backup runners state.json` (administrator) to save what the
+  manager knows about the runners on this computer: each runner's journal
+  (settings, what setup created, the folder access it replaced) and the roles.
+  The file holds no secrets and carries a checksum. `ghrunner backup
+  restore-runners state.json` brings back only journals that are missing here
+  for runners still installed here, and the roles when none are set; it never
+  replaces live state. Runner registrations are not in the backup: a runner
+  lost with its computer is set up again.
 - On Linux, unlock the user's Secret Service collection before opening the
   application. The desktop and CLI use the same vault and local state.
 - Treat staged runner working folders as ordinary files on the host. Protect

@@ -69,3 +69,18 @@ test('a token for GitHub Enterprise Server is checked and saved for that host', 
   await dialog.getByRole('button', { name: 'Connect account' }).click();
   await expect.poll(() => added).toEqual([['ghp_enterprise', 'ghe.example.com']]);
 });
+
+test('the database key is rotated only after confirmation', async ({ page }) => {
+  let rotations = 0;
+  await mockBackend(page, { RotateDatabaseKey: () => { rotations++; return null; } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Rotate database key' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rotate database key' });
+  await expect(dialog).toContainText('GitHub tokens are not changed');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(rotations).toBe(0);
+  await page.getByRole('button', { name: 'Rotate database key' }).click();
+  await page.getByRole('dialog', { name: 'Rotate database key' }).getByRole('button', { name: 'Rotate key' }).click();
+  await expect(page.getByRole('status')).toContainText('new encryption key');
+  expect(rotations).toBe(1);
+});

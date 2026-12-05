@@ -67,6 +67,14 @@ func (c *Console) ProfileBackup(ctx context.Context, passphrase string, restore 
 	})
 }
 
+// RotateDatabaseKey re-encrypts the account database with a new key.
+func (c *Console) RotateDatabaseKey(ctx context.Context) error {
+	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
+		return struct{}{}, p.RotateKey()
+	})
+	return err
+}
+
 func (c *Console) Accounts(ctx context.Context) ([]state.Account, error) {
 	return withProfiles(ctx, (*accounts.Profiles).List)
 }

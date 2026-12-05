@@ -26,6 +26,7 @@ type HelperRequest struct {
 	Runner  string         `json:"runner_version,omitempty"` // update: the official version to install
 	Role    string         `json:"role,omitempty"`           // access: admin, operator, auditor or viewer
 	Kind    string         `json:"kind,omitempty"`           // access: user or group
+	Backup  *StateBackup   `json:"backup,omitempty"`         // restore: the backup to bring back
 }
 
 // HelperResult is the helper's final answer.
@@ -102,6 +103,19 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		var v AccessView
 		v, err = changeAccess(ctx, h, req.Action, req.Role, req.Kind, req.Name)
 		data, _ := json.Marshal(v)
+		result.Text = string(data)
+	case "backup":
+		var b StateBackup
+		b, err = backupState()
+		data, _ := json.Marshal(b)
+		result.Text = string(data)
+	case "restore":
+		if req.Backup == nil {
+			return HelperResult{Error: "missing backup"}
+		}
+		var rep RestoreReport
+		rep, err = restoreState(*req.Backup)
+		data, _ := json.Marshal(rep)
 		result.Text = string(data)
 	case "install":
 		if req.Request == nil {

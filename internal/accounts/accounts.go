@@ -26,6 +26,7 @@ import (
 const (
 	keychainService = "io.github.soykot360.github-runner-manager"
 	keyName         = "state-key-v1"
+	pendingKeyName  = "state-key-v1-pending" // a new key while the database is re-keyed
 )
 
 var ErrSecretMissing = errors.New("credential missing from OS vault")
@@ -86,7 +87,52 @@ func open(ctx context.Context, dir string, credentials vault) (*Profiles, error)
 }
 
 func openDatabase(path string, credentials vault) (*state.DB, error) {
-	encoded, err := credentials.Get(keyName)
+	db, err := openWithKey(path, credentials, keyName)
+	pending, perr := credentials.Get(pendingKeyName)
+	switch {
+	case errors.Is(perr, ErrSecretMissing):
+		return db, err
+	case perr != nil:
+		return db, errors.Join(err, perr)
+	case err == nil:
+		// A rotation stopped before re-keying: the current key still opens it.
+		return db, credentials.Delete(pendingKeyName)
+	}
+	// A rotation stopped after re-keying: finish it with the new key.
+	db, perr = openWithKey(path, credentials, pendingKeyName)
+	if perr != nil {
+		return nil, err
+	}
+	if err := errors.Join(credentials.Set(keyName, pending), credentials.Delete(pendingKeyName)); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+// RotateKey re-encrypts the account database with a new key from the OS
+// random source and replaces the key in the OS vault. An interruption at any
+// point leaves a key that opens the database.
+func (p *Profiles) RotateKey() error {
+	key := make([]byte, 32)
+	defer clear(key)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	encoded := base64.RawStdEncoding.EncodeToString(key)
+	if err := p.vault.Set(pendingKeyName, encoded); err != nil {
+		return vaultError("store", err)
+	}
+	if err := p.db.Rekey(key); err != nil {
+		return errors.Join(err, p.vault.Delete(pendingKeyName))
+	}
+	if err := p.vault.Set(keyName, encoded); err != nil {
+		return vaultError("store", err) // the pending key still opens the database
+	}
+	return p.vault.Delete(pendingKeyName)
+}
+
+func openWithKey(path string, credentials vault, name string) (*state.DB, error) {
+	encoded, err := credentials.Get(name)
 	if errors.Is(err, ErrSecretMissing) {
 		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
 			if statErr != nil {

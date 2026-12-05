@@ -95,6 +95,7 @@ export const api = {
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,
   checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,
+  rotateDatabaseKey: () => Call.ByName(service + '.RotateDatabaseKey') as Promise<void>,
   accounts: () => Call.ByName(service + '.Accounts') as Promise<Account[]>,
   browserConfigured: () => Call.ByName(service + '.BrowserAuthorizationConfigured') as Promise<boolean>,
   browserStart: (privateRepos: boolean) => Call.ByName(service + '.StartBrowserAuthorization', privateRepos) as NativeCall<DevicePrompt>,

@@ -64,7 +64,7 @@ func (e AuditEntry) digest() string {
 }
 
 // audited lists the operations that change the computer.
-var audited = map[string]bool{"access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
+var audited = map[string]bool{"backup": true, "restore": true, "access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
 
 // recordAudit appends what a helper request did. A failure to record is
 // returned so the caller can report it; the change itself already happened.
@@ -279,6 +279,32 @@ func auditText(action string, limit int) (string, error) {
 	}
 	data, err := json.Marshal(v)
 	return string(data), err
+}
+
+// BackupState returns the runner state of this computer through the helper.
+func BackupState(ctx context.Context) (StateBackup, error) {
+	var b StateBackup
+	res, err := Call(ctx, HelperRequest{Op: "backup"}, nil)
+	if err == nil && res.Error != "" {
+		err = errors.New(res.Error)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(res.Text), &b)
+	}
+	return b, err
+}
+
+// RestoreState brings back missing runner journals and the access policy.
+func RestoreState(ctx context.Context, b StateBackup) (RestoreReport, error) {
+	var r RestoreReport
+	res, err := Call(ctx, HelperRequest{Op: "restore", Backup: &b}, nil)
+	if err == nil && res.Error != "" {
+		err = errors.New(res.Error)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(res.Text), &r)
+	}
+	return r, err
 }
 
 // Audit reads the audit trail through the helper: it is readable by

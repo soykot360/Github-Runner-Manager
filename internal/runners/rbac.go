@@ -22,7 +22,7 @@ const (
 )
 
 var roleOps = map[string][]string{
-	RoleAdmin:    {"install", "repair", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access"},
+	RoleAdmin:    {"install", "repair", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access", "backup", "restore"},
 	RoleOperator: {"repair", "control", "update", "rollback", "logs", "deps"},
 	RoleAuditor:  {"logs", "audit"},
 	RoleViewer:   {},
@@ -41,7 +41,8 @@ type accessPolicy struct {
 	Grants []AccessGrant `json:"grants"`
 }
 
-func policyFile() string { return filepath.Join(journalDir(), "access.json") }
+// Not .json, so it never meets a runner journal of the same name.
+func policyFile() string { return filepath.Join(journalDir(), "access.policy") }
 
 func loadPolicy() (accessPolicy, error) {
 	var p accessPolicy
@@ -124,6 +125,9 @@ func actorFor(h Host, owner int) (actor, error) {
 	return a, nil
 }
 
+// adminOnly operations need administrator rights or a role granting them.
+var adminOnly = map[string]bool{"access": true, "audit": true, "backup": true, "restore": true}
+
 // can reports whether a role allows op; allRunners whether it reaches
 // runners other people set up.
 func (a actor) can(op string) (allowed, allRunners bool) {
@@ -132,10 +136,10 @@ func (a actor) can(op string) (allowed, allRunners bool) {
 			return true, true
 		}
 	}
-	if a.osAdmin && (op == "access" || op == "audit") {
+	if a.osAdmin && adminOnly[op] {
 		return true, true
 	}
-	return op != "access" && op != "audit", false
+	return !adminOnly[op], false
 }
 
 // authorize applies the access policy to a request: it returns the owner ID

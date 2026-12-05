@@ -7,6 +7,7 @@ package state
 #include <stdlib.h>
 
 int sqlite3_key(sqlite3 *db, const void *key, int length);
+int sqlite3_rekey(sqlite3 *db, const void *key, int length);
 static int bind_text(sqlite3_stmt *stmt, int index, const char *value, int length) {
 	return sqlite3_bind_text(stmt, index, value, length, SQLITE_TRANSIENT);
 }
@@ -152,6 +153,17 @@ func (d *DB) initialize(key []byte) error {
 		return fmt.Errorf("unsupported database schema version %d", int(current))
 	}
 	return d.exec("COMMIT")
+}
+
+// Rekey re-encrypts the whole database with a new 32-byte key.
+func (d *DB) Rekey(key []byte) error {
+	if len(key) != 32 {
+		return errors.New("SQLCipher requires a 32-byte database key")
+	}
+	if rc := C.sqlite3_rekey(d.db, unsafe.Pointer(&key[0]), C.int(len(key))); rc != C.SQLITE_OK {
+		return databaseError("change encryption key", rc)
+	}
+	return d.Check()
 }
 
 func (d *DB) Close() error {
