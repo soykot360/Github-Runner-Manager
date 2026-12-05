@@ -523,18 +523,9 @@ checked and recorded on its own; one failure does not stop the others.`,
 					names = append(names, r.Request.Name)
 				}
 			}
-			var reqs []runners.HelperRequest
-			for _, n := range names {
-				switch action {
-				case "start", "stop", "restart", "enable", "disable":
-					reqs = append(reqs, runners.HelperRequest{Op: "control", Name: n, Action: action, Force: bulkForce})
-				case "repair":
-					reqs = append(reqs, runners.HelperRequest{Op: "repair", Name: n, Force: bulkForce})
-				case "update":
-					reqs = append(reqs, runners.HelperRequest{Op: "update", Name: n, Runner: bulkVersion, Force: bulkForce})
-				default:
-					return invalid(errors.New("ACTION is start, stop, restart, enable, disable, repair or update"))
-				}
+			reqs, err := runners.BulkRequests(action, names, bulkForce, bulkVersion)
+			if err != nil {
+				return invalid(err)
 			}
 			if bulkDry || len(reqs) == 0 {
 				return output(cmd, reqs)

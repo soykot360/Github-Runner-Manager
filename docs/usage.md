@@ -103,6 +103,10 @@ GitHub permissions each needs, and what Windows and macOS support.
   for runners still installed here, and the roles when none are set; it never
   replaces live state. Runner registrations are not in the backup: a runner
   lost with its computer is set up again.
+- In the desktop app, **Operations** holds the same tools: health, alerts,
+  bulk changes and preflight; reconfigure, clone, adopt and JIT runners;
+  toolchains; fleet plan and apply; workflow runs; the audit trail and roles.
+  Saving and restoring runner state is in the CLI only.
 - Before setting up a runner, `ghrunner preflight --url URL` checks disk
   space, the workspace mount, HTTPS to the GitHub hosts the runner needs and
   missing dependencies.

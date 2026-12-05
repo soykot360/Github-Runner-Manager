@@ -6,7 +6,7 @@ export type AppChoice = { app: { id: number; slug: string; name: string }; insta
 export type DevicePrompt = {id: string; user_code: string; expires_at: string};
 type NativeCall<T> = ReturnType<typeof Call.ByName> & Promise<T>;
 export type CLISession = {host: string; login: string; state: string; active: boolean};
-export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'packages' | 'updates';
+export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'operations' | 'packages' | 'updates';
 export type InventoryView = 'repositories' | 'organizations' | 'runners' | 'groups';
 export type InventoryItem = {
   id: number;
@@ -53,7 +53,7 @@ export type FolderGrant = {path: string; access: 'read' | 'write'};
 export type RunnerRequest = {
   target: RunnerTarget; name: string; labels?: string[]; group?: string; ephemeral?: boolean; disable_update?: boolean;
   user: string; create_user: boolean; workspace?: string; folders?: FolderGrant[]; docker?: boolean; start_at_boot: boolean;
-  profile?: '' | 'restricted' | 'standard'; docker_rootful?: boolean; outbound?: '' | 'web';
+  profile?: '' | 'restricted' | 'standard'; docker_rootful?: boolean; outbound?: '' | 'web'; jit?: boolean; adopt_from?: string;
 };
 export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string; rootless: boolean; rootless_reason?: string};
 export type Isolation = {name: string; available: boolean; enforced: boolean; detail: string};
@@ -76,6 +76,24 @@ export type LocalRunner = {
 };
 export type RemoveOptions = {unregister: boolean; delete_workspace: boolean; delete_user: boolean; force: boolean};
 export type Job = {id: number; name: string; status: string; conclusion?: string; workflow_name?: string; head_branch?: string; started_at?: string; html_url?: string};
+
+export type Check = {name: string; ok: boolean; detail: string};
+export type Health = {
+  time: string; memory: {total_bytes: number; available_bytes: number}; load_1m: number; cpus: number;
+  disks: {path: string; free_bytes: number; total_bytes: number}[]; runners: LocalRunner[]; alerts: Check[];
+};
+export type HelperResult = {error?: string; text?: string};
+export type ToolRequest = {action: string; tool: string; spec?: string; runners?: string[]; copy?: boolean; purge?: boolean};
+export type ToolState = {
+  store: {tool: string; version: string; arch: string; path: string; digest: string; installed: string}[] | null;
+  attached: {runner: string; tool: string; version: string; arch: string; mode: string; verified: string}[] | null;
+  pins: {runner: string; tool: string; spec: string}[] | null;
+  history: {time: string; action: string; runner?: string; tool: string; from?: string; to?: string; detail?: string}[] | null;
+};
+export type AccessView = {grants: {role: string; kind: string; name: string; id: string}[] | null; sudoers?: string};
+export type FleetChange = {runner: string; action: 'add' | 'reconfigure' | 'unchanged' | 'remove' | 'conflict'; detail?: string};
+export type WorkflowRun = {id: number; name: string; status: string; conclusion?: string; head_branch: string; event: string; html_url: string; created_at: string; run_attempt: number};
+export type AdoptCandidate = {request: RunnerRequest; busy: boolean; checked: boolean};
 
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
@@ -146,4 +164,27 @@ export const api = {
     Call.ByName(service + '.SetGroupRepository', accountID, host, org, groupID, repository, allowed) as Promise<void>,
   runnerJobs: (accountID: string, host: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, host, repository, runner) as Promise<Job[]>,
+  reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean) =>
+    Call.ByName(service + '.ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
+  cloneRunnerRequest: (source: string, name: string) => Call.ByName(service + '.CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
+  adoptRunnerRequest: (folder: string, accountID: string) => Call.ByName(service + '.AdoptRunnerRequest', folder, accountID) as Promise<AdoptCandidate>,
+  // Cancellable: runs until the job count is reached or the call is cancelled.
+  superviseJIT: (name: string, accountID: string, jobs: number) => Call.ByName(service + '.SuperviseJIT', name, accountID, jobs) as NativeCall<RunnerRecord>,
+  bulkRunners: (action: string, names: string[], force: boolean, version: string) =>
+    Call.ByName(service + '.BulkRunners', action, names, force, version) as Promise<HelperResult[]>,
+  hostHealth: (accountID: string) => Call.ByName(service + '.HostHealth', accountID) as Promise<Health>,
+  preflight: (url: string, workspace: string) => Call.ByName(service + '.Preflight', url, workspace) as Promise<Check[]>,
+  toolchainVersions: (tool: string) => Call.ByName(service + '.ToolchainVersions', tool) as Promise<string[]>,
+  toolchainState: () => Call.ByName(service + '.ToolchainState') as Promise<ToolState>,
+  changeToolchain: (request: ToolRequest) => Call.ByName(service + '.ChangeToolchain', request) as NativeCall<ToolState>,
+  audit: (action: string, limit: number) => Call.ByName(service + '.Audit', action, limit) as Promise<string>,
+  access: (action: string, role: string, kind: string, name: string) => Call.ByName(service + '.Access', action, role, kind, name) as Promise<AccessView>,
+  planFleet: (text: string) => Call.ByName(service + '.PlanFleet', text) as Promise<FleetChange[]>,
+  applyFleet: (text: string, accountID: string, force: boolean) => Call.ByName(service + '.ApplyFleet', text, accountID, force) as NativeCall<FleetChange[]>,
+  workflowRuns: (accountID: string, host: string, repository: string, status: string) =>
+    Call.ByName(service + '.WorkflowRuns', accountID, host, repository, status) as Promise<WorkflowRun[]>,
+  dispatchWorkflow: (accountID: string, host: string, repository: string, workflow: string, ref: string, inputs: Record<string, string>) =>
+    Call.ByName(service + '.DispatchWorkflow', accountID, host, repository, workflow, ref, inputs) as Promise<void>,
+  workflowRunAction: (accountID: string, host: string, repository: string, runID: number, action: string) =>
+    Call.ByName(service + '.WorkflowRunAction', accountID, host, repository, runID, action) as Promise<void>,
 };

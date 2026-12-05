@@ -476,3 +476,22 @@ func Batch(ctx context.Context, reqs []HelperRequest, progress Progress) ([]Help
 	}
 	return res.Results, err
 }
+
+// BulkRequests builds one helper operation per runner for a bulk action:
+// start, stop, restart, enable, disable, repair or update.
+func BulkRequests(action string, names []string, force bool, version string) ([]HelperRequest, error) {
+	var reqs []HelperRequest
+	for _, n := range names {
+		switch action {
+		case "start", "stop", "restart", "enable", "disable":
+			reqs = append(reqs, HelperRequest{Op: "control", Name: n, Action: action, Force: force})
+		case "repair":
+			reqs = append(reqs, HelperRequest{Op: "repair", Name: n, Force: force})
+		case "update":
+			reqs = append(reqs, HelperRequest{Op: "update", Name: n, Runner: version, Force: force})
+		default:
+			return nil, errors.New("the action is start, stop, restart, enable, disable, repair or update")
+		}
+	}
+	return reqs, nil
+}

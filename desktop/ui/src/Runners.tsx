@@ -37,7 +37,7 @@ function accountLabel(account: Account) {
 }
 
 // Follows runner:progress events for one runner while an operation runs.
-function useProgress(runner: string) {
+export function useProgress(runner: string) {
   const [steps, setSteps] = useState<SetupStep[]>([]);
   useEffect(() => Events.On('runner:progress', (event: {data: {runner: string; step: SetupStep}}) => {
     if (event.data?.runner !== runner) return;

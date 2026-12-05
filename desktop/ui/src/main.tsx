@@ -6,7 +6,7 @@ import {
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, TextInput, Theme,
 } from '@carbon/react';
-import { CloudDownload, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
+import { CloudDownload, Dashboard, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './app.scss';
@@ -15,6 +15,7 @@ import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { LocalRunners } from './Runners';
+import { Operations } from './Operations';
 import { api } from './backend';
 import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
@@ -25,6 +26,7 @@ const items = [
   { id: 'organizations', title: 'Organizations', icon: Group },
   { id: 'runners', title: 'Runners', icon: ListBoxes },
   { id: 'groups', title: 'Runner groups', icon: GroupObjects },
+  { id: 'operations', title: 'Operations', icon: Dashboard },
   { id: 'packages', title: 'Runner packages', icon: CloudDownload },
   { id: 'updates', title: 'Application updates', icon: Renew },
 ] as const;
@@ -147,7 +149,7 @@ function App() {
             setProfile(id);
             setView('repositories');
           }} addRunner={() => { setView('runners'); requestAddRunner((value) => value + 1); }} />
-        ) : view === 'packages' ? <Packages /> : (
+        ) : view === 'packages' ? <Packages /> : view === 'operations' ? <Operations profiles={profiles} profile={profile} setProfile={setProfile} /> : (
           <>
             {view === 'runners' && <LocalRunners profiles={profiles} profile={profile} addRequest={addRunner} />}
             {view === 'runners' && <h2 className="section-heading">On GitHub</h2>}
