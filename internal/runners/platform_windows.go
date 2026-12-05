@@ -145,6 +145,12 @@ func secureJournalDir(dir string, owner int) error {
 	if !privileged() {
 		return nil
 	}
+	// Like 0711 with 0644 files on Unix: users may read files directly in
+	// state/ (toolchains.json) but not list it; they reach their own folder by
+	// bypass traverse checking. Base's inherited grant would let them list it.
+	if err := setExplicitACEs(stateDir(), []string{"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;OIIO;FR;;;BU)"}, true); err != nil {
+		return err
+	}
 	if owner < 0 {
 		return protectFolder(dir, "", "")
 	}

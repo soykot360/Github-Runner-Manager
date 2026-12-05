@@ -594,17 +594,23 @@ func runnerEventSource() error {
 	return nil
 }
 
+// stopService stops s and waits. A service that is still starting refuses the
+// stop control, so it is sent again until accepted.
 func stopService(s *mgr.Service) error {
-	st, err := s.Query()
-	if err != nil || st.State == svc.Stopped {
-		return err
-	}
-	if _, err := s.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-		return err
-	}
+	sent := false
 	for range 120 {
-		if st, err = s.Query(); err != nil || st.State == svc.Stopped {
+		st, err := s.Query()
+		if err != nil || st.State == svc.Stopped {
 			return err
+		}
+		if !sent {
+			_, err = s.Control(svc.Stop)
+			switch {
+			case err == nil, errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE):
+				sent = true
+			case !errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL) && !errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL):
+				return err
+			}
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
