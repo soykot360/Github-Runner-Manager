@@ -66,6 +66,7 @@ func command() *cobra.Command {
 		preflightCommand(),
 		monitorCommand(&profile),
 		workflowCommand(&profile),
+		fleetCommand(&profile),
 		discoveryCommand("repos", (*githubapi.Client).Repositories, &profile),
 		discoveryCommand("orgs", (*githubapi.Client).Organizations, &profile),
 		runnerCommand(&profile),

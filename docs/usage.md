@@ -111,6 +111,11 @@ GitHub permissions each needs, and what Windows and macOS support.
   `--watch 60` to repeat, and `--fail-on-alert` to use it as a health probe.
 - `ghrunner runner bulk restart --all` (or a list of names) changes several
   runners after one authorization; each change is checked and recorded alone.
+- Keep the runners of a computer in a fleet file and run `ghrunner fleet plan
+  fleet.json` to see the difference, then `ghrunner fleet apply fleet.json`.
+  `defaults` is a template every runner starts from; each entry overrides it.
+  Changes that need a runner set up again are reported as conflicts, and apply
+  changes nothing until they are resolved.
 - `ghrunner workflow runs|dispatch|cancel|rerun` manages workflow runs with an
   account that has Actions access.
 - On Linux, unlock the user's Secret Service collection before opening the
