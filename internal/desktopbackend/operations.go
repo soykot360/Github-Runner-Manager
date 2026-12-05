@@ -195,11 +195,11 @@ func (c *Console) WorkflowRuns(ctx context.Context, accountID, host, repository,
 	})
 }
 
-func (c *Console) DispatchWorkflow(ctx context.Context, accountID, host, repository, workflow, ref string, inputs map[string]string) error {
-	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
-		return struct{}{}, cl.DispatchWorkflow(ctx, repository, workflow, ref, inputs)
+// DispatchWorkflow returns the new run's ID, or 0 where GitHub does not report it.
+func (c *Console) DispatchWorkflow(ctx context.Context, accountID, host, repository, workflow, ref string, inputs map[string]string) (int64, error) {
+	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (int64, error) {
+		return cl.DispatchWorkflow(ctx, repository, workflow, ref, inputs)
 	})
-	return err
 }
 
 // WorkflowRunAction cancels a run, or re-runs it (rerun, or rerun-failed).

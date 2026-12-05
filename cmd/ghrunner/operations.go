@@ -152,10 +152,15 @@ func workflowCommand(profile *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := c.DispatchWorkflow(cmd.Context(), args[0], args[1], ref, values); err != nil {
+			id, err := c.DispatchWorkflow(cmd.Context(), args[0], args[1], ref, values)
+			if err != nil {
 				return err
 			}
-			return output(cmd, map[string]string{"repository": args[0], "workflow": args[1], "ref": ref, "result": "dispatched"})
+			result := map[string]any{"repository": args[0], "workflow": args[1], "ref": ref, "result": "dispatched"}
+			if id > 0 {
+				result["run_id"] = id
+			}
+			return output(cmd, result)
 		}}
 	dispatch.Flags().StringVar(&ref, "ref", "main", "Branch or tag")
 	dispatch.Flags().StringArrayVar(&inputs, "input", nil, "Workflow input NAME=VALUE (repeatable)")

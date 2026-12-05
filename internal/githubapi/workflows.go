@@ -2,6 +2,7 @@ package githubapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -64,25 +65,41 @@ func (c *Client) WorkflowRuns(ctx context.Context, repository, status string, co
 	return list.Runs, nil
 }
 
-// DispatchWorkflow starts a workflow that has a workflow_dispatch trigger.
-func (c *Client) DispatchWorkflow(ctx context.Context, repository, workflow, ref string, inputs map[string]string) error {
+// DispatchWorkflow starts a workflow that has a workflow_dispatch trigger and
+// returns the new run's ID. GitHub reports it from API version 2026-03-10 on;
+// GitHub Enterprise Server answers 204 without one, and the ID is then 0.
+func (c *Client) DispatchWorkflow(ctx context.Context, repository, workflow, ref string, inputs map[string]string) (int64, error) {
 	base, err := repoPath(repository)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !workflowFile.MatchString(workflow) || !gitRef.MatchString(ref) || strings.Contains(ref, "..") {
-		return errors.New("name the workflow by file name (build.yml) or ID, and a branch or tag")
+		return 0, errors.New("name the workflow by file name (build.yml) or ID, and a branch or tag")
 	}
 	for k := range inputs {
 		if !inputName.MatchString(k) {
-			return errors.New("invalid workflow input name " + strconv.Quote(k))
+			return 0, errors.New("invalid workflow input name " + strconv.Quote(k))
 		}
 	}
 	body := map[string]any{"ref": ref}
 	if len(inputs) > 0 {
 		body["inputs"] = inputs
 	}
-	return c.send(ctx, http.MethodPost, base+"/actions/workflows/"+url.PathEscape(workflow)+"/dispatches", http.StatusNoContent, body, nil)
+	data, _, err := c.exchange(ctx, http.MethodPost, base+"/actions/workflows/"+url.PathEscape(workflow)+"/dispatches", http.StatusOK, body)
+	var access *AccessError
+	if errors.As(err, &access) && access.HTTP == http.StatusNoContent {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var run struct {
+		ID int64 `json:"workflow_run_id"`
+	}
+	if json.Unmarshal(data, &run) != nil {
+		return 0, errors.New("invalid GitHub response")
+	}
+	return run.ID, nil
 }
 
 // CancelRun cancels a queued or running workflow run.

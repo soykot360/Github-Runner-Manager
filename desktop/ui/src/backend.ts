@@ -185,7 +185,7 @@ export const api = {
   workflowRuns: (accountID: string, host: string, repository: string, status: string) =>
     Call.ByName(service + '.WorkflowRuns', accountID, host, repository, status) as Promise<WorkflowRun[]>,
   dispatchWorkflow: (accountID: string, host: string, repository: string, workflow: string, ref: string, inputs: Record<string, string>) =>
-    Call.ByName(service + '.DispatchWorkflow', accountID, host, repository, workflow, ref, inputs) as Promise<void>,
+    Call.ByName(service + '.DispatchWorkflow', accountID, host, repository, workflow, ref, inputs) as Promise<number>,
   workflowRunAction: (accountID: string, host: string, repository: string, runID: number, action: string) =>
     Call.ByName(service + '.WorkflowRunAction', accountID, host, repository, runID, action) as Promise<void>,
 };

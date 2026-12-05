@@ -370,8 +370,8 @@ function WorkflowPanel({ profiles, profile }: Props) {
       if (at < 1) throw new Error('Write each input as NAME=VALUE on its own line.');
       values[line.slice(0, at)] = line.slice(at + 1);
     }
-    await api.dispatchWorkflow(profile, host, repository.trim(), workflow.trim(), ref.trim(), values);
-    setDone(`Started ${workflow} on ${ref}.`);
+    const run = await api.dispatchWorkflow(profile, host, repository.trim(), workflow.trim(), ref.trim(), values);
+    setDone(run ? `Started ${workflow} on ${ref}: run ${run}.` : `Started ${workflow} on ${ref}.`);
   });
   return <section className="ops-panel" aria-labelledby="wf-heading">
     <h2 id="wf-heading" className="section-heading">Workflow runs</h2>
