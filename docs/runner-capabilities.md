@@ -116,6 +116,21 @@ request (nothing changed), 3 setup or removal stopped partway (run the same
 command again to continue). Non-interactive runs need `--yes`; without
 `--url` in a terminal, `runner add` asks for each setting.
 
+Commands that change runners, GitHub settings or roles have `--dry-run`
+(`fleet apply` previews with `fleet plan`; `runner jit` serves jobs and has
+none). Account, profile backup and application update commands do not. Commands that work out
+a plan (runner add, clone, adopt, reconfigure, remove, update, control, bulk,
+toolchains, `fleet plan`) show it; commands that send exactly what they are
+given (groups, labels, delete-remote, deps, workflow, access, restore-runners,
+rotate-key) show the request and send nothing. Shell completion
+(`ghrunner completion bash|zsh|fish|powershell`) completes commands, flags,
+managed runner names and toolchain names.
+
+Desktop and CLI differences: saving and restoring runner state
+(`ghrunner backup runners|restore-runners`), CSV output, `--watch` and
+`--fail-on-alert` for monitoring, `doctor` and completion are CLI only. The
+Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
+
 ## Unsupported or limited
 
 1. **Windows host setup** is built and passes the Windows CI account test

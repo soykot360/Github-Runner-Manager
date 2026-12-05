@@ -88,6 +88,7 @@ func command() *cobra.Command {
 			},
 		},
 	)
+	finish(root)
 	return root
 }
 
