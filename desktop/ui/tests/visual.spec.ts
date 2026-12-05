@@ -23,6 +23,9 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'List runners' }).click();
     await expect(page.getByRole('table').filter({ hasText: 'macos-arm64-build-runner' })).toBeVisible();
+    // Typing, the list box and the click each scroll the page, and where WebKit ends up depends on timing.
+    await page.getByRole('heading', { name: 'On GitHub', exact: true }).evaluate((heading) => heading.scrollIntoView({ block: 'start' }));
+    await page.mouse.move(0, 0); // the row now under the pointer would be drawn hovered
   },
   repositories: async (page) => {
     await openView(page, 'Repositories');
