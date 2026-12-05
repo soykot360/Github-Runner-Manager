@@ -210,11 +210,14 @@ func logonService(name, password string) (windows.Token, error) {
 	return token, nil
 }
 
+// createProcessWithToken starts the child without a console: a console host
+// for another account's logon session can fail to start and leave the child
+// waiting forever. Output is redirected to a file, so none is needed.
 func createProcessWithToken(token windows.Token, cmdline, dir string, env []uint16, si *windows.StartupInfo, pi *windows.ProcessInformation) error {
 	c, _ := windows.UTF16FromString(cmdline)
 	d, _ := windows.UTF16PtrFromString(dir)
 	r, _, err := procCreateProcessWithTokenW.Call(uintptr(token), 0, 0, uintptr(unsafe.Pointer(&c[0])),
-		windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW, uintptr(unsafe.Pointer(&env[0])), uintptr(unsafe.Pointer(d)),
+		windows.CREATE_UNICODE_ENVIRONMENT|windows.DETACHED_PROCESS, uintptr(unsafe.Pointer(&env[0])), uintptr(unsafe.Pointer(d)),
 		uintptr(unsafe.Pointer(si)), uintptr(unsafe.Pointer(pi)))
 	if r == 0 {
 		return err

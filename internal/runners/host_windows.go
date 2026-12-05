@@ -495,6 +495,9 @@ func (windowsHost) RunAs(ctx context.Context, a Account, dir string, env []strin
 		return "", err
 	}
 	out := readRegular(outFile, 1<<20)
+	if code == 0xC0000142 { // STATUS_DLL_INIT_FAILED
+		return out, fmt.Errorf("%s could not start a program in its own logon session (window station access)", a.Name)
+	}
 	if code != 0 {
 		return out, fmt.Errorf("exit status %d", code)
 	}
