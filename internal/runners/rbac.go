@@ -22,8 +22,8 @@ const (
 )
 
 var roleOps = map[string][]string{
-	RoleAdmin:    {"install", "repair", "reconfigure", "jit", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access", "backup", "restore"},
-	RoleOperator: {"repair", "reconfigure", "jit", "control", "update", "rollback", "logs", "deps"},
+	RoleAdmin:    {"install", "repair", "reconfigure", "jit", "toolchain", "toolchain-all", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access", "backup", "restore"},
+	RoleOperator: {"repair", "reconfigure", "jit", "toolchain", "control", "update", "rollback", "logs", "deps"},
 	RoleAuditor:  {"logs", "audit"},
 	RoleViewer:   {},
 }
@@ -126,7 +126,7 @@ func actorFor(h Host, owner int) (actor, error) {
 }
 
 // adminOnly operations need administrator rights or a role granting them.
-var adminOnly = map[string]bool{"access": true, "audit": true, "backup": true, "restore": true}
+var adminOnly = map[string]bool{"toolchain-all": true, "access": true, "audit": true, "backup": true, "restore": true}
 
 // can reports whether a role allows op; allRunners whether it reaches
 // runners other people set up.

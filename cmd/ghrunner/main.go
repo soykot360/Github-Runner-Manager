@@ -54,6 +54,7 @@ func command() *cobra.Command {
 	root.PersistentFlags().StringVar(&profile, "account", "", "Look up GitHub resources using the given account profile ID")
 	root.AddCommand(
 		auditCommand(),
+		toolchainCommand(),
 		accessCommand(),
 		&cobra.Command{Use: "version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Version)

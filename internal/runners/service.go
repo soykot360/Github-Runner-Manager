@@ -2,6 +2,7 @@ package runners
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -447,4 +448,22 @@ func SuperviseJIT(ctx context.Context, name string, token TokenSource, jobs int,
 		return nil, err
 	}
 	return result(Call(ctx, HelperRequest{Op: "jit", Name: name, Token: secret, Lines: jobs}, progress))
+}
+
+// ChangeToolchain asks the helper to change toolchains; without runners it
+// acts on every managed runner and needs administrator rights.
+func ChangeToolchain(ctx context.Context, req ToolRequest, progress Progress) (ToolState, error) {
+	op := "toolchain"
+	if len(req.Runners) == 0 {
+		op = "toolchain-all"
+	}
+	res, err := Call(ctx, HelperRequest{Op: op, Tool: &req}, progress)
+	if err == nil && res.Error != "" {
+		err = errors.New(res.Error)
+	}
+	var st ToolState
+	if res.Text != "" {
+		_ = json.Unmarshal([]byte(res.Text), &st)
+	}
+	return st, err
 }

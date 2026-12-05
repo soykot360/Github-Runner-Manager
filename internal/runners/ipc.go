@@ -27,6 +27,7 @@ type HelperRequest struct {
 	Role    string         `json:"role,omitempty"`           // access: admin, operator, auditor or viewer
 	Kind    string         `json:"kind,omitempty"`           // access: user or group
 	Backup  *StateBackup   `json:"backup,omitempty"`         // restore: the backup to bring back
+	Tool    *ToolRequest   `json:"toolchain,omitempty"`      // toolchain, toolchain-all
 }
 
 // HelperResult is the helper's final answer.
@@ -138,6 +139,14 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			return HelperResult{Error: "missing runner settings"}
 		}
 		result.Record, err = Reconfigure(ctx, h, *req.Request, owner, req.Force, progress)
+	case "toolchain", "toolchain-all":
+		if req.Tool == nil {
+			return HelperResult{Error: "missing toolchain request"}
+		}
+		var st ToolState
+		st, err = Toolchain(ctx, h, *req.Tool, owner, progress)
+		data, _ := json.Marshal(st)
+		result.Text = string(data)
 	case "jit":
 		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, progress)
 	case "rollback":

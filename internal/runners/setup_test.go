@@ -18,6 +18,7 @@ import (
 )
 
 type fakeHost struct {
+	ran        []string // every RunAs command line
 	users      map[string]Account
 	staged     []string
 	stageHook  func(dir string)
@@ -119,6 +120,7 @@ func (f *fakeHost) Stage(_ context.Context, dir string, _ runnerpkg.Asset) error
 	return os.WriteFile(filepath.Join(dir, "config.sh"), []byte("#!/bin/sh\n"), 0o755)
 }
 func (f *fakeHost) RunAs(_ context.Context, _ Account, _ string, env []string, name string, args ...string) (string, error) {
+	f.ran = append(f.ran, name+" "+strings.Join(args, " "))
 	if name == "./config.sh" {
 		f.registered = append(f.registered, strings.Join(append(env, args...), " "))
 		if f.failToken {

@@ -64,7 +64,7 @@ func (e AuditEntry) digest() string {
 }
 
 // audited lists the operations that change the computer.
-var audited = map[string]bool{"jit": true, "reconfigure": true, "backup": true, "restore": true, "access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
+var audited = map[string]bool{"toolchain": true, "toolchain-all": true, "jit": true, "reconfigure": true, "backup": true, "restore": true, "access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
 
 // recordAudit appends what a helper request did. A failure to record is
 // returned so the caller can report it; the change itself already happened.
@@ -85,6 +85,8 @@ func recordAudit(req HelperRequest, owner int, result HelperResult) error {
 		e.Detail = fmt.Sprintf("%s %s as %s, profile %s", req.Request.Target.Scope, req.Request.Target.Name, req.Request.User, firstSet(req.Request.Profile, Restricted))
 	case req.Op == "reconfigure" && req.Request != nil:
 		e.Detail = fmt.Sprintf("folders=%d docker=%v boot=%v outbound=%q labels=%v group=%q", len(req.Request.Folders), req.Request.Docker, req.Request.StartAtBoot, req.Request.Outbound, req.Request.Labels, req.Request.Group)
+	case req.Tool != nil:
+		e.Detail = fmt.Sprintf("%s %s %s runners=%v copy=%v purge=%v", req.Tool.Action, req.Tool.Tool, req.Tool.Spec, req.Tool.Runners, req.Tool.Copy, req.Tool.Purge)
 	case req.Op == "control":
 		e.Detail = req.Action
 	case req.Op == "access":
