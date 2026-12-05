@@ -8,6 +8,7 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -447,6 +448,59 @@ own workspace and its own registration.`,
 	clone.Flags().BoolVar(&cloneDry, "dry-run", false, "Show every change without requesting a token or changing anything")
 	clone.Flags().BoolVarP(&cloneYes, "yes", "y", false, "Apply without asking")
 
+	var adoptUser, adoptProfile string
+	var adoptDocker, adoptForce, adoptDry, adoptYes, adoptOffline bool
+	adopt := &cobra.Command{Use: "adopt FOLDER", Short: "Take over a runner set up by hand with config.sh",
+		Long: `The runner keeps its GitHub registration, labels, group and history. The
+manager installs its own copy for a dedicated restricted user (or --user),
+moves the registration files from FOLDER into it, removes the service svc.sh
+or config.cmd set up for FOLDER, and deletes the old registration files so
+FOLDER cannot run again. Delete FOLDER afterwards. With an account, labels and
+the busy state are read from GitHub first (--offline skips this).`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := filepath.Abs(args[0])
+			if err != nil {
+				return invalid(err)
+			}
+			req, err := runners.AdoptRequest(dir, nil)
+			if err != nil {
+				return invalid(err)
+			}
+			if adoptUser != "" {
+				req.User, req.CreateUser = adoptUser, false
+			}
+			req.Profile, req.Docker = adoptProfile, adoptDocker
+			if !adoptOffline && !adoptDry {
+				client, err := accountClient(cmd.Context(), *profile, req.Target.Host)
+				if err != nil {
+					return fmt.Errorf("%w (or pass --offline to skip the label and busy check)", err)
+				}
+				remote, err := runners.FindRemote(cmd.Context(), client, req.Target, req.Name)
+				if err != nil {
+					return err
+				}
+				if remote.Busy && !adoptForce {
+					return errors.New(req.Name + " is running a job; adopt it when it is idle, or pass --force to cancel the job")
+				}
+				for _, l := range remote.Labels {
+					if l.Type == "custom" {
+						req.Labels = append(req.Labels, l.Name)
+					}
+				}
+			}
+			_, terminal := isTerminal(cmd)
+			return submitRunner(cmd, *profile, req, false, false, adoptDry, adoptYes, terminal && !adoptYes, bufio.NewReader(cmd.InOrStdin()))
+		}}
+	af := adopt.Flags()
+	af.StringVar(&adoptUser, "user", "", "Run it as this existing non-admin user instead of a new dedicated one")
+	af.StringVar(&adoptProfile, "profile", runners.Restricted, "restricted or standard, as for runner add")
+	af.BoolVar(&adoptDocker, "docker", false, "Let jobs use rootless Docker (Linux)")
+	af.BoolVar(&adoptOffline, "offline", false, "Do not read labels and busy state from GitHub")
+	af.BoolVar(&adoptForce, "force", false, "Adopt even if GitHub reports a running job; the job is cancelled")
+	af.BoolVar(&adoptDry, "dry-run", false, "Show every change without changing anything")
+	af.BoolVarP(&adoptYes, "yes", "y", false, "Apply without asking")
+
 	var rcLabels, rcGroup, rcOutbound string
 	var rcReads, rcWrites []string
 	var rcDocker, rcBoot, rcNoFolders, rcForce, rcDry bool
@@ -655,7 +709,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, update, rollback, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, update, rollback, remove, deps, labels, deleteRemote, jobs}
 }
 
 // review prints a dry-run plan; invalid requests exit with code 2.

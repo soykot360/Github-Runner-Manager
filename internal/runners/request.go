@@ -39,8 +39,9 @@ type Request struct {
 	Docker        bool          `json:"docker,omitempty"`
 	DockerRootful bool          `json:"docker_rootful,omitempty"` // standard profile only
 	StartAtBoot   bool          `json:"start_at_boot"`
-	Profile       string        `json:"profile,omitempty"`  // "" or restricted (default), standard
-	Outbound      string        `json:"outbound,omitempty"` // "" (any) or web
+	Profile       string        `json:"profile,omitempty"`    // "" or restricted (default), standard
+	Outbound      string        `json:"outbound,omitempty"`   // "" (any) or web
+	Adopt         string        `json:"adopt_from,omitempty"` // a runner folder set up by hand whose registration this takes over
 }
 
 // Profiles and outbound policies.
@@ -82,6 +83,9 @@ func (r *Request) Validate() error {
 	}
 	if !runnerName.MatchString(r.Name) {
 		problems = append(problems, errors.New("runner name: use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit"))
+	}
+	if r.Adopt != "" && (!filepath.IsAbs(r.Adopt) || filepath.Clean(r.Adopt) != r.Adopt || samePath(r.Adopt, InstallDir(r.Name))) {
+		problems = append(problems, errors.New("adopt: give the hand-made runner folder as a clean absolute path outside the managed folders"))
 	}
 	seen := map[string]bool{}
 	for _, l := range r.Labels {

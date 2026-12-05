@@ -236,6 +236,9 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if rec.Registered {
 			return "Already registered", nil
 		}
+		if req.Adopt != "" {
+			return adoptRegistration(h, rec, acct)
+		}
 		if token == "" {
 			return "", errors.New("a registration token is needed to finish; get a fresh one from GitHub and retry")
 		}

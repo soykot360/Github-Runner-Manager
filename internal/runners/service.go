@@ -105,6 +105,10 @@ func Preview(req Request, credential string) (Plan, error) {
 		}
 	}
 	plan.Review = req.Review(runtime.GOOS, credential, plan.Dependencies)
+	if req.Adopt != "" {
+		plan.Review = append(plan.Review, ReviewItem{Title: "Adopt", Detail: "No new registration and no token. Stops and removes the service set up for " + req.Adopt + ", moves its registration (.runner, .credentials) into the managed runner and deletes the old copies. Labels, group and history on GitHub stay",
+			Risk: "A job running from the old folder is cancelled"})
+	}
 	if shared := peers(&Record{Request: req}); len(shared) > 0 {
 		plan.Review = append(plan.Review, ReviewItem{Title: "Shared user", Detail: req.User + " already runs " + names(shared) + ". All of them share its folder access, Docker access and login and outbound policies",
 			Risk: "A job on any of these runners can read and change the others' files"})
@@ -119,7 +123,7 @@ func Add(ctx context.Context, req Request, token TokenSource, progress Progress)
 		return nil, err
 	}
 	secret := ""
-	if rec, err := LoadRecord(req.Name); err != nil || !rec.Registered {
+	if rec, err := LoadRecord(req.Name); req.Adopt == "" && (err != nil || !rec.Registered) {
 		var err error
 		if secret, err = token(ctx); err != nil {
 			return nil, err
