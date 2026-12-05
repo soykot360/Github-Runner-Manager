@@ -133,6 +133,11 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		err = Control(ctx, h, req.Name, req.Action, req.Force, owner)
 	case "update":
 		result.Record, err = UpdateRunner(ctx, h, req.Name, req.Runner, owner, req.Force, progress)
+	case "reconfigure":
+		if req.Request == nil {
+			return HelperResult{Error: "missing runner settings"}
+		}
+		result.Record, err = Reconfigure(ctx, h, *req.Request, owner, req.Force, progress)
 	case "rollback":
 		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":

@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os/user"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -371,4 +373,53 @@ func PlanControl(name, action string) ([]ReviewItem, error) {
 		items = append([]ReviewItem{jobState(NativeHost(), rec)}, items...)
 	}
 	return items, nil
+}
+
+// ReconfigureRunner changes labels and group on GitHub, then the host settings
+// through the helper. Settings that need a new registration are refused first.
+func ReconfigureRunner(ctx context.Context, c *githubapi.Client, want Request, force bool, progress Progress) (*Record, error) {
+	rec, err := LoadRecord(want.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !reflect.DeepEqual(withMutable(want, rec.Request), rec.Request) {
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+	}
+	if err := want.Validate(); err != nil {
+		return nil, err
+	}
+	t := rec.Request.Target
+	if !slices.Equal(want.Labels, rec.Request.Labels) || want.Group != rec.Request.Group {
+		remote, err := FindRemote(ctx, c, t, want.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(want.Labels, rec.Request.Labels) {
+			if _, err := c.SetLabels(ctx, t.Scope, t.Name, RemoteID(remote), want.Labels); err != nil {
+				return nil, fmt.Errorf("changing labels on GitHub: %w", err)
+			}
+		}
+		if want.Group != rec.Request.Group {
+			if err := moveToGroup(ctx, c, t, want.Group, remote.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return result(Call(ctx, HelperRequest{Op: "reconfigure", Request: &want, Force: force}, progress))
+}
+
+func moveToGroup(ctx context.Context, c *githubapi.Client, t Target, group string, runnerID int64) error {
+	if t.Scope == "repo" {
+		return errors.New("runner groups belong to organizations and enterprises")
+	}
+	groups, err := c.RunnerGroups(ctx, t.Scope, t.Name)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if g.Name == group || (group == "" && g.Name == "Default") {
+			return c.SetGroupMembership(ctx, t.Scope, t.Name, g.ID, runnerID, true)
+		}
+	}
+	return fmt.Errorf("%s has no runner group named %q", t.URL(), group)
 }

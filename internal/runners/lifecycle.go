@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
@@ -205,4 +207,92 @@ func PlanUpdate(ctx context.Context, name, version string, rollback bool) ([]Rev
 		items = append(items, ReviewItem{Title: "Automatic updates", Detail: "On: GitHub's runner may update itself again later. Turn them off to keep this version pinned"})
 	}
 	return items, nil
+}
+
+// reconfigurable lists the settings that change without a new registration.
+func withMutable(r Request, from Request) Request {
+	r.Folders, r.Docker, r.DockerRootful, r.StartAtBoot, r.Outbound, r.Labels, r.Group =
+		from.Folders, from.Docker, from.DockerRootful, from.StartAtBoot, from.Outbound, from.Labels, from.Group
+	return r
+}
+
+// Reconfigure changes a runner's shared folders, Docker access, start at boot,
+// outbound limit, labels and group in place. Access and Docker it no longer
+// asks for are undone as removal would undo them; then the host steps run
+// again with the new settings. Labels and group on GitHub are changed by the
+// caller; this keeps the journal in step.
+func Reconfigure(ctx context.Context, h Host, want Request, owner int, force bool, progress Progress) (*Record, error) {
+	if err := want.Validate(); err != nil {
+		return nil, err
+	}
+	rec, acct, unlock, err := lifecycleStart(ctx, h, want.Name, owner, force, "reconfiguring restarts its service")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	unlockHost, err := lockHost(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockHost()
+	old := rec.Request
+	if !reflect.DeepEqual(withMutable(want, old), old) {
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+	}
+
+	if !reflect.DeepEqual(old.Folders, want.Folders) {
+		var workspace, granted []AppliedGrant
+		for _, g := range rec.Grants {
+			if g.Access == "workspace" {
+				workspace = append(workspace, g)
+			} else {
+				granted = append(granted, g)
+			}
+		}
+		rec.Grants = granted
+		detail, err := releaseGrants(h, rec, acct)
+		rec.Grants = append(workspace, rec.Grants...)
+		if err := errors.Join(err, rec.save()); err != nil {
+			return rec, fmt.Errorf("restoring the folder access it no longer needs: %w", err)
+		}
+		note(progress, StepFolders, detail)
+	}
+	if old.Docker && (!want.Docker || want.DockerRootful != old.DockerRootful) {
+		detail, err := removeDocker(ctx, h, rec, acct, true)
+		if err != nil && !errors.Is(err, errSkip) {
+			return rec, errors.Join(fmt.Errorf("removing Docker access: %w", err), rec.save())
+		}
+		note(progress, StepDocker, detail)
+	}
+	rec.Request = want
+	for _, s := range []string{StepUser, StepDirectories, StepFolders, StepDocker, StepIsolation, StepService, StepVerify} {
+		rec.step(s).Status = Pending // a step skipped before may apply now
+	}
+	if err := rec.save(); err != nil {
+		return rec, err
+	}
+	return rec, finish(rec, run(ctx, rec, installSteps, progress, func(step string) (string, error) {
+		return installStep(ctx, h, rec, step, "")
+	}))
+}
+
+// CloneRequest copies a managed runner's settings for a new runner. A user
+// created for the source alone is replaced by one for the clone; a shared
+// user stays shared. The clone gets its own default workspace.
+func CloneRequest(source, name string) (Request, error) {
+	rec, err := LoadRecord(source)
+	if err != nil {
+		return Request{}, err
+	}
+	if _, err := LoadRecord(name); err == nil {
+		return Request{}, fmt.Errorf("a runner named %s is already managed here", name)
+	}
+	req := rec.Request
+	req.Name, req.Workspace = name, ""
+	req.Folders = slices.Clone(req.Folders)
+	req.Labels = slices.Clone(req.Labels)
+	if req.CreateUser && req.User == DefaultUser(source) {
+		req.User = DefaultUser(name)
+	}
+	return req, req.Validate()
 }

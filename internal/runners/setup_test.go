@@ -641,3 +641,72 @@ func TestUpdateAndRollback(t *testing.T) {
 		t.Fatal("updating to the current version is a no-op:", err)
 	}
 }
+
+func TestReconfigureInPlace(t *testing.T) {
+	req := setupBase(t)
+	dir := rootFolder(t)
+	req.Folders = []FolderGrant{{Path: dir, Access: ReadWrite}}
+	req.Docker = true
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.grants[dir] != ReadWrite || !h.rootless[req.User] {
+		t.Fatalf("setup: grants=%v rootless=%v", h.grants, h.rootless)
+	}
+
+	want := req
+	want.User = "someone-else"
+	if _, err := Reconfigure(context.Background(), h, want, 0, false, nil); err == nil || !strings.Contains(err.Error(), "clone the runner") {
+		t.Fatalf("a new user needs a new runner: %v", err)
+	}
+
+	want = req
+	want.Folders = []FolderGrant{{Path: dir, Access: ReadOnly}}
+	want.Docker = false
+	want.Labels = []string{"gpu"}
+	want.StartAtBoot = !req.StartAtBoot
+	rec, err := Reconfigure(context.Background(), h, want, 0, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.grants[dir] != ReadOnly || h.rootless[req.User] || rec.Rootless != nil {
+		t.Fatalf("old access and Docker were not undone: grants=%v rootless=%v", h.grants, h.rootless)
+	}
+	if !rec.Complete() || rec.Request.Labels[0] != "gpu" || rec.Request.StartAtBoot == req.StartAtBoot {
+		t.Fatalf("journal not updated: %+v", rec.Request)
+	}
+
+	want.Folders = nil
+	if _, err := Reconfigure(context.Background(), h, want, 0, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{}, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.grants) != 0 {
+		t.Fatalf("leftover grants after reconfigure and removal: %v", h.grants)
+	}
+}
+
+func TestCloneRequest(t *testing.T) {
+	req := setupBase(t)
+	req.Labels = []string{"gpu"}
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := CloneRequest(req.Name, "build-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Name != "build-02" || c.Workspace != "" || c.Labels[0] != "gpu" || c.Target != req.Target {
+		t.Fatalf("clone settings: %+v", c)
+	}
+	if req.User == DefaultUser(req.Name) && c.User != DefaultUser("build-02") {
+		t.Fatalf("a dedicated user is not shared with the clone: %s", c.User)
+	}
+	if _, err := CloneRequest(req.Name, req.Name); err == nil {
+		t.Fatal("a clone must have a new name")
+	}
+}
