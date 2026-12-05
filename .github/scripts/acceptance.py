@@ -251,12 +251,12 @@ class Driver:
         supervisor = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             self.job(name)
-            out, _ = supervisor.communicate(timeout=300)
-        finally:
+            supervisor.wait(timeout=300)
+        finally:  # the supervisor's output explains a job that never ran, too
             if supervisor.poll() is None:
                 supervisor.kill()
-                out, _ = supervisor.communicate()
-        self.note(out.replace("\r\n", "\n").rstrip() + f"\n(exit {supervisor.returncode})")
+            out, _ = supervisor.communicate()
+            self.note(out.replace("\r\n", "\n").rstrip() + f"\n(exit {supervisor.returncode})")
         if supervisor.returncode != 0:
             raise Failed("the JIT supervisor did not finish cleanly after one job")
         if name in self.github_runners():
