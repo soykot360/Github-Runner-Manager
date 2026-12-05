@@ -107,7 +107,9 @@ func canAccess(ctx context.Context, a Account, path, mode string) bool {
 	if flag == "" {
 		return false
 	}
-	_, err := runAs(ctx, a, "/", nil, "/bin/test", flag, path)
+	// The shell's own test asks the kernel; Ubuntu 26.04's /bin/test (Rust
+	// coreutils) reads mode bits only and misses ACL grants.
+	_, err := runAs(ctx, a, "/", nil, "/bin/sh", "-c", `test `+flag+` "$1"`, "sh", path)
 	return err == nil
 }
 
