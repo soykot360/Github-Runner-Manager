@@ -84,14 +84,24 @@ def require_jobs(run_id, names):
         raise ValueError(f"Missing successful jobs: {sorted(names - passed)}")
 
 
+def build_jobs():
+    """CI job names whose success a release requires."""
+    names = {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"}
+    for host, platform in PLATFORMS.items():
+        if host.startswith("fedora-"):
+            names.add(f"Fedora RPM packages ({platform.rsplit('_', 1)[1]})")
+        else:
+            names.add(f"Native tests ({host})")
+    return names
+
+
 def evidence(version, build_id, codeql_id, acceptance_id, sha):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source commit")
     if repo_api("git/ref/heads/production")["object"]["sha"] != sha:
         raise ValueError("Production advanced. Rebuild and verify the new tip")
     checked_run(build_id, "ci.yml", sha)
-    require_jobs(build_id, {f"Native tests ({host})" for host in PLATFORMS} |
-                 {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"})
+    require_jobs(build_id, build_jobs())
     checked_run(codeql_id, "codeql.yml", sha)
     if channel(version) == "stable":
         if not acceptance_id:
