@@ -3,7 +3,10 @@
 package runners
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -16,6 +19,7 @@ var (
 	userenv  = windows.NewLazySystemDLL("userenv.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	authz    = windows.NewLazySystemDLL("authz.dll")
+	user32   = windows.NewLazySystemDLL("user32.dll")
 
 	procLogonUserW                = advapi32.NewProc("LogonUserW")
 	procCreateProcessWithTokenW   = advapi32.NewProc("CreateProcessWithTokenW")
@@ -36,7 +40,85 @@ var (
 	procAuthzAccessCheck          = authz.NewProc("AuthzAccessCheck")
 	procAuthzFreeContext          = authz.NewProc("AuthzFreeContext")
 	procAuthzFreeRM               = authz.NewProc("AuthzFreeResourceManager")
+	procCreateWindowStationW      = user32.NewProc("CreateWindowStationW")
+	procGetProcessWindowStation   = user32.NewProc("GetProcessWindowStation")
+	procSetProcessWindowStation   = user32.NewProc("SetProcessWindowStation")
+	procCloseWindowStation        = user32.NewProc("CloseWindowStation")
+	procCreateDesktopW            = user32.NewProc("CreateDesktopW")
+	procCloseDesktop              = user32.NewProc("CloseDesktop")
 )
+
+// logonSID returns the SID of the logon session a token belongs to.
+func logonSID(token windows.Token) (string, error) {
+	groups, err := token.GetTokenGroups()
+	if err != nil {
+		return "", err
+	}
+	for _, g := range groups.AllGroups() {
+		if g.Attributes&windows.SE_GROUP_LOGON_ID == windows.SE_GROUP_LOGON_ID {
+			return g.Sid.String(), nil
+		}
+	}
+	return "", errors.New("the token has no logon session SID")
+}
+
+// The desktop is created on the process's window station, so switching it
+// briefly must not overlap another switch.
+var desktopMu sync.Mutex
+
+// privateDesktop creates a window station and desktop that only SYSTEM,
+// administrators and one logon session may use. A program started as a runner
+// account hangs while initializing without one, and the signed-in user's own
+// desktop must not be shared: runner jobs can change the scripts that run there,
+// which would let them drive that user's windows. Returns the lpDesktop value
+// and a function that closes both.
+func privateDesktop(logon string) (string, func(), error) {
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + logon + ")")
+	if err != nil {
+		return "", nil, err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", nil, err
+	}
+	name := "ghrm-" + hex.EncodeToString(b)
+	n, _ := windows.UTF16PtrFromString(name)
+	const winstaAllAccess, createOnly = 0x37F, 1
+	ws, _, err := procCreateWindowStationW.Call(uintptr(unsafe.Pointer(n)), createOnly, winstaAllAccess, uintptr(unsafe.Pointer(&sa)))
+	if ws == 0 {
+		return "", nil, err
+	}
+	desktopMu.Lock()
+	defer desktopMu.Unlock()
+	old, _, err := procGetProcessWindowStation.Call()
+	if old == 0 {
+		procCloseWindowStation.Call(ws)
+		return "", nil, err
+	}
+	if r, _, err := procSetProcessWindowStation.Call(ws); r == 0 {
+		procCloseWindowStation.Call(ws)
+		return "", nil, err
+	}
+	d, _ := windows.UTF16PtrFromString("default")
+	const desktopAllAccess = 0x1FF | windows.STANDARD_RIGHTS_REQUIRED
+	desk, _, derr := procCreateDesktopW.Call(uintptr(unsafe.Pointer(d)), 0, 0, 0, desktopAllAccess, uintptr(unsafe.Pointer(&sa)))
+	if r, _, err := procSetProcessWindowStation.Call(old); r == 0 {
+		if desk != 0 {
+			procCloseDesktop.Call(desk)
+		}
+		return "", nil, errors.Join(errors.New("restore the window station"), err)
+	}
+	if desk == 0 {
+		procCloseWindowStation.Call(ws)
+		return "", nil, derr
+	}
+	return name + `\default`, func() {
+		procCloseDesktop.Call(desk)
+		procCloseWindowStation.Call(ws)
+	}, nil
+}
 
 type lsaUnicodeString struct {
 	Length, MaximumLength uint16
@@ -210,14 +292,11 @@ func logonService(name, password string) (windows.Token, error) {
 	return token, nil
 }
 
-// createProcessWithToken starts the child without a console: a console host
-// for another account's logon session can fail to start and leave the child
-// waiting forever. Output is redirected to a file, so none is needed.
 func createProcessWithToken(token windows.Token, cmdline, dir string, env []uint16, si *windows.StartupInfo, pi *windows.ProcessInformation) error {
 	c, _ := windows.UTF16FromString(cmdline)
 	d, _ := windows.UTF16PtrFromString(dir)
 	r, _, err := procCreateProcessWithTokenW.Call(uintptr(token), 0, 0, uintptr(unsafe.Pointer(&c[0])),
-		windows.CREATE_UNICODE_ENVIRONMENT|windows.DETACHED_PROCESS, uintptr(unsafe.Pointer(&env[0])), uintptr(unsafe.Pointer(d)),
+		windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW, uintptr(unsafe.Pointer(&env[0])), uintptr(unsafe.Pointer(d)),
 		uintptr(unsafe.Pointer(si)), uintptr(unsafe.Pointer(pi)))
 	if r == 0 {
 		return err

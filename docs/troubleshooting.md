@@ -18,7 +18,7 @@ partway.
 | `setup-node`, `setup-python` and others still download | The version was not installed for this runner, or the pin excludes it | `ghrunner toolchain list` shows what each runner has; install it with `ghrunner toolchain install TOOL VERSION --runner NAME` |
 | `ghrunner audit verify` reports a break | An entry was changed, removed or the trail was truncated | Treat it as tampering: export the trail (`ghrunner audit export`), keep the host for investigation, and compare with your backups |
 | Fleet apply refuses with a conflict | The file changes settings that need a new setup (user, workspace, profile, registration) | Remove the runner first, or clone it under a new name with the new settings |
-| Windows: a runner script `could not start a program in its own logon session` | The runner account cannot initialize in its own session | Run `ghrunner runner repair NAME` as an administrator; report it with `ghrunner runner logs NAME` |
+| Windows: `prepare a private desktop` fails during setup | The helper could not create the private window station a runner script runs on (it must run elevated, in a signed-in session) | Run the command again from an administrator prompt; if it persists, report it with `ghrunner runner logs NAME` |
 | macOS blocks the first launch | The app is ad-hoc signed and not notarized | Verify the download, then use **Open Anyway** in **System Settings → Privacy & Security** |
 | Fedora: updates report `unsupported_platform` | The in-app updater installs DEB, DMG and Windows packages only | Install the newer RPMs with `dnf` |
 | Helper version mismatch | The CLI and Desktop come from different releases | Update both packages to the same release |

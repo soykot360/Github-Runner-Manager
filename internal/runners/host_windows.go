@@ -465,11 +465,17 @@ func (windowsHost) RunAs(ctx context.Context, a Account, dir string, env []strin
 	}
 	block = append(block, 0)
 
-	// An empty desktop name (not NULL) gives the account's logon session its own
-	// window station; it has no access to the caller's, and without one the
-	// child fails to start and waits forever.
-	noDesktop := []uint16{0}
-	si := windows.StartupInfo{Flags: windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_HIDE, Desktop: &noDesktop[0]}
+	logon, err := logonSID(token)
+	if err != nil {
+		return "", err
+	}
+	desktop, closeDesktop, err := privateDesktop(logon)
+	if err != nil {
+		return "", fmt.Errorf("prepare a private desktop for %s: %w", a.Name, err)
+	}
+	defer closeDesktop()
+	si := windows.StartupInfo{Flags: windows.STARTF_USESHOWWINDOW, ShowWindow: windows.SW_HIDE}
+	si.Desktop, _ = windows.UTF16PtrFromString(desktop)
 	si.Cb = uint32(unsafe.Sizeof(si))
 	var pi windows.ProcessInformation
 	if err := createProcessWithToken(token, cmdline, dir, block, &si, &pi); err != nil {
@@ -495,9 +501,6 @@ func (windowsHost) RunAs(ctx context.Context, a Account, dir string, env []strin
 		return "", err
 	}
 	out := readRegular(outFile, 1<<20)
-	if code == 0xC0000142 { // STATUS_DLL_INIT_FAILED
-		return out, fmt.Errorf("%s could not start a program in its own logon session (window station access)", a.Name)
-	}
 	if code != 0 {
 		return out, fmt.Errorf("exit status %d", code)
 	}
