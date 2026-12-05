@@ -64,7 +64,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Add | Enterprise target | Manual URL | `--url https://HOST/enterprises/NAME` | Either; classic token for account | Yes | Yes | Yes (1) | Go (parsing, endpoints); live Pending |
 | Add | GitHub Enterprise Server | Manual URL; account must belong to that host | `--url https://HOST/...` (GHES API at `https://HOST/api/v3`) | Token, or a GitHub CLI session on that host | Yes | Yes | Yes (1) | Go; live Pending |
 | Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | Yes (1) | Live, Go, UI |
-| Add | JIT configuration | Not offered | Not offered | | | | | Unsupported (2) |
+| Add | JIT configuration | Operations › Runners (serve jobs) | `ghrunner runner add --jit`, `ghrunner runner jit NAME [--jobs N]` | Account | Yes | Yes | Yes | Live (2) |
 | Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Yes | Live, Go, UI, CI smoke |
 | Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell, locked password | Hidden account, own group | Yes (1) | Live on every acceptance host, Live R |
 | Users | Existing non-admin user (admins, your own account, login shells, usable passwords and sudo rules refused for the restricted profile) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | Yes (1) | Live, Live R, Go |
@@ -82,7 +82,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Setup | Progress, cancel, retry from the failed step, idempotent | Progress view: Stop after this step, Retry | Ctrl+C; rerun the same command (exit code 3) | Token only if not yet registered | Yes | Yes | Yes (1) | Live (interrupt + retry), Go, UI |
 | Inventory | Runners set up on this computer | Runners → On this computer | `ghrunner runner list [--github]` | None; account for GitHub state | Yes | Yes | Yes | Live, UI |
 | Inventory | Runners on GitHub | Runners → On GitHub | `ghrunner runners SCOPE TARGET` | Account | Yes | Yes | Yes | Earlier releases, UI |
-| Inventory | Adopt an existing installation | Not offered | Not offered | | | | | Unsupported (4) |
+| Inventory | Adopt an existing installation | Operations › Runners | `ghrunner runner adopt FOLDER` | OS authorization | Yes | Yes | Yes | Live on Ubuntu (4) |
 | States | Running/stopped, starts at boot or not, GitHub online/offline/busy as separate columns | Runner table | `runner list --github` | Account for GitHub state | Yes | Yes | Yes (1) | Live, UI |
 | Service | Start, stop, restart (busy guard asks before cancelling a job) | Runner actions | `ghrunner runner start\|stop\|restart NAME [--force]` | OS authorization | systemd | LaunchDaemon | Yes (1) | Live (busy guard during a real job), Go, UI |
 | Service | Start at boot on or off | Runner actions | `ghrunner runner enable\|disable NAME` | OS authorization | systemd | launchd | Yes (1) | Live |
@@ -154,15 +154,19 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
    the helper, which talks to the app over a named pipe that only the app's
    account and elevated administrators can open and accepts only the process UAC
    started.
-2. **JIT runners.** A JIT configuration is a one-time secret consumed by
-   `run.sh --jitconfig`; the persistent service wrapper cannot reuse it.
+2. **JIT runners.** A JIT configuration is a one-time secret, so the
+   supervisor (`ghrunner runner jit`) registers a fresh single-use runner for
+   each job, places it in the managed install and starts the service; after
+   the job GitHub removes the registration. Nothing reusable stays on disk.
    Ephemeral runners give the one-job behavior with a regular registration.
 3. **Docker on macOS and Windows.** Docker Desktop's socket belongs to the
    signed-in user and cannot be shared with a separate runner account. On
    Windows the runner also does not run container jobs.
-4. **Adopting existing installations.** Their credentials and files were not
-   created by the manager, so removal could not tell what is safe to undo. The
-   app lists only runners it set up; existing ones keep working untouched.
+4. **Adopting existing installations.** The manager moves the registration
+   into a managed install for a restricted user, removes the hand-made service
+   and old registration files, and from then on undoes only what it created.
+   Runners it has not adopted keep working untouched. Live on Ubuntu; on
+   Windows the registration key may be bound to the old account (live Pending).
 5. **Runner versions.** The pinned version is verified against a digest
    compiled into this app; any other version against the SHA-256 that
    actions/runner publishes in its release notes, read from GitHub over HTTPS,
@@ -174,7 +178,7 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
 6. **Restricted profile on macOS.** The runner user has no login shell or
    password and is denied SSH, but launchd has no equivalent of the systemd
    sandbox or per-user outbound filtering; *Security controls* shows them as
-   not available. Native macOS acceptance is pending.
+   not available. Native macOS acceptance passes on Apple Silicon and Intel.
 7. **ACL conflict check on macOS** inspects the granted folder itself, not
    every file below it.
 8. **Outbound limit is by port, not host.** Anything reachable on ports 80 and
