@@ -231,3 +231,12 @@ func (c *Client) list(ctx context.Context, endpoint, collection string) ([]json.
 	}
 	return nil, errors.New("pagination safety limit reached")
 }
+
+// BearerToken returns the token requests use now, fetching a fresh App
+// installation token when needed. Callers must keep it out of logs and state.
+func (c *Client) BearerToken(ctx context.Context) (string, error) {
+	if c.tokens != nil {
+		return c.tokens(ctx)
+	}
+	return c.token, nil
+}

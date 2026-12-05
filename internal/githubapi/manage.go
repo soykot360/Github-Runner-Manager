@@ -178,3 +178,35 @@ func (c *Client) RunnerJobs(ctx context.Context, repository, runnerName string, 
 	}
 	return jobs, nil
 }
+
+// JITConfig is a single-use runner registration. Encoded is a secret: it
+// holds the runner's credentials.
+type JITConfig struct {
+	Runner  Runner `json:"runner"`
+	Encoded string `json:"encoded_jit_config"`
+}
+
+// GenerateJITConfig registers a runner that takes exactly one job.
+func (c *Client) GenerateJITConfig(ctx context.Context, scope, target, name string, groupID int64, labels []string, workFolder string) (JITConfig, error) {
+	base, err := RunnerEndpoint(scope, target)
+	if err != nil {
+		return JITConfig{}, err
+	}
+	for _, l := range labels {
+		if !labelPattern.MatchString(l) {
+			return JITConfig{}, errors.New("labels use letters, digits, dot, dash or underscore, up to 100 characters")
+		}
+	}
+	if groupID < 1 || len(labels) == 0 {
+		return JITConfig{}, errors.New("a JIT runner needs a runner group and at least one label")
+	}
+	var cfg JITConfig
+	body := map[string]any{"name": name, "runner_group_id": groupID, "labels": labels, "work_folder": workFolder}
+	if err := c.send(ctx, http.MethodPost, base+"/generate-jitconfig", http.StatusCreated, body, &cfg); err != nil {
+		return JITConfig{}, err
+	}
+	if cfg.Encoded == "" || cfg.Runner.ID < 1 {
+		return JITConfig{}, errors.New("GitHub returned an invalid JIT configuration")
+	}
+	return cfg, nil
+}

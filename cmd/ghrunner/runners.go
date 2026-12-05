@@ -160,11 +160,11 @@ func splitList(s string) []string {
 
 func runnerAddCommand(profile *string) *cobra.Command {
 	var (
-		target, name, labels, group, workspace, createUser, existingUser  string
-		userProfile, outbound                                             string
-		reads, writes                                                     []string
-		tokenStdin, ephemeral, disableUpdate, docker, noBoot, dryRun, yes bool
-		dockerRootful                                                     bool
+		target, name, labels, group, workspace, createUser, existingUser       string
+		userProfile, outbound                                                  string
+		reads, writes                                                          []string
+		tokenStdin, ephemeral, disableUpdate, docker, noBoot, dryRun, yes, jit bool
+		dockerRootful                                                          bool
 	)
 	cmd := &cobra.Command{
 		Use:   "add",
@@ -215,7 +215,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 			}
 			req := runners.Request{Target: t, Name: firstNonEmpty(name, defaultRunnerName()), Labels: splitList(labels), Group: group,
 				Ephemeral: ephemeral, DisableUpdate: disableUpdate, Workspace: workspace, Docker: docker || dockerRootful, DockerRootful: dockerRootful,
-				StartAtBoot: !noBoot, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any")}
+				StartAtBoot: !noBoot && !jit, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any"), JIT: jit}
 			switch {
 			case existingUser != "" && createUser != "":
 				return invalid(errors.New("choose --create-user or --existing-user, not both"))
@@ -249,6 +249,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 	f.BoolVar(&dockerRootful, "docker-rootful", false, "Add the user to the docker group instead (administrator-equivalent; needs --profile standard)")
 	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS leave this computer as the runner user (Linux)")
 	f.BoolVar(&ephemeral, "ephemeral", false, "Take one job, then unregister")
+	f.BoolVar(&jit, "jit", false, "Set up without registering; ghrunner runner jit NAME registers a single-use runner for each job")
 	f.BoolVar(&disableUpdate, "disable-update", false, "Turn off the runner's automatic updates")
 	f.BoolVar(&noBoot, "no-start-at-boot", false, "Do not start the service when the computer starts")
 	f.BoolVar(&dryRun, "dry-run", false, "Show every change without requesting a token or changing anything")
@@ -501,6 +502,34 @@ the busy state are read from GitHub first (--offline skips this).`,
 	af.BoolVar(&adoptDry, "dry-run", false, "Show every change without changing anything")
 	af.BoolVarP(&adoptYes, "yes", "y", false, "Apply without asking")
 
+	var jitJobs int
+	jitCmd := &cobra.Command{Use: "jit NAME", Short: "Run a JIT runner: a new single-use registration for each job",
+		Long: `For each job, registers a single-use runner on GitHub with the account,
+places its registration in the managed install, starts the sandboxed service
+and waits until GitHub removes the runner after its one job. Runs until
+--jobs jobs finished or it is interrupted; interrupting stops the service and
+removes a runner that has not taken a job. Needs one administrator
+authorization for the whole run. The account token stays in the helper's
+memory; an App installation token lasts an hour, so App accounts run at most
+that long. Run it under a process manager to keep it going.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rec, err := runners.LoadRecord(args[0])
+			if err != nil {
+				return invalid(err)
+			}
+			client, err := accountClient(cmd.Context(), *profile, rec.Request.Target.Host)
+			if err != nil {
+				return err
+			}
+			rec, err = runners.SuperviseJIT(cmd.Context(), args[0], client.BearerToken, jitJobs, printStep(cmd))
+			if err != nil {
+				return incomplete(rec, err)
+			}
+			return output(cmd, rec)
+		}}
+	jitCmd.Flags().IntVar(&jitJobs, "jobs", 0, "Stop after this many jobs (0: until interrupted)")
+
 	var rcLabels, rcGroup, rcOutbound string
 	var rcReads, rcWrites []string
 	var rcDocker, rcBoot, rcNoFolders, rcForce, rcDry bool
@@ -709,7 +738,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, update, rollback, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, jitCmd, update, rollback, remove, deps, labels, deleteRemote, jobs}
 }
 
 // review prints a dry-run plan; invalid requests exit with code 2.

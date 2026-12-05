@@ -138,6 +138,8 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			return HelperResult{Error: "missing runner settings"}
 		}
 		result.Record, err = Reconfigure(ctx, h, *req.Request, owner, req.Force, progress)
+	case "jit":
+		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, progress)
 	case "rollback":
 		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":

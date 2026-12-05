@@ -87,6 +87,10 @@ func (r *Record) step(name string) *Step {
 	return &r.Steps[len(r.Steps)-1]
 }
 
+// managed reports whether setup got far enough to run jobs: registered, or a
+// JIT runner, which registers for each job.
+func (r *Record) managed() bool { return r.Registered || r.Request.JIT }
+
 // Complete reports whether every install step finished.
 func (r *Record) Complete() bool {
 	for _, name := range installSteps {

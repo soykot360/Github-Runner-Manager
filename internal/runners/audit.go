@@ -64,7 +64,7 @@ func (e AuditEntry) digest() string {
 }
 
 // audited lists the operations that change the computer.
-var audited = map[string]bool{"reconfigure": true, "backup": true, "restore": true, "access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
+var audited = map[string]bool{"jit": true, "reconfigure": true, "backup": true, "restore": true, "access": true, "install": true, "repair": true, "remove": true, "control": true, "update": true, "rollback": true, "deps": true}
 
 // recordAudit appends what a helper request did. A failure to record is
 // returned so the caller can report it; the change itself already happened.

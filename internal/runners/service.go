@@ -105,6 +105,9 @@ func Preview(req Request, credential string) (Plan, error) {
 		}
 	}
 	plan.Review = req.Review(runtime.GOOS, credential, plan.Dependencies)
+	if req.JIT {
+		plan.Review = append(plan.Review, ReviewItem{Title: "Just in time", Detail: "Nothing is registered now and the service stays stopped. ghrunner runner jit " + req.Name + " registers a single-use runner for each job, starts the service for it and removes the registration after the job"})
+	}
 	if req.Adopt != "" {
 		plan.Review = append(plan.Review, ReviewItem{Title: "Adopt", Detail: "No new registration and no token. Stops and removes the service set up for " + req.Adopt + ", moves its registration (.runner, .credentials) into the managed runner and deletes the old copies. Labels, group and history on GitHub stay",
 			Risk: "A job running from the old folder is cancelled"})
@@ -123,7 +126,7 @@ func Add(ctx context.Context, req Request, token TokenSource, progress Progress)
 		return nil, err
 	}
 	secret := ""
-	if rec, err := LoadRecord(req.Name); req.Adopt == "" && (err != nil || !rec.Registered) {
+	if rec, err := LoadRecord(req.Name); req.Adopt == "" && !req.JIT && (err != nil || !rec.Registered) {
 		var err error
 		if secret, err = token(ctx); err != nil {
 			return nil, err
@@ -426,4 +429,22 @@ func moveToGroup(ctx context.Context, c *githubapi.Client, t Target, group strin
 		}
 	}
 	return fmt.Errorf("%s has no runner group named %q", t.URL(), group)
+}
+
+// SuperviseJIT runs a JIT runner for jobs jobs (0: until cancelled). The
+// account token goes to the helper over its private connection and stays in
+// its memory; an App installation token lasts an hour.
+func SuperviseJIT(ctx context.Context, name string, token TokenSource, jobs int, progress Progress) (*Record, error) {
+	rec, err := LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	if !rec.Request.JIT {
+		return nil, errors.New(name + " is not a JIT runner")
+	}
+	secret, err := token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return result(Call(ctx, HelperRequest{Op: "jit", Name: name, Token: secret, Lines: jobs}, progress))
 }

@@ -84,7 +84,7 @@ func Repair(ctx context.Context, h Host, name string, owner int, force bool, pro
 		return nil, err
 	case owner != 0 && rec.Owner != owner:
 		return nil, fmt.Errorf("runner %s belongs to another user of this computer", name)
-	case !rec.Registered:
+	case !rec.managed():
 		return nil, errors.New("this runner never finished registering; retry setup with a fresh registration token")
 	}
 	if acct, ok, err := h.LookupUser(rec.Request.User); err != nil || (ok && (acct.UID == 0 || acct.Admin)) {
@@ -239,6 +239,9 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if req.Adopt != "" {
 			return adoptRegistration(h, rec, acct)
 		}
+		if req.JIT {
+			return "Registers for each job just in time (ghrunner runner jit)", errSkip
+		}
 		if token == "" {
 			return "", errors.New("a registration token is needed to finish; get a fresh one from GitHub and retry")
 		}
@@ -251,6 +254,12 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 	case StepService:
 		if err := h.InstallService(rec, acct); err != nil {
 			return "", err
+		}
+		if req.JIT { // started by the supervisor once a job's registration is in place
+			if err := h.ControlService(ServiceName(req.Name), "stop"); err != nil {
+				return "", err
+			}
+			return ServiceName(req.Name) + " installed; started for each job", nil
 		}
 		return ServiceName(req.Name) + " started", nil
 	case StepVerify:
@@ -587,7 +596,7 @@ func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, err
 		checked += ", Docker"
 	}
 	st, err := h.ServiceState(ServiceName(rec.Request.Name))
-	if err != nil || !st.Running {
+	if (err != nil || !st.Running) && !rec.Request.JIT {
 		problems = append(problems, "the runner service is not running")
 	}
 	rec.Controls = h.Controls(ctx, rec, acct)

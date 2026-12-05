@@ -86,7 +86,7 @@ func lifecycleStart(ctx context.Context, h Host, name string, owner int, force b
 		return fail(err)
 	case owner != 0 && rec.Owner != owner:
 		return fail(fmt.Errorf("runner %s belongs to another user of this computer", name))
-	case !rec.Registered || !rec.Installed:
+	case !rec.managed() || !rec.Installed:
 		return fail(errors.New("finish setting up this runner first"))
 	}
 	acct, ok, err := h.LookupUser(rec.Request.User)

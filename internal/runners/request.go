@@ -41,6 +41,7 @@ type Request struct {
 	StartAtBoot   bool          `json:"start_at_boot"`
 	Profile       string        `json:"profile,omitempty"`    // "" or restricted (default), standard
 	Outbound      string        `json:"outbound,omitempty"`   // "" (any) or web
+	JIT           bool          `json:"jit,omitempty"`        // registers just in time for each job; see Supervise
 	Adopt         string        `json:"adopt_from,omitempty"` // a runner folder set up by hand whose registration this takes over
 }
 
@@ -83,6 +84,9 @@ func (r *Request) Validate() error {
 	}
 	if !runnerName.MatchString(r.Name) {
 		problems = append(problems, errors.New("runner name: use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit"))
+	}
+	if r.JIT && (r.Adopt != "" || r.Ephemeral || r.StartAtBoot) {
+		problems = append(problems, errors.New("a JIT runner registers for each job: it cannot be adopted, ephemeral or started at boot"))
 	}
 	if r.Adopt != "" && (!filepath.IsAbs(r.Adopt) || filepath.Clean(r.Adopt) != r.Adopt || samePath(r.Adopt, InstallDir(r.Name))) {
 		problems = append(problems, errors.New("adopt: give the hand-made runner folder as a clean absolute path outside the managed folders"))

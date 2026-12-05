@@ -123,22 +123,8 @@ func adoptRegistration(h Host, rec *Record, acct Account) (string, error) {
 			return "", fmt.Errorf("stopping the old runner service: %w", err)
 		}
 	}
-	var settings map[string]any
-	_ = json.Unmarshal(bytes.TrimPrefix(files[".runner"], []byte("\xef\xbb\xbf")), &settings)
-	settings["workFolder"] = rec.Request.WorkspaceFor()
-	if files[".runner"], err = json.MarshalIndent(settings, "", "  "); err != nil {
+	if err := placeRegistration(rec, acct, files); err != nil {
 		return "", err
-	}
-	dst := InstallDir(rec.Request.Name)
-	for _, name := range registrationFiles {
-		path := filepath.Join(dst, name)
-		_ = os.Remove(path)
-		if err := os.WriteFile(path, files[name], 0o600); err != nil {
-			return "", err
-		}
-		if err := giveTo(path, acct); err != nil {
-			return "", err
-		}
 	}
 	rec.Registered = true
 	if err := rec.save(); err != nil {
@@ -148,4 +134,39 @@ func adoptRegistration(h Host, rec *Record, acct Account) (string, error) {
 		_ = os.Remove(filepath.Join(src, name))
 	}
 	return detail + "; took over the registration from " + src + " (delete that folder when you no longer need it)", nil
+}
+
+// placeRegistration writes a runner's registration files into its managed
+// install, readable only by the runner user, with the managed work folder.
+func placeRegistration(rec *Record, acct Account, files map[string][]byte) error {
+	var settings map[string]any
+	if err := json.Unmarshal(bytes.TrimPrefix(files[".runner"], []byte("\xef\xbb\xbf")), &settings); err != nil || settings == nil {
+		return errors.New("the runner settings are unreadable")
+	}
+	settings["workFolder"] = rec.Request.WorkspaceFor()
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	files[".runner"] = data
+	dst := InstallDir(rec.Request.Name)
+	for _, name := range registrationFiles {
+		path := filepath.Join(dst, name)
+		_ = os.Remove(path) // never write through a link the runner user left
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		_, werr := f.Write(files[name])
+		if err := errors.Join(werr, f.Close(), giveTo(path, acct)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func removeRegistration(name string) {
+	for _, f := range registrationFiles {
+		_ = os.Remove(filepath.Join(InstallDir(name), f))
+	}
 }
