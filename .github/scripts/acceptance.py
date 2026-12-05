@@ -26,6 +26,7 @@ SECRET = re.compile(
     re.S,
 )
 NODE = "24.23.0"
+PINNED, OLDER = "2.338.2", "2.338.0"
 
 
 def redact(text):
@@ -258,6 +259,134 @@ class Driver:
     def remove_repo_runner(self):
         self.remove(self.prefix + "r")
 
+    def popen(self, *args):
+        cmd = [self.cli, *args, "--account", self.account]
+        if sys.platform == "darwin":
+            cmd = ["script", "-q", "/dev/null", *cmd]
+        elif sys.platform.startswith("linux"):
+            cmd = ["script", "-qec", shlex.join(cmd), "/dev/null"]
+        self.note("$ " + shlex.join(["ghrunner", *args]))
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def sudo(self, *cmd):
+        """Test fixtures and damage only; never part of what the product does."""
+        self.note("# fixture: sudo " + shlex.join(cmd))
+        done = subprocess.run(["sudo", "-n", *cmd], capture_output=True, text=True, timeout=120)
+        if done.returncode != 0:
+            raise Failed(f"fixture failed: {shlex.join(cmd)}: {done.stderr.strip()}")
+        return done.stdout
+
+    def github_version(self, name, want):
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            runner = self.github_runners().get(name)
+            if runner and runner["status"] == "online" and runner.get("version") == want:
+                return
+            time.sleep(5)
+        raise Failed(f"GitHub did not report {name} online at version {want}")
+
+    # Recovery and upgrades (Linux)
+
+    def upgrades(self):
+        name = self.prefix + "u"
+        self.add(name, f"https://github.com/{self.repo}", "--disable-update")
+        self.wait_online(name)
+        for action, version in ((("update", name, "--version", OLDER), OLDER), (("rollback", name), PINNED)):
+            self.run("runner", *action, elevated=True)
+            record = self.local(name)["record"]
+            if record["runner_version"] != version:
+                raise Failed(f"after {action[0]} the record says {record['runner_version']}, not {version}")
+            self.github_version(name, version)
+            self.job(name)
+
+    def repair(self):
+        name = self.prefix + "u"
+        unit = f"/etc/systemd/system/io.github.soykot360.runner.{name}.service"
+        self.sudo("systemctl", "disable", "--now", f"io.github.soykot360.runner.{name}.service")
+        self.sudo("rm", "-f", unit)
+        self.sudo("systemctl", "daemon-reload")
+        if self.local(name)["service"]["installed"]:
+            raise Failed("the damage did not take")
+        self.run("runner", "repair", name, elevated=True)
+        service = self.local(name)["service"]
+        if not (service["installed"] and service["running"] and service["start_at_boot"]):
+            raise Failed(f"after repair: {service}")
+        self.wait_online(name)
+        self.job(name)
+        self.remove(name)
+
+    def resume(self):
+        name = self.prefix + "i"
+        args = ("runner", "add", "--url", f"https://github.com/{self.repo}", "--name", name, "--labels", name, "--yes")
+        self.created.append(name)
+        first = self.popen(*args)
+        seen = []
+        for line in first.stdout:
+            seen.append(line.rstrip())
+            if line.startswith("[done] package"):
+                first.terminate()  # like closing the terminal mid-setup
+                break
+        first.wait(timeout=60)
+        self.note("\n".join(seen) + f"\n(interrupted, exit {first.returncode})")
+        if not any(l.startswith("[done] package") for l in seen):
+            raise Failed("setup did not reach the package step")
+        status = self.local(name)
+        if not status.get("problem"):
+            raise Failed("an interrupted setup was reported complete")
+        _, out = self.run(*args, elevated=True)
+        if "[done] register" not in out or "[done] verify" not in out:
+            raise Failed("the second run did not finish the remaining steps")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+        self.remove(name)
+
+    def adopt(self):
+        name = self.prefix + "a"
+        folder = Path(tempfile.mkdtemp(prefix="hand-made-runner-"))
+        (folder / "runner").mkdir(mode=0o700)
+        _, out = self.run("runner", "package", "stage", str(folder / "runner"))
+        runner = Path(json.loads(out[out.index("{"):])["path"])
+        token = self.api(f"repos/{self.repo}/actions/runners/registration-token", "POST")["token"]
+        self.note(f"# by hand: ./config.sh --unattended --url https://github.com/{self.repo} --name {name} --labels {name} --token [redacted]")
+        done = subprocess.run(["./config.sh", "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
+                               "--labels", name, "--disableupdate", "--token", token],
+                              cwd=runner, capture_output=True, text=True, timeout=300)
+        del token
+        self.note(redact(done.stdout + done.stderr).rstrip())
+        if done.returncode != 0:
+            raise Failed("config.sh failed")
+        self.created.append(name)
+        self.run("runner", "adopt", str(runner), "--yes", elevated=True)
+        status = self.local(name)
+        if status["record"]["request"].get("adopt_from") != str(runner):
+            raise Failed("the record does not show the adopted folder")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+        self.remove(name)
+
+    # Privilege and permissions (Linux)
+
+    def privileges(self):
+        name = self.prefix + "p"
+        ro, rw, secret = "/srv/ghrm-ro", "/srv/ghrm-rw", "/srv/ghrm-secret"
+        for folder in (ro, rw, secret):
+            self.sudo("install", "-d", "-m", "700", folder)
+            self.sudo("sh", "-c", f"echo data > {folder}/file")
+        self.sudo("setfacl", "-m", "u:nobody:r-x", rw)  # a prior entry that must survive
+        before = self.sudo("getfacl", "-p", ro, rw, secret)
+        self.add(name, f"https://github.com/{self.repo}", "--read", ro, "--write", rw, "--docker", "--outbound", "web")
+        status = self.local(name)
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"], read=ro, write=rw, denied=secret,
+                 docker="true", outbound="true")
+        self.remove(name)
+        after = self.sudo("getfacl", "-p", ro, rw, secret)
+        if after != before:
+            raise Failed("folder permissions differ after removal:\n" + before + "\n---\n" + after)
+        tables = self.sudo("nft", "list", "tables") if Path("/usr/sbin/nft").exists() else ""
+        if "github" in tables or "runner" in tables:
+            raise Failed("the outbound rules outlived the runner: " + tables)
+
     def cleanup(self):
         for name in list(self.created):
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
@@ -272,6 +401,7 @@ def main():
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
     parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
     parser.add_argument("--evidence", required=True)
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege"], default="native")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,11}", args.prefix):
         parser.error("--prefix: 3-12 lowercase letters, digits or dashes")
@@ -279,7 +409,7 @@ def main():
     d = Driver(args)
     d.note(f"acceptance {args.prefix} on {sys.platform} with {d.run('version')[1].strip()}")
     ok = d.step("GitHub App account", d.add_account)
-    if ok:
+    if ok and args.suite == "native":
         ok = d.step("Repository runner: setup and isolated job", d.repo_runner)
         if ok:
             d.step("Busy guard refuses to stop a running job", d.busy_guard)
@@ -288,6 +418,13 @@ def main():
             d.step("Removal unregisters and restores", d.remove_repo_runner)
         d.step("Organization runner", d.org_runner)
         d.step("JIT runner serves one job", d.jit)
+    elif ok and args.suite == "recovery":
+        if d.step("Update to another version and roll back", d.upgrades):
+            d.step("Repair restores a deleted service", d.repair)
+        d.step("An interrupted setup resumes", d.resume)
+        d.step("Adopt a runner set up by hand", d.adopt)
+    elif ok:
+        d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
     d.step("Cleanup", d.cleanup)
     summary = "\n".join(f"{status} {name} ({detail})" for name, status, detail in d.results)
     d.note("\n== Summary\n" + summary)

@@ -18,6 +18,23 @@ on:
       node:
         description: Node version that must come from the runner's tool cache
         default: ""
+      read:
+        description: Folder the job must read but not write
+        default: ""
+      write:
+        description: Folder the job must read and write
+        default: ""
+      denied:
+        description: Folder the job must not read
+        default: ""
+      docker:
+        description: Rootless Docker must run a container as the runner account
+        type: boolean
+        default: false
+      outbound:
+        description: Only web traffic may leave (HTTPS works, SSH does not)
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   probe:
@@ -38,6 +55,34 @@ jobs:
           if sudo -n true 2>/dev/null; then echo "::error::sudo works"; fail=1; fi
           system=/etc; if [ "$RUNNER_OS" = macOS ]; then system=/Library; fi
           if touch "$system/ghrm-job-wrote" 2>/dev/null; then echo "::error::a system folder is writable"; fail=1; fi
+          exit "$fail"
+      - name: Folder access, Docker and outbound limit (Linux)
+        if: runner.os == 'Linux' && (inputs.read != '' || inputs.write != '' || inputs.denied != '' || inputs.docker || inputs.outbound)
+        shell: bash
+        env:
+          READ: ${{ inputs.read }}
+          WRITE: ${{ inputs.write }}
+          DENIED: ${{ inputs.denied }}
+          DOCKER: ${{ inputs.docker }}
+          OUTBOUND: ${{ inputs.outbound }}
+        run: |
+          fail=0
+          if [ -n "$READ" ]; then
+            ls "$READ" >/dev/null || { echo "::error::cannot read $READ"; fail=1; }
+            if touch "$READ/job-wrote" 2>/dev/null; then echo "::error::$READ is writable"; fail=1; fi
+          fi
+          if [ -n "$WRITE" ]; then
+            { echo ok > "$WRITE/job-wrote-$GITHUB_RUN_ID" && cat "$WRITE/job-wrote-$GITHUB_RUN_ID" >/dev/null; } || { echo "::error::cannot write $WRITE"; fail=1; }
+          fi
+          if [ -n "$DENIED" ] && ls "$DENIED" >/dev/null 2>&1; then echo "::error::$DENIED is readable"; fail=1; fi
+          if [ "$DOCKER" = true ]; then
+            uid=$(docker run --rm busybox:1.37 cat /proc/self/uid_map | awk '$1 == 0 {print $2}')
+            if [ -z "$uid" ] || [ "$uid" = 0 ]; then echo "::error::container root is host root or Docker failed (uid_map '$uid')"; fail=1; else echo "container root maps to host uid $uid"; fi
+          fi
+          if [ "$OUTBOUND" = true ]; then
+            curl -fsS -o /dev/null https://api.github.com || { echo "::error::HTTPS out is blocked"; fail=1; }
+            if timeout 8 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then echo "::error::SSH out is allowed"; fail=1; fi
+          fi
           exit "$fail"
       - name: Identity and isolation (Windows)
         if: runner.os == 'Windows'
