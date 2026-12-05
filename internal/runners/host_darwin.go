@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // NativeHost returns the host implementation for this operating system.
@@ -408,7 +409,9 @@ func (darwinHost) InstallService(r *Record, a Account) error {
 	_ = os.Remove(stale)
 	ctx := context.Background()
 	_, _ = command(ctx, "/bin/launchctl", "enable", "system/"+name) // clears a disable left by an earlier build
-	_, _ = command(ctx, "/bin/launchctl", "bootout", "system/"+name)
+	if err := bootout(ctx, "system/"+name); err != nil {
+		return err
+	}
 	if _, err := command(ctx, "/bin/launchctl", "bootstrap", "system", path); err != nil {
 		return err
 	}
@@ -421,7 +424,9 @@ func (darwinHost) RemoveService(name string) error {
 		return nil
 	}
 	ctx := context.Background()
-	_, _ = command(ctx, "/bin/launchctl", "bootout", "system/"+name)
+	if err := bootout(ctx, "system/"+name); err != nil {
+		return err
+	}
 	_, _ = command(ctx, "/bin/launchctl", "enable", "system/"+name)
 	_ = os.Remove(serviceLog(name))
 	var errs []error
@@ -435,6 +440,20 @@ func (darwinHost) RemoveService(name string) error {
 
 // ControlService keeps running state and boot behavior independent: start and
 // stop never move the plist, enable and disable never start or stop.
+// bootout unloads a launchd job and waits until launchd has removed it:
+// bootout returns while the job still exits, and a start in that window
+// kickstarts a job that then disappears.
+func bootout(ctx context.Context, target string) error {
+	_, _ = command(ctx, "/bin/launchctl", "bootout", target)
+	for range 120 {
+		if _, err := command(ctx, "/bin/launchctl", "print", target); err != nil {
+			return nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return errors.New("the runner service did not stop within 30 seconds")
+}
+
 func (darwinHost) ControlService(name, action string) error {
 	path := plistPath(name)
 	if path == "" {
@@ -445,7 +464,9 @@ func (darwinHost) ControlService(name, action string) error {
 	switch action {
 	case "start", "restart":
 		if action == "restart" {
-			_, _ = command(ctx, "/bin/launchctl", "bootout", target)
+			if err := bootout(ctx, target); err != nil {
+				return err
+			}
 		}
 		if _, err := command(ctx, "/bin/launchctl", "print", target); err != nil {
 			if _, err := command(ctx, "/bin/launchctl", "bootstrap", "system", path); err != nil {
@@ -455,8 +476,7 @@ func (darwinHost) ControlService(name, action string) error {
 		_, err := command(ctx, "/bin/launchctl", "kickstart", target)
 		return err
 	case "stop":
-		_, err := command(ctx, "/bin/launchctl", "bootout", target)
-		return err
+		return bootout(ctx, target)
 	case "enable", "disable":
 		return moveTo(name, action == "enable")
 	}

@@ -581,7 +581,7 @@ func verify(ctx context.Context, h Host, rec *Record, acct Account) (string, err
 	checked := "workspace and granted folders"
 	if owner := ownerUser(rec); owner != nil && rec.Owner != 0 && owner.HomeDir != "" {
 		if h.CanAccess(ctx, acct, owner.HomeDir, "read") {
-			problems = append(problems, "the runner can list your home folder "+owner.HomeDir)
+			problems = append(problems, "the runner can list your home folder "+owner.HomeDir+"; make it private with chmod o-rx "+owner.HomeDir)
 		}
 		checked += ", no access to " + owner.HomeDir
 	}

@@ -179,12 +179,16 @@ jobs:
           ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
           PREFIX: ${{ matrix.id }}${{ github.run_number }}
         run: |
+          # macOS makes home folders private (750); GitHub's Intel image leaves this one open to every user.
+          chmod o-rx "$HOME"
           keychain="$RUNNER_TEMP/acceptance.keychain"
           security create-keychain -p acceptance-keychain "$keychain"
           trap 'security delete-keychain "$keychain"' EXIT
           security list-keychains -d user -s "$keychain"
           security default-keychain -d user -s "$keychain"
           security unlock-keychain -p acceptance-keychain "$keychain"
+          # A new keychain locks after 5 idle minutes; locked, the CLI waits for a password prompt nobody sees.
+          security set-keychain-settings "$keychain"
           python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
             --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence"
       - name: Set up runners and prove them with jobs (Windows)
