@@ -16,8 +16,12 @@ uses only the CLI to set up runners, and real jobs to check them:
 | Organization runner | The same, registered for the organization |
 | JIT runner | `runner jit NAME --jobs 1` registers a single-use runner, serves one job and exits; the registration is gone |
 
-It runs on Ubuntu 26.04 (x64, ARM64), Windows Server 2025, Windows 11 ARM64
-and macOS 26 (Apple Silicon, Intel). Two more jobs run on Ubuntu 26.04 x64:
+It runs on Ubuntu 26.04 (x64, ARM64), Windows Server 2025, Windows 11 ARM64,
+macOS 26 (Apple Silicon, Intel) and Fedora 45 (x64, ARM64). GitHub has no
+Fedora machines, so `.github/acceptance/fedora-host.sh` boots a disposable
+Fedora 45 container running systemd on Ubuntu, installs the CLI RPM with `dnf`
+and runs the same steps in it as an unprivileged user with sudo. Two more jobs
+run on Ubuntu 26.04 x64:
 
 | Job | What must hold |
 | --- | --- |
@@ -52,8 +56,7 @@ contains a token or key (the transcript is filtered and Actions masks secrets).
 
 ## Not yet covered
 
-A stable release also requires these jobs (`release.py`), which do not exist
-yet, so stable releases stay blocked: native lifecycle on Fedora 45 and
-*Enterprise acceptance* (enterprise runners and GitHub Enterprise Server, which
-need an enterprise account). Recovery and privilege checks run on Linux only;
+A stable release also requires *Enterprise acceptance* (`release.py`):
+enterprise runners and GitHub Enterprise Server, which need an enterprise
+account. That job does not exist yet, so stable releases stay blocked. Recovery and privilege checks run on Linux only;
 macOS and Windows have unit and host tests for them, not live ones.

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 SECRET = re.compile(
@@ -154,7 +155,13 @@ class Driver:
     def finish(self, run_id, timeout=900):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            run = self.api(f"repos/{self.repo}/actions/runs/{run_id}")
+            try:
+                run = self.api(f"repos/{self.repo}/actions/runs/{run_id}")
+            except urllib.error.HTTPError as err:
+                if err.code != 404 and err.code < 500:  # a new run can be unreadable for a moment
+                    raise
+                time.sleep(6)
+                continue
             if run["status"] == "completed":
                 self.note(f"run {run['html_url']} conclusion={run['conclusion']}")
                 return run["conclusion"]
