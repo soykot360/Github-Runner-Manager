@@ -9,7 +9,7 @@
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It currently supports GitHub Cloud account profiles and discovery.
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It supports GitHub account profiles and discovery, and sets up and operates self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md); Windows and macOS runner setup still await live acceptance).
 
 ## Build and test
 
@@ -88,6 +88,7 @@ to verify SQLCipher page authentication and the SQLite structure.
 
 See the [desktop and CLI guide](docs/usage.md), [administrator guide](docs/administration.md),
 [developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
-[threat model](docs/threat-model.md),
+[threat model](docs/threat-model.md), [troubleshooting](docs/troubleshooting.md),
+[migration](docs/migration.md),
 [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained
 by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

@@ -21,8 +21,62 @@ scopes require a token with access to the selected target.
 
 Use **Runner packages** to download or prepare the verified upstream archive.
 The CLI equivalents are `ghrunner runner package download DIRECTORY` and
-`ghrunner runner package stage DIRECTORY`. Registration and management of the
-operating-system service are planned work.
+`ghrunner runner package stage DIRECTORY`.
+
+## Set up a runner on this computer
+
+In **Runners → On this computer**, choose **Add runner**. Without an account,
+choose **Add runner with a token** under Accounts. The wizard asks for:
+
+1. **Where it registers**: a saved account (the default account is
+   preselected and its repositories and organizations are searchable), or a
+   registration token you copy from the target's *New self-hosted runner* page.
+   Enter any repository, organization, enterprise or GitHub Enterprise Server
+   URL by hand.
+2. **Runner settings**: name, extra labels, runner group, ephemeral, automatic
+   updates and start at boot.
+3. **User and permissions**: a new dedicated user (default) or an existing
+   non-admin user, the work folder, extra folders with read or read/write
+   access, and Docker access (off by default). The **restricted** profile is the
+   default: the runner user cannot log in, use SSH or SFTP, or gain root
+   through sudo; its service runs in a systemd sandbox; Docker is rootless.
+   Optionally allow only DNS, HTTP and HTTPS out. Choose **standard** only for
+   rootful Docker, which is administrator-equivalent.
+4. **Review**: every change, including dependencies to install. Then your
+   computer asks for administrator authorization and the progress view shows
+   each step. Stop after any step and choose Retry later to continue.
+
+The CLI does the same:
+
+```sh
+ghrunner runner add --url https://github.com/OWNER/REPO --dry-run
+ghrunner runner add --url https://github.com/OWNER/REPO --read /srv/data --docker --outbound web --yes
+ghrunner runner add --url https://github.com/OWNER/REPO --profile standard --docker-rootful --yes
+gh api -X POST repos/OWNER/REPO/actions/runners/registration-token --jq .token |
+  ghrunner runner add --url https://github.com/OWNER/REPO --registration-token-stdin --yes
+ghrunner runner list --github
+ghrunner runner stop|start|restart|enable|disable|logs|repair NAME [--dry-run] [--force]
+ghrunner runner remove NAME --unregister --delete-workspace --delete-user --yes
+```
+
+Without `--url` in a terminal, `runner add` asks for each setting and hides
+the token as you type. Removal choices are separate: Stop and Don't start at
+boot keep everything; Remove uninstalls the service and files and revokes the
+access setup added; unregistering, deleting the work folder and deleting the
+user are extra choices, and only things setup created are deleted. If the
+computer is gone, delete the runner from GitHub in its details or with
+`ghrunner runner delete-remote SCOPE TARGET RUNNER_ID`.
+
+Runners can share one user with `--existing-user`. They then share its folder
+access, Docker daemon and policies, so the settings must match; removal keeps
+what another runner of that user still needs, and the last removal restores
+the computer. Each runner's service sandbox still limits it to its own
+folders. Repair, stop, restart and removal refuse while a job is running, or
+when the app can't tell, unless you pass `--force`; `--dry-run` shows what
+would happen, including whether a job is running.
+
+See the [capability matrix](runner-capabilities.md) for every operation, the
+GitHub permissions each needs, and what Windows and macOS support.
 
 ## Local administration and recovery
 
@@ -37,6 +91,37 @@ operating-system service are planned work.
   rejects conflicting vault entries. Reconnect an imported profile with
   **Rotate** or `ghrunner account rotate ID`. The token must belong to the
   original GitHub identity.
+- Use **Rotate database key** or `ghrunner backup rotate-key` to re-encrypt
+  the local account database with a new random key and replace the key in the
+  OS vault. Tokens and existing backups are unaffected. An interrupted rotation
+  finishes the next time the database opens.
+- Use `ghrunner backup runners state.json` (administrator) to save what the
+  manager knows about the runners on this computer: each runner's journal
+  (settings, what setup created, the folder access it replaced) and the roles.
+  The file holds no secrets and carries a checksum. `ghrunner backup
+  restore-runners state.json` brings back only journals that are missing here
+  for runners still installed here, and the roles when none are set; it never
+  replaces live state. Runner registrations are not in the backup: a runner
+  lost with its computer is set up again.
+- In the desktop app, **Operations** holds the same tools: health, alerts,
+  bulk changes and preflight; reconfigure, clone, adopt and JIT runners;
+  toolchains; fleet plan and apply; workflow runs; the audit trail and roles.
+  Saving and restoring runner state is in the CLI only.
+- Before setting up a runner, `ghrunner preflight --url URL` checks disk
+  space, the workspace mount, HTTPS to the GitHub hosts the runner needs and
+  missing dependencies.
+- `ghrunner monitor` reports memory, load, disks, runner services and alerts.
+  Add `--github` for online and busy state, `--format csv` for spreadsheets,
+  `--watch 60` to repeat, and `--fail-on-alert` to use it as a health probe.
+- `ghrunner runner bulk restart --all` (or a list of names) changes several
+  runners after one authorization; each change is checked and recorded alone.
+- Keep the runners of a computer in a fleet file and run `ghrunner fleet plan
+  fleet.json` to see the difference, then `ghrunner fleet apply fleet.json`.
+  `defaults` is a template every runner starts from; each entry overrides it.
+  Changes that need a runner set up again are reported as conflicts, and apply
+  changes nothing until they are resolved.
+- `ghrunner workflow runs|dispatch|cancel|rerun` manages workflow runs with an
+  account that has Actions access.
 - On Linux, unlock the user's Secret Service collection before opening the
   application. The desktop and CLI use the same vault and local state.
 - Treat staged runner working folders as ordinary files on the host. Protect

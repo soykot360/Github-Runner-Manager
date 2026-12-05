@@ -2,6 +2,7 @@
 package githubapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,11 @@ const maxResponse = 16 << 20
 type Client struct {
 	base  string
 	token string
-	http  *http.Client
+	// tokens, when set, supplies a current token for each request (GitHub App installations).
+	tokens func(context.Context) (string, error)
+	// installation is set when the client acts as a GitHub App installation.
+	installation *Installation
+	http         *http.Client
 }
 
 type User struct {
@@ -93,8 +98,13 @@ func (c *Client) Get(ctx context.Context, endpoint string, dst any) error {
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, expectedStatus int, dst any) error {
-	body, _, err := c.exchange(ctx, method, endpoint, expectedStatus)
-	if err != nil {
+	return c.send(ctx, method, endpoint, expectedStatus, nil, dst)
+}
+
+// send performs a request with an optional JSON payload; dst may be nil.
+func (c *Client) send(ctx context.Context, method, endpoint string, expectedStatus int, payload, dst any) error {
+	body, _, err := c.exchange(ctx, method, endpoint, expectedStatus, payload)
+	if err != nil || dst == nil {
 		return err
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
@@ -103,16 +113,33 @@ func (c *Client) request(ctx context.Context, method, endpoint string, expectedS
 	return nil
 }
 
-func (c *Client) exchange(ctx context.Context, method, endpoint string, expectedStatus int) ([]byte, http.Header, error) {
+func (c *Client) exchange(ctx context.Context, method, endpoint string, expectedStatus int, payload any) ([]byte, http.Header, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(endpoint, "//") {
 		return nil, nil, errors.New("invalid GitHub API endpoint")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, nil)
+	var reqBody io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return nil, nil, err
+		}
+		reqBody = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+endpoint, reqBody)
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	token := c.token
+	if c.tokens != nil {
+		if token, err = c.tokens(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if c.base == "https://api.github.com" {
 		req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
@@ -136,6 +163,43 @@ func (c *Client) exchange(ctx context.Context, method, endpoint string, expected
 	}
 	return body, resp.Header, nil
 }
+
+// Self returns who the client acts as. An App installation has no user, so
+// it reports the installation's account after proving its token works.
+func (c *Client) Self(ctx context.Context) (User, error) {
+	if c.installation != nil {
+		_, _, err := c.exchange(ctx, http.MethodGet, "/installation/repositories?per_page=1", http.StatusOK, nil)
+		return User{Login: c.installation.Account.Login, ID: c.installation.ID}, err
+	}
+	var user User
+	err := c.Get(ctx, "/user", &user)
+	return user, err
+}
+
+// Repositories lists what the credential can see: the user's repositories,
+// or those the App installation was granted.
+func (c *Client) Repositories(ctx context.Context) ([]json.RawMessage, error) {
+	if c.installation != nil {
+		return c.list(ctx, "/installation/repositories", "repositories")
+	}
+	return c.list(ctx, "/user/repos", "")
+}
+
+// Organizations lists the user's organizations, or the installation's
+// organization when the App is installed on one.
+func (c *Client) Organizations(ctx context.Context) ([]json.RawMessage, error) {
+	if c.installation != nil {
+		if c.installation.Target != "Organization" {
+			return []json.RawMessage{}, nil
+		}
+		data, err := json.Marshal(c.installation.Account)
+		return []json.RawMessage{data}, err
+	}
+	return c.list(ctx, "/user/orgs", "")
+}
+
+// Installation reports the App installation the client acts for, if any.
+func (c *Client) Installation() *Installation { return c.installation }
 
 func (c *Client) List(ctx context.Context, endpoint string, runners bool) ([]json.RawMessage, error) {
 	if runners {
@@ -166,4 +230,13 @@ func (c *Client) list(ctx context.Context, endpoint, collection string) ([]json.
 		}
 	}
 	return nil, errors.New("pagination safety limit reached")
+}
+
+// BearerToken returns the token requests use now, fetching a fresh App
+// installation token when needed. Callers must keep it out of logs and state.
+func (c *Client) BearerToken(ctx context.Context) (string, error) {
+	if c.tokens != nil {
+		return c.tokens(ctx)
+	}
+	return c.token, nil
 }

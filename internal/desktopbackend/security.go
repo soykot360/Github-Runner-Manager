@@ -12,8 +12,12 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
 )
 
-func (c *Console) ProbeCredential(ctx context.Context, token, scope, owner, repo string) (githubapi.AccessReport, error) {
-	client, err := githubapi.New(token)
+// ProbeCredential checks a token before it is saved; host "" means github.com.
+func (c *Console) ProbeCredential(ctx context.Context, token, host, scope, owner, repo string) (githubapi.AccessReport, error) {
+	if host == "" {
+		host = "github.com"
+	}
+	client, err := githubapi.NewForHost(token, host)
 	if err != nil {
 		return githubapi.AccessReport{}, err
 	}
@@ -68,10 +72,13 @@ func (c *Console) UpdatePackage(ctx context.Context, download bool) (appupdate.R
 }
 
 // InstallUpdate relaunches the updated Desktop. The UI then closes this process.
-func (c *Console) InstallUpdate(ctx context.Context) (appupdate.Result, error) {
+func (c *Console) InstallUpdate(ctx context.Context, version, source, digest string) (appupdate.Result, error) {
 	result, err := c.CheckUpdate(ctx)
-	if err != nil || result.Status != "available" {
+	if err != nil {
 		return result, err
+	}
+	if !result.MatchesReviewedUpdate(version, source, digest) {
+		return result, errors.New("the available update changed. Check for updates and review it before installing")
 	}
 	return appupdate.Install(ctx, result, "desktop")
 }
@@ -108,5 +115,5 @@ func (c *Console) FinishBrowserAuthorization(ctx context.Context, id string) (st
 	if err != nil {
 		return state.Account{}, err
 	}
-	return c.AddAccount(ctx, token)
+	return c.AddAccount(ctx, token, "")
 }

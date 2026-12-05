@@ -64,3 +64,26 @@ func TestReplaceFilesDiscardsStaleFiles(t *testing.T) {
 		t.Fatalf("stale file was kept: %v", err)
 	}
 }
+
+func TestReviewedUpdate(t *testing.T) {
+	verified := Result{
+		Status: "available", Version: "1.2.3", Source: "reviewed-commit",
+		Artifact: &Artifact{SHA256: "reviewed-digest"},
+	}
+	for _, tc := range []struct {
+		name, version, source, digest string
+		want                          bool
+	}{
+		{"exact", "1.2.3", "reviewed-commit", "reviewed-digest", true},
+		{"new release", "1.2.4", "reviewed-commit", "reviewed-digest", false},
+		{"changed commit", "1.2.3", "different-commit", "reviewed-digest", false},
+		{"changed package", "1.2.3", "reviewed-commit", "different-digest", false},
+		{"missing review", "", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := verified.MatchesReviewedUpdate(tc.version, tc.source, tc.digest); got != tc.want {
+				t.Errorf("MatchesReviewedUpdate = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

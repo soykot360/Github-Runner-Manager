@@ -21,6 +21,8 @@ PLATFORMS = {
     "windows-11-arm": "windows_arm64",
     "macos-26": "macos_arm64",
     "macos-26-intel": "macos_amd64",
+    "fedora-45-amd64": "fedora45_amd64",
+    "fedora-45-arm64": "fedora45_arm64",
 }
 COMMON = {"BUILDINFO.txt", "cli.cdx.json", "desktop-go.cdx.json", "desktop-npm.cdx.json", "third-party-notices.tar.gz"}
 SOURCE = "refs/heads/production"
@@ -82,14 +84,24 @@ def require_jobs(run_id, names):
         raise ValueError(f"Missing successful jobs: {sorted(names - passed)}")
 
 
+def build_jobs():
+    """CI job names whose success a release requires."""
+    names = {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"}
+    for host, platform in PLATFORMS.items():
+        if host.startswith("fedora-"):
+            names.add(f"Fedora RPM packages ({platform.rsplit('_', 1)[1]})")
+        else:
+            names.add(f"Native tests ({host})")
+    return names
+
+
 def evidence(version, build_id, codeql_id, acceptance_id, sha):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source commit")
     if repo_api("git/ref/heads/production")["object"]["sha"] != sha:
         raise ValueError("Production advanced. Rebuild and verify the new tip")
     checked_run(build_id, "ci.yml", sha)
-    require_jobs(build_id, {f"Native tests ({host})" for host in PLATFORMS} |
-                 {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"})
+    require_jobs(build_id, build_jobs())
     checked_run(codeql_id, "codeql.yml", sha)
     if channel(version) == "stable":
         if not acceptance_id:
@@ -105,10 +117,12 @@ def packages(platform, version):
     family, arch = platform.split("_")
     if family == "linux":
         return {f"ghrunner-{part}_{version}_{arch}.{ext}" for part in ("desktop", "cli") for ext in ("deb", "tar.gz")}
+    if family.startswith("fedora"):
+        return {f"ghrunner-{part}_{version}_{platform}.rpm" for part in ("desktop", "cli")}
     if family == "macos":
         return {f"ghrunner-desktop_{version}_{platform}.dmg", f"ghrunner-cli_{version}_{platform}.tar.gz"}
     archives = {f"ghrunner-portable_{version}_{platform}.zip", f"ghrunner-cli_{version}_{platform}.zip"}
-    return archives | {f"ghrunner-desktop_{version}_{platform}.exe"} if arch == "amd64" else archives
+    return archives | {f"ghrunner-desktop_{version}_{platform}.exe"}
 
 
 def assemble(build, output, version, build_id, codeql_id, acceptance_id, sha):

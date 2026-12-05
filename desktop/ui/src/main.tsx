@@ -6,13 +6,16 @@ import {
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, TextInput, Theme,
 } from '@carbon/react';
-import { CloudDownload, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
+import { CloudDownload, Dashboard, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './app.scss';
 import { BrowserConnection } from './BrowserConnection';
+import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
+import { LocalRunners } from './Runners';
+import { Operations } from './Operations';
 import { api } from './backend';
 import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
@@ -23,6 +26,7 @@ const items = [
   { id: 'organizations', title: 'Organizations', icon: Group },
   { id: 'runners', title: 'Runners', icon: ListBoxes },
   { id: 'groups', title: 'Runner groups', icon: GroupObjects },
+  { id: 'operations', title: 'Operations', icon: Dashboard },
   { id: 'packages', title: 'Runner packages', icon: CloudDownload },
   { id: 'updates', title: 'Application updates', icon: Renew },
 ] as const;
@@ -80,6 +84,7 @@ function App() {
   const [profile, setProfile] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [addRunner, requestAddRunner] = useState(0);
 
   async function loadProfiles() {
     setLoading(true);
@@ -87,7 +92,9 @@ function App() {
     try {
       const updated = await api.accounts();
       setProfiles(updated);
-      setProfile((selected) => updated.some((account) => selected === account.id) ? selected : '');
+      setProfile((selected) => updated.some((account) => selected === account.id)
+        ? selected
+        : updated.find((account) => account.default)?.id ?? '');
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -141,9 +148,11 @@ function App() {
           <Accounts profiles={profiles} loading={loading} available={!error} reload={loadProfiles} select={(id) => {
             setProfile(id);
             setView('repositories');
-          }} />
-        ) : view === 'packages' ? <Packages /> : (
+          }} addRunner={() => { setView('runners'); requestAddRunner((value) => value + 1); }} />
+        ) : view === 'packages' ? <Packages /> : view === 'operations' ? <Operations profiles={profiles} profile={profile} setProfile={setProfile} /> : (
           <>
+            {view === 'runners' && <LocalRunners profiles={profiles} profile={profile} addRequest={addRunner} />}
+            {view === 'runners' && <h2 className="section-heading">On GitHub</h2>}
             <div className="field field--account">
               <Select id="profile" labelText="GitHub account" value={profile} onChange={(event) => setProfile(event.target.value)}>
                 <SelectItem value="" text="Choose an account" />
@@ -161,10 +170,11 @@ function App() {
   );
 }
 
-type AccountAction = { kind: 'add' | 'gh' | 'browser' } | { kind: 'rotate' | 'remove'; account: Account };
+type AccountAction = { kind: 'add' | 'gh' | 'browser' | 'app' } | { kind: 'rotate' | 'remove' | 'rotate-app'; account: Account };
 
 function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disabled: boolean }) {
   const [mode, setMode] = useState<'create' | 'restore'>();
+  const [rotating, setRotating] = useState(false);
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -178,6 +188,20 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
     setMode(undefined);
     setPassphrase('');
     setConfirm('');
+  }
+  async function rotateKey() {
+    setRotating(false);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.rotateDatabaseKey();
+      setNotice('The account database now uses a new encryption key.');
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit() {
     if (!mode || !ready || busy) return;
@@ -206,10 +230,15 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
       <div className="toolbar">
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
-        {busy && <InlineLoading description="Processing encrypted profile backup…" />}
+        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setRotating(true)}>Rotate database key</Button>
+        {busy && <InlineLoading description="Updating encrypted profile data…" />}
       </div>
       <ErrorNotice error={error} />
       {notice && <p role="status" className="feedback">{notice}</p>}
+      {rotating && <Dialog size="sm" modalHeading="Rotate database key" primaryButtonText="Rotate key"
+        secondaryButtonText="Cancel" onRequestClose={() => setRotating(false)} onRequestSubmit={() => void rotateKey()}>
+        <p>The local account database is re-encrypted with a new random key, and the key in the operating system vault is replaced. GitHub tokens are not changed. Existing backups keep working: they use their own passphrase.</p>
+      </Dialog>}
       {mode && <Dialog size="sm" modalHeading={label} primaryButtonText="Choose file"
         secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
         onRequestClose={dismiss} onRequestSubmit={() => void submit()}>
@@ -227,15 +256,17 @@ function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disa
   );
 }
 
-function Accounts({ profiles, loading, available, reload, select }: {
+function Accounts({ profiles, loading, available, reload, select, addRunner }: {
   profiles: Account[];
   loading: boolean;
   available: boolean;
   reload: () => Promise<void>;
   select: (id: string) => void;
+  addRunner: () => void;
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
+  const [tokenHost, setTokenHost] = useState('github.com');
   const [validated, setValidated] = useState(false);
   const [browserConfigured, setBrowserConfigured] = useState(false);
   useEffect(() => { void api.browserConfigured().then(setBrowserConfigured, () => {}); }, []);
@@ -254,6 +285,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
   function close() {
     if (busy || sessionLoading) return;
     setToken('');
+    setTokenHost('github.com');
     setSession('');
     setSessions(undefined);
     setSessionError('');
@@ -279,7 +311,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
   }
 
   async function perform() {
-    if (!action || action.kind === 'browser' || busy || (action.kind === 'gh' ? !selectedSession :
+    if (!action || action.kind === 'browser' || action.kind === 'app' || action.kind === 'rotate-app' || busy || (action.kind === 'gh' ? !selectedSession :
       action.kind !== 'remove' && (!token || !validated))) return;
     const credential = token;
     setBusy(true);
@@ -291,7 +323,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
         case 'add': {
           const account = action.kind === 'gh' && selectedSession
             ? await api.connectCLI(selectedSession.host, selectedSession.login)
-            : await api.add(credential);
+            : await api.add(credential, tokenHost);
           close();
           await reload();
           select(account.id);
@@ -359,6 +391,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
     }
   }
 
+  const wizardHost = action && 'account' in action ? action.account.host || 'github.com' : tokenHost || 'github.com';
   const verb = action?.kind === 'browser' ? 'Connect with GitHub' : action?.kind === 'gh' ? 'Connect GitHub CLI account' : action?.kind === 'rotate' ? 'Replace token' : action?.kind === 'remove' ? 'Remove account' : 'Connect account';
 
   return (
@@ -375,6 +408,8 @@ function Accounts({ profiles, loading, available, reload, select }: {
       {feedback && <p role="status" className="feedback">{feedback}</p>}
       {available && !profiles.length && !loading ? <EmptyState title="No GitHub accounts are connected.">
         <p>Local storage is ready. Connect an account to see the repositories it can access, then choose a target in Runners.</p>
+        <p>No account? Add a runner with a registration token copied from your repository, organization or enterprise settings on GitHub.</p>
+        <div><Button size="md" kind="tertiary" onClick={addRunner}>Add runner with a token</Button></div>
         <p>You can also check for application updates without a GitHub account.</p>
       </EmptyState> : (available && profiles.length > 0 && (
         <TableContainer>
@@ -383,14 +418,15 @@ function Accounts({ profiles, loading, available, reload, select }: {
             <TableBody>
               {profiles.map((account) => <TableRow key={account.id}>
                 <TableCell>{account.display_name && <strong>{account.display_name} · </strong>}{account.login}{account.default && ' · Default'}</TableCell>
-                <TableCell>{account.host ?? 'github.com'} · {account.method === 'gh' ? 'GitHub CLI' : 'Vault credential'}</TableCell>
+                <TableCell>{account.host || 'github.com'} · {account.method === 'gh' ? 'GitHub CLI' : account.method === 'app' ? 'GitHub App' : 'Vault credential'}</TableCell>
                 <TableCell className="actions-cell">
                   <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                     <Button size="sm" kind="ghost" disabled={busy} onClick={() => select(account.id)}>Discover</Button>
                     <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={busy}>
                       <MenuItem label="Verify identity" onClick={() => void verifyIdentity(account.id)} />
                       <MenuItem label="Check access" onClick={() => setPermissionAccount(account.id)} />
-                      {account.method !== 'gh' && <MenuItem label="Replace token" onClick={() => setAction({kind: 'rotate', account})} />}
+                      {account.method === 'app' ? <MenuItem label="Replace key" onClick={() => setAction({kind: 'rotate-app', account})} />
+                        : account.method !== 'gh' && <MenuItem label="Replace token" onClick={() => setAction({kind: 'rotate', account})} />}
                       <MenuItem label="Rename" onClick={() => { setDisplayName(account.display_name ?? ''); setRenaming(account); }} />
                       <MenuItem label={account.default ? 'Clear default' : 'Set as default'} onClick={() => void saveProfilePreference(
                         () => api.setDefault(account.default ? '' : account.id), account.default ? 'Default account cleared' : 'Default account updated')} />
@@ -419,7 +455,14 @@ function Accounts({ profiles, loading, available, reload, select }: {
       {action?.kind === 'browser' && <Dialog passiveModal hasScrollingContent modalHeading="Connect with GitHub" onRequestClose={close}>
         <BrowserConnection onConnected={async (account) => { close(); await reload(); select(account.id); }} />
       </Dialog>}
-      {action && action.kind !== 'browser' && <Dialog key={action.kind} hasScrollingContent
+      {(action?.kind === 'app' || action?.kind === 'rotate-app') && <Dialog passiveModal hasScrollingContent
+        modalHeading={action.kind === 'rotate-app' ? 'Replace the key of ' + action.account.login : 'Connect a GitHub App'} onRequestClose={close}>
+        <AppConnection rotate={action.kind === 'rotate-app' ? action.account : undefined} onConnected={async (account) => {
+          close(); await reload();
+          if (account) select(account.id); else setFeedback('Replaced the GitHub App key');
+        }} />
+      </Dialog>}
+      {action && action.kind !== 'browser' && action.kind !== 'app' && action.kind !== 'rotate-app' && <Dialog key={action.kind} hasScrollingContent
         size={action.kind === 'remove' ? 'sm' : undefined}
         danger={action.kind === 'remove'}
         modalHeading={verb}
@@ -436,6 +479,7 @@ function Accounts({ profiles, loading, available, reload, select }: {
               {browserConfigured && <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'browser'})}>Authorize in browser</Button>}
               <Button size="sm" kind="tertiary" disabled={sessionLoading || busy} onClick={() => void loadSessions()}>{sessions ? 'Refresh GitHub CLI sessions' : 'Find GitHub CLI sessions'}</Button>
               <Button size="sm" kind="ghost" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'add'})}>Use a personal access token</Button>
+              <Button size="sm" kind="ghost" disabled={sessionLoading || busy} onClick={() => setAction({kind: 'app'})}>Use a GitHub App</Button>
             </div>
             {sessionLoading && <InlineLoading description="Finding authenticated GitHub CLI accounts…" />}
             <ErrorNotice error={sessionError} />
@@ -448,7 +492,12 @@ function Accounts({ profiles, loading, available, reload, select }: {
               })}
             </Select>}
             {sessions && !sessions.some(item => item.state === 'success') && <p>Open Terminal and run <code>gh auth login</code>, then refresh. You can also connect with a personal access token.</p>}
-          </div> : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
+          </div> : <div className="stack">
+            {action.kind === 'add' && <TextInput id="token-host" labelText="GitHub host" value={tokenHost}
+              helperText="github.com, a GitHub Enterprise Server hostname, or SUBDOMAIN.ghe.com"
+              onChange={(event) => { setTokenHost(event.target.value.trim()); setValidated(false); }} />}
+            <TokenWizard key={wizardHost} token={token} onToken={setToken} onValidated={setValidated} host={wizardHost} />
+          </div>}
       </Dialog>}
     </>
   );
@@ -500,6 +549,7 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
   const [runnerID, setRunnerID] = useState('');
+  const [group, setGroup] = useState<InventoryItem>();
   const [choices, setChoices] = useState<Resource[]>([]);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryFailure, setDiscoveryFailure] = useState(false);
@@ -647,7 +697,9 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
                     {record.cells.map((cell) => <TableCell key={cell.id}>
                       {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
-                        : cell.value}
+                        : view === 'groups' && cell.info.header === 'name'
+                          ? <button type="button" className="link-button" onClick={() => setGroup(records.find((item) => String(item.id) === record.id))}>{cell.value}</button>
+                          : cell.value}
                     </TableCell>)}
                   </TableRow>)}
                 </TableBody>
@@ -658,17 +710,84 @@ function Inventory({ view, profile, host }: { view: InventoryView; profile: stri
           }}
         </DataTable>
       ))}
-      {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
-        runnerID={runnerID} onClose={() => setRunnerID('')} />}
+      {runnerID && <RunnerInspection profile={profile} host={host} scope={query.scope} target={query.target}
+        runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
+      {group && <GroupAccess profile={profile} host={host} scope={query.scope} target={query.target} group={group} onClose={() => setGroup(undefined)} />}
     </section>
   );
 }
 
-function RunnerInspection({profile, scope, target, runnerID, onClose}: {
-  profile: string; scope: string; target: string; runnerID: string; onClose: () => void;
+function GroupAccess({ profile, host, scope, target, group, onClose }: {
+  profile: string; host: string; scope: string; target: string; group: InventoryItem; onClose: () => void;
+}) {
+  const [repository, setRepository] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const selectable = scope === 'org' && group.visibility === 'selected';
+  async function change(allowed: boolean) {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await api.setGroupRepository(profile, host, target, group.id, repository.trim(), allowed);
+      setFeedback(`${repository.trim()} ${allowed ? 'can now use' : 'can no longer use'} ${group.name ?? 'this group'}.`);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Dialog passiveModal size="sm" modalHeading={group.name ?? 'Runner group'} modalLabel={target} onRequestClose={onClose}>
+    <div className="stack">
+      <dl className="details-list">
+        <dt>Repository access</dt><dd>{group.visibility === 'all' ? 'All repositories' : group.visibility === 'selected' ? 'Selected repositories' : group.visibility ?? 'Unknown'}</dd>
+        <dt>Public repositories</dt><dd>{group.allows_public_repositories ? 'Allowed' : 'Not allowed'}</dd>
+      </dl>
+      {selectable ? <>
+        <TextInput id="group-repository" labelText="Repository (owner/name)" value={repository} onChange={(event) => setRepository(event.target.value)} />
+        <div className="toolbar">
+          <Button size="sm" disabled={busy || !repository.trim()} onClick={() => void change(true)}>Allow repository</Button>
+          <Button size="sm" kind="ghost" disabled={busy || !repository.trim()} onClick={() => void change(false)}>Remove repository</Button>
+        </div>
+      </> : <p className="description">{scope === 'org' ? 'Repository access can be edited for groups limited to selected repositories.' : 'Enterprise groups are shared with organizations in the enterprise settings on GitHub.'} Move runners into this group from a runner’s details.</p>}
+      {busy && <InlineLoading description="Updating the group…" />}
+      <ErrorNotice error={error} />
+      {feedback && <p role="status" className="feedback">{feedback}</p>}
+    </div>
+  </Dialog>;
+}
+
+function RunnerInspection({profile, host, scope, target, runnerID, onClose}: {
+  profile: string; host: string; scope: string; target: string; runnerID: string; onClose: (changed: boolean) => void;
 }) {
   const [details, setDetails] = useState<RunnerDetails>();
   const [error, setError] = useState('');
+  const [groups, setGroups] = useState<InventoryItem[]>([]);
+  const [group, setGroup] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (scope === 'repo') return;
+    let active = true;
+    api.inventory(profile, 'groups', scope, target).then((items) => { if (active) setGroups(items); }, () => {});
+    return () => { active = false; };
+  }, [profile, scope, target]);
+  async function act(label: string, operation: () => Promise<void>, close = false) {
+    setBusy(true);
+    setError('');
+    setFeedback('');
+    try {
+      await operation();
+      if (close) { onClose(true); return; }
+      setFeedback(label);
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -680,7 +799,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
   }, [profile, scope, target, runnerID]);
 
   return (
-    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
+    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={() => onClose(Boolean(feedback))}>
       <ErrorNotice error={error} title="Couldn’t load runner details" />
       {!details && !error && <InlineLoading description="Retrieving runner details…" />}
       {details && <dl className="details-list">
@@ -693,6 +812,25 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
         <dt>Labels</dt><dd>{details.labels.length ? details.labels.map((label) =>
           `${label.name} (${label.type})`).join(', ') : 'None'}</dd>
       </dl>}
+      {details && scope !== 'repo' && groups.length > 0 && <div className="form-row">
+        <div className="field"><Select id="runner-move-group" labelText="Move to runner group" value={group} onChange={(event) => setGroup(event.target.value)}>
+          <SelectItem value="" text="Choose a group" />
+          {groups.map((item) => <SelectItem key={item.id} value={String(item.id)} text={item.name ?? String(item.id)} />)}
+        </Select></div>
+        <div className="toolbar"><Button size="md" kind="tertiary" disabled={busy || !group}
+          onClick={() => void act('Moved to ' + (groups.find((item) => String(item.id) === group)?.name ?? 'the group'),
+            () => api.setRunnerGroup(profile, host, scope, target, Number(group), Number(runnerID), true))}>Move</Button></div>
+      </div>}
+      {details && !confirmDelete && <div className="toolbar"><Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete on GitHub…</Button></div>}
+      {details && confirmDelete && <div className="stack">
+        <p>Delete {details.name} from GitHub? Use this when its computer is gone. If the runner still runs somewhere, it stops receiving jobs and its local service keeps failing until you remove it there.</p>
+        <div className="toolbar">
+          <Button size="sm" kind="danger" disabled={busy} onClick={() => void act('Deleted', () => api.deleteRemoteRunner(profile, host, scope, target, runnerID), true)}>Delete runner</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep it</Button>
+        </div>
+      </div>}
+      {busy && <InlineLoading description="Updating GitHub…" />}
+      {feedback && <p role="status" className="feedback">{feedback}</p>}
     </Dialog>
   );
 }

@@ -46,7 +46,7 @@ func TestPackageNames(t *testing.T) {
 	if got := packageFor("darwin", "arm64", "desktop", "0.1.0-alpha.2"); got != "ghrunner-desktop_0.1.0-alpha.2_macos_arm64.dmg" {
 		t.Fatal(got)
 	}
-	if got := packageFor("windows", "arm64", "desktop", "0.1.0-alpha.2"); got != "ghrunner-portable_0.1.0-alpha.2_windows_arm64.zip" {
+	if got := packageFor("windows", "arm64", "desktop", "0.1.0-alpha.2"); got != "ghrunner-desktop_0.1.0-alpha.2_windows_arm64.exe" {
 		t.Fatal(got)
 	}
 	if got := packageFor("linux", "arm", "cli", "0.1.0-alpha.2"); got != "" {

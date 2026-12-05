@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -6,6 +7,15 @@ import release
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_build_jobs_match_ci_job_names(self):
+        workflow = (Path(__file__).parents[1] / "workflows" / "ci.yml").read_text()
+        matrix = re.findall(r"\{os: ([\w.-]+), arch: (\w+)\}", workflow)
+        names = {f"Native tests ({os})" for os, _ in matrix[:6]}
+        names |= {f"Fedora RPM packages ({arch})" for _, arch in matrix[6:]}
+        self.assertIn("name: Native tests (${{ matrix.os }})", workflow)
+        self.assertIn("name: Fedora RPM packages (${{ matrix.arch }})", workflow)
+        self.assertEqual(release.build_jobs() - {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"}, names)
+
     def test_strict_versions(self):
         self.assertEqual(release.channel("0.1.0-alpha.1"), "preview")
         self.assertEqual(release.channel("1.0.0"), "stable")
