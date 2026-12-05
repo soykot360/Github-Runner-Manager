@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestDACLParts(t *testing.T) {
@@ -180,6 +182,16 @@ func TestWindowsHostAccount(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(store, "node.txt")); err != nil {
 		t.Fatalf("removing the copy deleted the shared copy: %v", err)
+	}
+	// Removal force-unloads the account's hives; loaded or not, it must succeed.
+	if err := unloadHives(a.SID); err != nil {
+		t.Fatal(err)
+	}
+	var hive windows.Handle
+	key, _ := windows.UTF16PtrFromString(a.SID)
+	if err := windows.RegOpenKeyEx(windows.HKEY_USERS, key, 0, windows.KEY_READ, &hive); err == nil {
+		windows.RegCloseKey(hive)
+		t.Fatal("the account's hive is still loaded")
 	}
 	if busy, err := h.Busy(&Record{Request: Request{Name: "none"}}, a); err != nil || busy {
 		t.Fatalf("busy %v %v", busy, err)

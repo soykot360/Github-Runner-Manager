@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 	"unsafe"
@@ -21,6 +22,7 @@ var (
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	authz    = windows.NewLazySystemDLL("authz.dll")
 	user32   = windows.NewLazySystemDLL("user32.dll")
+	ntdll    = windows.NewLazySystemDLL("ntdll.dll")
 
 	procLogonUserW                = advapi32.NewProc("LogonUserW")
 	procCreateProcessWithTokenW   = advapi32.NewProc("CreateProcessWithTokenW")
@@ -47,6 +49,7 @@ var (
 	procCloseWindowStation        = user32.NewProc("CloseWindowStation")
 	procCreateDesktopW            = user32.NewProc("CreateDesktopW")
 	procCloseDesktop              = user32.NewProc("CloseDesktop")
+	procNtUnloadKey2              = ntdll.NewProc("NtUnloadKey2")
 )
 
 // logonSID returns the SID of the logon session a token belongs to.
@@ -278,9 +281,15 @@ func deleteProfile(sid string) error {
 		switch {
 		case r != 0, errors.Is(err, windows.ERROR_FILE_NOT_FOUND), errors.Is(err, windows.ERROR_PATH_NOT_FOUND):
 			return nil
-		case errors.Is(err, windows.ERROR_SHARING_VIOLATION) && try < 180:
-			// Windows unloads a stopped service's profile later, with no
-			// process of the user left: 60-100 seconds on hosted Windows.
+		case errors.Is(err, windows.ERROR_SHARING_VIOLATION) && try < 60:
+			if try == 0 {
+				// The service manager loads a service account's profile and
+				// leaves it loaded after the service stops, its keys held by
+				// system services for 20 minutes or more.
+				if err := unloadHives(sid); err != nil {
+					return err
+				}
+			}
 			time.Sleep(time.Second)
 		default:
 			return err
@@ -390,4 +399,63 @@ func effectiveAccess(sid *windows.SID, sd *windows.SECURITY_DESCRIPTOR) (uint32,
 		return 0, err
 	}
 	return granted, nil
+}
+
+const regForceUnload = 1 // REG_FORCE_UNLOAD
+
+// unloadHives unloads an account's registry hives even while other processes
+// hold keys in them, as Windows does at logoff; those keys then fail. Only for
+// an account being deleted, after its runner stopped.
+func unloadHives(sid string) error {
+	restore, err := enablePrivileges("SeBackupPrivilege", "SeRestorePrivilege")
+	if err != nil {
+		return fmt.Errorf("unload the profile of %s: %w", sid, err)
+	}
+	defer restore()
+	for _, key := range []string{`\Registry\User\` + sid + "_Classes", `\Registry\User\` + sid} {
+		name, err := windows.NewNTUnicodeString(key)
+		if err != nil {
+			return err
+		}
+		oa := windows.OBJECT_ATTRIBUTES{ObjectName: name, Attributes: windows.OBJ_CASE_INSENSITIVE}
+		oa.Length = uint32(unsafe.Sizeof(oa))
+		r, _, _ := procNtUnloadKey2.Call(uintptr(unsafe.Pointer(&oa)), regForceUnload)
+		if st := windows.NTStatus(r); st != 0 && st != windows.STATUS_OBJECT_NAME_NOT_FOUND {
+			return fmt.Errorf("unload the profile of %s: %w", sid, st)
+		}
+	}
+	return nil
+}
+
+// enablePrivileges enables privileges the process holds, and returns a
+// function that puts them back as they were.
+func enablePrivileges(names ...string) (func(), error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		return nil, err
+	}
+	var prev []windows.Tokenprivileges
+	restore := func() {
+		for i := range prev {
+			_ = windows.AdjustTokenPrivileges(token, false, &prev[i], 0, nil, nil)
+		}
+		token.Close()
+	}
+	for _, n := range names {
+		p := windows.Tokenprivileges{PrivilegeCount: 1}
+		p.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+		name, _ := windows.UTF16PtrFromString(n)
+		if err := windows.LookupPrivilegeValue(nil, name, &p.Privileges[0].Luid); err != nil {
+			restore()
+			return nil, err
+		}
+		var old windows.Tokenprivileges
+		var size uint32
+		if err := windows.AdjustTokenPrivileges(token, false, &p, uint32(unsafe.Sizeof(old)), &old, &size); err != nil {
+			restore()
+			return nil, err
+		}
+		prev = append(prev, old) // empty when it was already enabled; a missing privilege surfaces as the caller's NT error
+	}
+	return restore, nil
 }
