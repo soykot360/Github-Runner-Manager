@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,31 @@ func TestWindowsHostAccount(t *testing.T) {
 	}
 	if _, err := h.RunAs(ctx, a, work, nil, "who.cmd", "a&b%PATH%"); err == nil {
 		t.Fatal("an argument cmd.exe would expand must be refused")
+	}
+	// Toolchains: the script makes the cache folder it links into, and is
+	// longer than a Windows command line may be.
+	store := filepath.Join(Base, "store") // readable by runner accounts, like the real store
+	if err := os.Mkdir(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(work, "_tool", "node", "24.0.0", "x64")
+	if out, err := runAsScript(ctx, h, a, "link", dst, store); err != nil {
+		t.Fatalf("link: %v: %s", err, out)
+	}
+	if info, err := os.Lstat(dst); err != nil || info.Mode()&os.ModeIrregular == 0 && info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("no junction at %s: %v %v", dst, info, err)
+	}
+	if _, err := os.Stat(dst + ".complete"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runAsScript(ctx, h, a, "remove", dst, ""); err != nil {
+		t.Fatalf("remove: %v: %s", err, out)
+	}
+	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("junction left: %v", err)
+	}
+	if _, err := os.Stat(store); err != nil {
+		t.Fatalf("removing the link deleted the shared copy: %v", err)
 	}
 	if busy, err := h.Busy(&Record{Request: Request{Name: "none"}}, a); err != nil || busy {
 		t.Fatalf("busy %v %v", busy, err)

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -461,6 +462,9 @@ func (windowsHost) RunAs(ctx context.Context, a Account, dir string, env []strin
 		root = `C:\Windows`
 	}
 	cmdline := `"` + filepath.Join(root, `System32\cmd.exe`) + `" /d /s /c "` + line + ` 2>&1"`
+	if n := len(utf16.Encode([]rune(cmdline))); n > 1024 { // CreateProcessWithTokenW's limit; beyond it Windows only says "parameter is incorrect"
+		return "", fmt.Errorf("the command for %s is longer than Windows allows (%d of 1024 characters)", filepath.Base(name), n)
+	}
 	vars := append([]string{"SystemRoot=" + root, "SystemDrive=" + filepath.VolumeName(root), "windir=" + root,
 		"ComSpec=" + filepath.Join(root, `System32\cmd.exe`), "PATHEXT=.COM;.EXE;.BAT;.CMD",
 		"PATH=" + filepath.Join(root, "System32") + ";" + root + ";" + filepath.Join(root, `System32\WindowsPowerShell\v1.0`),

@@ -21,6 +21,8 @@ func runAsScript(ctx context.Context, h Host, a Account, mode, dst, src string) 
 		"remove": clear,
 	}[mode]
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
-	// The script creates dst's folder, so it cannot start in it.
-	return h.RunAs(ctx, a, os.Getenv("SystemRoot"), nil, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; "+script)
+	// The script creates dst's folder, so it cannot start in it. It travels in
+	// the environment: the command line is limited to 1024 characters.
+	return h.RunAs(ctx, a, os.Getenv("SystemRoot"), []string{"GHRM_SCRIPT=$ErrorActionPreference = 'Stop'; " + script}, ps,
+		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "& ([scriptblock]::Create($env:GHRM_SCRIPT))")
 }
