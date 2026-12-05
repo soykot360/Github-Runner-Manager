@@ -55,8 +55,11 @@ flowchart LR
    checks the connected process's user ID from the kernel.
 3. The caller checks from the kernel that the other end of the socket is root
    before sending anything.
-4. One typed request (`install`, `repair`, `remove`, `control`, `logs`,
-   `deps`) carries validated fields only. There is no field for a command,
+4. One typed request (`install`, `repair`, `remove`, `control`, `update`,
+   `rollback`, `reconfigure`, `jit`, `logs`, `deps`, `toolchain`,
+   `toolchain-all`, `access`, `audit`, `backup`, `restore`, or a `batch` of
+   these) carries validated fields only. The helper checks the caller's role
+   and ownership for each operation and appends it to the audit trail. There is no field for a command,
    shell text or arbitrary file path; every path is derived from the runner
    name or checked against the folder rules. Steps stream back as progress
    events; closing the connection cancels before the next step.
@@ -84,16 +87,146 @@ dedicated users' homes in `.../home/<user>`. Services are named
 upstream's `svc.sh`, or a LaunchDaemon with `UserName` so it runs without a
 signed-in session. Status and the runner list are read without privileges.
 
+## Containers
+
+```mermaid
+flowchart TB
+    subgraph Person["People"]
+        Admin[Administrator or operator]
+    end
+    subgraph Host["Computer running runners"]
+        CLI[ghrunner CLI]
+        Desktop[Desktop app: Wails + Carbon]
+        Helper[Privileged helper: same binary, one request per authorization]
+        Profiles[(Encrypted profiles: SQLCipher)]
+        Vault[OS vault: Keychain, Secret Service, Credential Manager]
+        Journals[(Root-owned journals, roles, audit trail, toolchain state)]
+        Runners[Runner services, one OS account each]
+        Store[(Read-only toolchain store)]
+    end
+    GitHub[GitHub or GitHub Enterprise Server API]
+    Releases[Publishers: runner releases, nodejs.org, go.dev, Temurin, Microsoft]
+
+    Admin --> CLI & Desktop
+    CLI & Desktop --> Profiles & Vault
+    CLI & Desktop -->|registration, labels, groups, workflow runs| GitHub
+    CLI & Desktop -->|socket, after OS authorization| Helper
+    Helper --> Journals & Runners & Store
+    Helper -->|verified downloads| Releases
+    Runners -->|jobs| GitHub
+```
+
+## Runner lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planned: add, clone, adopt, fleet plan
+    Planned --> SettingUp: apply (token requested just in time)
+    SettingUp --> SettingUp: retry resumes at the failed step
+    SettingUp --> Running: verify
+    Running --> Stopped: stop, disable
+    Stopped --> Running: start, enable
+    Running --> Running: reconfigure, update, rollback, repair, toolchains
+    Running --> Removing: remove
+    Stopped --> Removing: remove
+    SettingUp --> Removing: remove an unfinished setup
+    Removing --> [*]: unregister, undo only what setup added
+```
+
+Setup steps, in order: `user`, `directories`, `package`, `dependencies`,
+`folders`, `docker`, `isolation`, `register`, `service`, `verify`. Each is
+recorded in the journal; a JIT runner registers just in time for each job, and
+an adopted runner keeps its existing registration.
+
+## Setup sequence
+
+```mermaid
+sequenceDiagram
+    participant U as CLI or Desktop (user)
+    participant G as GitHub
+    participant H as Helper (root or administrator)
+    participant R as Runner account
+    U->>U: validate request, preview every change
+    U->>H: start through pkexec, sudo, macOS prompt or UAC
+    H-->>U: connects back; both check the peer's identity
+    U->>G: request registration token (account) just before it is needed
+    U->>H: install request + token over the private socket
+    H->>H: authorize role and owner, lock runner, journal each step
+    H->>R: config and file work as the runner account
+    R->>G: register
+    H->>H: install service, verify it runs, append audit entry
+    H-->>U: progress events, then the record
+```
+
+## Stored data
+
+```mermaid
+erDiagram
+    ACCOUNT {
+        text id PK "UUID"
+        text login
+        int github_id
+        text host
+        text method "pat, gh, browser, app"
+        text display_name
+        int is_default
+    }
+    VAULT_ENTRY {
+        text name PK "database key, per-account credential, pending rotation key"
+    }
+    RUNNER_JOURNAL {
+        text name PK
+        json request
+        int owner_uid
+        json grants "folder access replaced, to restore"
+        bool registered
+        bool installed
+        text runner_version
+        text previous_runner_version
+        json steps
+    }
+    ACCESS_GRANT {
+        text role "admin, operator, auditor, viewer"
+        text kind "user or group"
+        text name
+        text id "uid, gid or SID"
+    }
+    AUDIT_ENTRY {
+        int seq PK
+        text actor
+        text op
+        text runner
+        text result
+        text prev "hash of the previous entry"
+        text hash
+    }
+    TOOL_STATE {
+        text tool
+        text version
+        text runner
+        text mode "link or copy"
+    }
+    ACCOUNT ||--|| VAULT_ENTRY : "credential in"
+    RUNNER_JOURNAL ||--o{ AUDIT_ENTRY : "changes recorded in"
+    RUNNER_JOURNAL ||--o{ TOOL_STATE : "toolchains attached"
+    ACCESS_GRANT }o--o{ RUNNER_JOURNAL : "authorizes operations on"
+```
+
+Profiles live in the user's SQLCipher database (schema version 3, migrated
+on open); secrets only in the OS vault. Journals, roles, the audit trail and
+toolchain state live under the root-owned manager folder and hold no secrets.
+
 ## Platform evidence
 
-| Host | Verified preview paths |
+| Host | Verified paths |
 | --- | --- |
-| Ubuntu 26.04 x64 | CLI, desktop WebView, Secret Service, SQLCipher, staging |
-| Windows Server 2025 x64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging |
-| macOS 26 Apple Silicon | CLI, desktop WebView, Keychain, SQLCipher, staging |
+| Ubuntu 26.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, DEB install |
+| Fedora 45 x64 and ARM64 | Native build, RPM install, desktop WebView, Secret Service, SQLCipher (local ARM64 run; CI job added) |
+| Windows Server 2025 x64, Windows 11 ARM64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging, x64 installer; the ARM64 installer and the runner account test (RunAs) are not passing yet |
+| macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG |
 
 [GitHub Actions](https://github.com/soykot360/Github-Runner-Manager/actions)
 contains the native and security test results. Runner setup and lifecycle
-were accepted live on Ubuntu 24.04 arm64 with systemd; macOS service setup
-still needs native acceptance, and Windows host setup is not implemented (see
-the [capability matrix](runner-capabilities.md)). See the [roadmap](../ROADMAP.md).
+were accepted live on Ubuntu 24.04 arm64 with systemd. Native setup on macOS
+and Windows is built and tested in CI but still needs live acceptance (see the
+[capability matrix](runner-capabilities.md)). See the [roadmap](../ROADMAP.md).
