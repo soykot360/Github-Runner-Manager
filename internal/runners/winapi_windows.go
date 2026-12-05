@@ -278,8 +278,9 @@ func deleteProfile(sid string) error {
 		switch {
 		case r != 0, errors.Is(err, windows.ERROR_FILE_NOT_FOUND), errors.Is(err, windows.ERROR_PATH_NOT_FOUND):
 			return nil
-		case errors.Is(err, windows.ERROR_SHARING_VIOLATION) && try < 60:
-			// Windows unloads a stopped service's profile a moment later.
+		case errors.Is(err, windows.ERROR_SHARING_VIOLATION) && try < 180:
+			// Windows unloads a stopped service's profile later, with no
+			// process of the user left: 60-100 seconds on hosted Windows.
 			time.Sleep(time.Second)
 		default:
 			return err
