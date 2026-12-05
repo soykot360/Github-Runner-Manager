@@ -103,7 +103,7 @@ jobs:
           msystem: CLANGARM64
           path-type: inherit
           cache: false
-          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3
+          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-pkgconf mingw-w64-clang-aarch64-sqlite3 mingw-w64-ucrt-x86_64-nsis
       - name: Install pinned Windows SQLCipher
         if: runner.os == 'Windows'
         shell: msys2 {0}

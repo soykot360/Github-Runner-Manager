@@ -108,7 +108,7 @@ def packages(platform, version):
     if family == "macos":
         return {f"ghrunner-desktop_{version}_{platform}.dmg", f"ghrunner-cli_{version}_{platform}.tar.gz"}
     archives = {f"ghrunner-portable_{version}_{platform}.zip", f"ghrunner-cli_{version}_{platform}.zip"}
-    return archives | {f"ghrunner-desktop_{version}_{platform}.exe"} if arch == "amd64" else archives
+    return archives | {f"ghrunner-desktop_{version}_{platform}.exe"}
 
 
 def assemble(build, output, version, build_id, codeql_id, acceptance_id, sha):

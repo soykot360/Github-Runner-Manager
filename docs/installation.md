@@ -71,13 +71,14 @@ separate native validation.
 
 ## Windows
 
-On x64, open the verified Desktop EXE installer. It installs for your user
-and includes the CLI. Start the application from the Start menu. In PowerShell,
+Open the verified Desktop EXE installer for your architecture, `amd64` or
+`arm64`. It installs for your user and includes the CLI. On ARM64 the
+installer itself runs under x64 emulation; it installs native ARM64 programs. Start the application from the Start menu. In PowerShell,
 run `& "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner.exe" version`.
 Remove it through **Settings → Apps → Installed apps**.
 
-On ARM64, extract the verified ARM64 portable desktop or CLI ZIP and keep
-its DLLs beside the executable. The desktop requires Microsoft Edge
+The portable desktop ZIP and the CLI ZIP need no installation; keep the DLLs
+beside the executable. The desktop requires Microsoft Edge
 WebView2. Windows builds have no trusted Authenticode signature. Verify the
 download before any per-file approval and keep system security controls enabled.
 
