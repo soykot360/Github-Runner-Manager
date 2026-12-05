@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -272,11 +273,18 @@ func netUserSetPassword(name, password string) error {
 
 func deleteProfile(sid string) error {
 	s, _ := windows.UTF16PtrFromString(sid)
-	r, _, err := procDeleteProfileW.Call(uintptr(unsafe.Pointer(s)), 0, 0)
-	if r == 0 && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
-		return err
+	for try := 0; ; try++ {
+		r, _, err := procDeleteProfileW.Call(uintptr(unsafe.Pointer(s)), 0, 0)
+		switch {
+		case r != 0, errors.Is(err, windows.ERROR_FILE_NOT_FOUND), errors.Is(err, windows.ERROR_PATH_NOT_FOUND):
+			return nil
+		case errors.Is(err, windows.ERROR_SHARING_VIOLATION) && try < 60:
+			// Windows unloads a stopped service's profile a moment later.
+			time.Sleep(time.Second)
+		default:
+			return err
+		}
 	}
-	return nil
 }
 
 func logonService(name, password string) (windows.Token, error) {

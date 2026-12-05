@@ -21,7 +21,9 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -538,6 +540,9 @@ func (windowsHost) InstallService(r *Record, a Account) error {
 	if err != nil {
 		return err
 	}
+	if err := runnerEventSource(); err != nil {
+		return err
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -568,6 +573,23 @@ func (windowsHost) InstallService(r *Record, a Account) error {
 	_ = s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: time.Minute}, {Type: mgr.ServiceRestart, Delay: time.Minute}}, 86400)
 	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return err
+	}
+	return nil
+}
+
+// runnerEventSource registers the Application event source RunnerService.exe
+// logs to, as the runner's own "RunnerService.exe init" does. Without it the
+// service starts but its first log call fails, so the listener never runs.
+// Registered here rather than by running that file: the runner account can
+// change it, and this process is an administrator.
+func runnerEventSource() error {
+	const source = "ActionsRunnerService"
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\EventLog\Application\`+source, registry.QUERY_VALUE)
+	if err == nil {
+		return k.Close()
+	}
+	if err := eventlog.InstallAsEventCreate(source, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil {
+		return fmt.Errorf("registering the runner service's event log source: %w", err)
 	}
 	return nil
 }
