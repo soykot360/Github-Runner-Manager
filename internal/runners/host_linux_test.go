@@ -36,7 +36,11 @@ func TestSandboxUnit(t *testing.T) {
 		{Path: "/home/me/src", Access: ReadOnly}, {Path: "/srv/cache", Access: ReadWrite}, {Path: "/data/ws", Access: "workspace", Traverse: []string{"/data"}}}}
 	r.Request.Docker = true
 	a := Account{Name: "ghr-build-01", UID: 990, Home: "/opt/github-runner-manager/home/ghr-build-01"}
-	got := strings.Join(sandbox(r, a), "\n")
+	props, err := sandbox(r, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(props, "\n")
 	for _, want := range []string{"NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=tmpfs", "PrivateTmp=yes",
 		`ReadWritePaths="/opt/github-runner-manager/runners/build-01" "/data/ws" "/opt/github-runner-manager/home/ghr-build-01" "/srv/cache"`,
 		`BindPaths=-"/run/user/990"`, `BindReadOnlyPaths="/home/me/src"`, `InaccessiblePaths=-"/opt/github-runner-manager/state"`} {
@@ -47,8 +51,15 @@ func TestSandboxUnit(t *testing.T) {
 	if strings.Contains(got, "RestrictSUIDSGID") {
 		t.Error("RestrictSUIDSGID breaks tar on Ubuntu 26.04 (openat2 gets ENOSYS)")
 	}
+	for _, home := range []string{`/home/x" ReadWritePaths="/etc`, `/home/x%h`, `/home/x\y`, "/home/x\ny"} {
+		bad := a
+		bad.Home = home
+		if _, err := sandbox(r, bad); err == nil {
+			t.Errorf("sandbox accepted the home folder %q", home)
+		}
+	}
 	r.Request.Profile = Standard
-	if len(sandbox(r, a)) != 0 {
+	if props, err := sandbox(r, a); err != nil || len(props) != 0 {
 		t.Fatal("the standard profile must not be sandboxed")
 	}
 }

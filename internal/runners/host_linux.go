@@ -764,7 +764,11 @@ func sandboxProblems(ctx context.Context, r *Record, a Account) string {
 		`n) test -r "$p" && fail="$fail can read $p;";; esac; done; ` +
 		`/usr/bin/sudo -n true 2>/dev/null && fail="$fail sudo works;"; printf %s "$fail"`
 	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--uid=" + a.Name, "--gid=" + strconv.Itoa(a.GID)}
-	for _, p := range sandbox(r, a) {
+	props, err := sandbox(r, a)
+	if err != nil {
+		return err.Error()
+	}
+	for _, p := range props {
 		args = append(args, "-p", p)
 	}
 	args = append(args, "/bin/sh", "-c", script, "sh", "w", firstSet(r.Workspace, r.Request.WorkspaceFor()), "n", filepath.Join(Base, "state", "journal"))
@@ -787,13 +791,19 @@ func sandboxProblems(ctx context.Context, r *Record, a Account) string {
 }
 
 // sandbox is the systemd hardening for a restricted runner. Writable: its own
-// files, workspace, home and read-and-write folders.
-func sandbox(r *Record, a Account) []string {
+// files, workspace, home and read-and-write folders. A path systemd would read
+// differently (quotes, backslashes, % specifiers, control characters) is
+// refused: the home folder comes from the user database, not from checked input.
+func sandbox(r *Record, a Account) ([]string, error) {
 	if !r.Request.IsRestricted() {
-		return nil
+		return nil, nil
 	}
-	var rw, bind, bindRO []string
+	var rw, bind, bindRO, bad []string
 	place := func(p string, write bool) {
+		if strings.ContainsAny(p, forbiddenPathChars) {
+			bad = append(bad, fmt.Sprintf("%q", p))
+			return
+		}
 		hidden := p == "/home" || strings.HasPrefix(p, "/home/") || p == "/root" || strings.HasPrefix(p, "/root/")
 		switch {
 		case hidden && write:
@@ -832,17 +842,22 @@ func sandbox(r *Record, a Account) []string {
 			props = append(props, kv.key+"="+strings.Join(quoted, " "))
 		}
 	}
-	return props
+	if len(bad) > 0 {
+		return nil, fmt.Errorf("the runner sandbox cannot name %s: rename it without quotes, backslashes, %% or control characters", strings.Join(bad, ", "))
+	}
+	return props, nil
 }
 
-// quote wraps a path for a systemd list; checkPathSyntax already refused
-// quotes, backslashes and percent signs. A leading "-" stays outside.
+// quote wraps a path for a systemd list. A leading "-" stays outside. sandbox
+// already refused quotes and backslashes; escaping them is a second guard.
 func quote(p string) string {
 	if strings.HasPrefix(p, "-") {
-		return `-"` + p[1:] + `"`
+		return "-" + quote(p[1:])
 	}
-	return `"` + p + `"`
+	return `"` + systemdEscaper.Replace(p) + `"`
 }
+
+var systemdEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
 // Runtime libraries the .NET-based runner needs, by shared object, with the
 // Debian/Ubuntu package that provides each. setfacl comes from acl.
@@ -992,6 +1007,10 @@ func (linuxHost) InstallService(r *Record, a Account) error {
 	if err != nil {
 		return err
 	}
+	props, err := sandbox(r, a)
+	if err != nil {
+		return err
+	}
 	dir := InstallDir(r.Request.Name)
 	deps, env := "", ""
 	if r.Request.Outbound == OutboundWeb {
@@ -1016,7 +1035,7 @@ TimeoutStopSec=5min
 %s%s
 [Install]
 WantedBy=multi-user.target
-`, r.Request.Name, deps, script, a.Name, dir, env, strings.Join(append(sandbox(r, a), ""), "\n"))
+`, r.Request.Name, deps, script, a.Name, dir, env, strings.Join(append(props, ""), "\n"))
 	name := ServiceName(r.Request.Name)
 	if err := os.WriteFile(unitPath(name), []byte(unit), 0o644); err != nil {
 		return err
