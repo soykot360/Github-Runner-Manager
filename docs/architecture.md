@@ -220,13 +220,12 @@ toolchain state live under the root-owned manager folder and hold no secrets.
 
 | Host | Verified paths |
 | --- | --- |
-| Ubuntu 26.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, DEB install |
-| Fedora 45 x64 and ARM64 | Native build, RPM install, desktop WebView, Secret Service, SQLCipher (local ARM64 run; CI job added) |
-| Windows Server 2025 x64, Windows 11 ARM64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging, x64 installer; the ARM64 installer and the runner account test (RunAs) are not passing yet |
-| macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG |
+| Ubuntu 26.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, DEB install, live runner acceptance (x64 also recovery and privilege) |
+| Fedora 45 x64 and ARM64 | Native build, RPM install, desktop WebView, Secret Service, SQLCipher, live runner acceptance |
+| Windows Server 2025 x64, Windows 11 ARM64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging, x64 and ARM64 installers, runner account host test, live runner acceptance |
+| macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG, live runner acceptance |
 
 [GitHub Actions](https://github.com/soykot360/Github-Runner-Manager/actions)
-contains the native and security test results. Runner setup and lifecycle
-were accepted live on Ubuntu 24.04 arm64 with systemd. Native setup on macOS
-and Windows is built and tested in CI but still needs live acceptance (see the
+contains the native and security test results, and the
+[live acceptance](acceptance.md) runs on every host above (see the
 [capability matrix](runner-capabilities.md)). See the [roadmap](../ROADMAP.md).
