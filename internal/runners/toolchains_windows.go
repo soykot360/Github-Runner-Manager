@@ -13,7 +13,9 @@ func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 // Links are junctions; removing one never touches the shared copy.
 func runAsScript(ctx context.Context, h Host, a Account, mode, dst, src string) (string, error) {
 	d, s, done := psQuote(dst), psQuote(src), psQuote(dst+".complete")
-	clear := `$i = Get-Item -LiteralPath ` + d + ` -Force -ErrorAction SilentlyContinue; if ($i) { if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { $i.Delete() } else { Remove-Item -LiteralPath ` + d + ` -Recurse -Force } }; Remove-Item -LiteralPath ` + done + ` -Force -ErrorAction SilentlyContinue`
+	// .NET deletes, not Remove-Item: as a runner account, Remove-Item is
+	// refused files the account may delete. A junction is deleted, never followed.
+	clear := `$i = Get-Item -LiteralPath ` + d + ` -Force -ErrorAction SilentlyContinue; if ($i) { if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { $i.Delete() } else { $i.Delete($true) } }; if ([IO.File]::Exists(` + done + `)) { [IO.File]::Delete(` + done + `) }`
 	make := `New-Item -ItemType Directory -Force -Path ` + psQuote(filepath.Dir(dst)) + ` | Out-Null`
 	script := map[string]string{
 		"link":   make + `; ` + clear + `; New-Item -ItemType Junction -Path ` + d + ` -Target ` + s + ` | Out-Null; New-Item -ItemType File -Force -Path ` + done + ` | Out-Null`,

@@ -139,6 +139,9 @@ func TestWindowsHostAccount(t *testing.T) {
 	if err := os.Mkdir(store, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(store, "node.txt"), []byte("node"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	dst := filepath.Join(work, "_tool", "node", "24.0.0", "x64")
 	if out, err := runAsScript(ctx, h, a, "link", dst, store); err != nil {
 		t.Fatalf("link: %v: %s", err, out)
@@ -155,8 +158,28 @@ func TestWindowsHostAccount(t *testing.T) {
 	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("junction left: %v", err)
 	}
-	if _, err := os.Stat(store); err != nil {
+	if _, err := os.Stat(dst + ".complete"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("remove left the completion marker: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store, "node.txt")); err != nil {
 		t.Fatalf("removing the link deleted the shared copy: %v", err)
+	}
+	if out, err := runAsScript(ctx, h, a, "copy", dst, store); err != nil {
+		t.Fatalf("copy: %v: %s", err, out)
+	}
+	if info, err := os.Lstat(filepath.Join(dst, "node.txt")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("copy did not copy the toolchain: %v %v", info, err)
+	}
+	if out, err := runAsScript(ctx, h, a, "remove", dst, ""); err != nil {
+		t.Fatalf("remove copy: %v: %s", err, out)
+	}
+	for _, p := range []string{dst, dst + ".complete"} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("remove left %s: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(store, "node.txt")); err != nil {
+		t.Fatalf("removing the copy deleted the shared copy: %v", err)
 	}
 	if busy, err := h.Busy(&Record{Request: Request{Name: "none"}}, a); err != nil || busy {
 		t.Fatalf("busy %v %v", busy, err)
