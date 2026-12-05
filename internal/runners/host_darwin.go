@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // NativeHost returns the host implementation for this operating system.
@@ -295,7 +296,7 @@ func (h darwinHost) Controls(ctx context.Context, r *Record, a Account) []Isolat
 	ssh := Isolation{Name: "SSH and SFTP login", Available: true, Enforced: true, Detail: "Remote Login is off"}
 	if _, err := command(ctx, "/bin/launchctl", "print", "system/com.openssh.sshd"); err == nil {
 		out, err := command(ctx, "/usr/sbin/sshd", "-T", "-C", "user="+a.Name+",host=localhost,addr=127.0.0.1")
-		ssh.Enforced = err == nil && regexp.MustCompile(`(?m)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
+		ssh.Enforced = err == nil && regexp.MustCompile(`(?mi)^denygroups .*\b`+loginGroup+`\b`).MatchString(out)
 		ssh.Detail = "sshd refuses members of " + loginGroup + ", checked with sshd -T"
 		if !ssh.Enforced {
 			ssh.Detail = "sshd does not refuse " + a.Name
@@ -348,8 +349,9 @@ func moveTo(name string, boot bool) error {
 	return os.Rename(from, to)
 }
 
-// serviceLog is root-owned, outside the runner's folder, so launchd never
-// opens a path a job controls.
+// serviceLog sits in a root-owned folder outside the runner's folder, so a job
+// cannot swap the path for a link. launchd opens it as the job's user and
+// exits 78 (EX_CONFIG) when it cannot, so the file is made the user's first.
 const serviceLogDir = "/Library/Logs/github-runner-manager"
 
 func serviceLog(name string) string { return filepath.Join(serviceLogDir, name+".log") }
@@ -383,6 +385,14 @@ func (darwinHost) InstallService(r *Record, a Account) error {
 </plist>
 `, esc(name), esc(script), esc(a.Name), esc(a.Name), esc(dir), esc(serviceLog(name)), esc(serviceLog(name)))
 	if err := os.MkdirAll(serviceLogDir, 0o755); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(serviceLog(name), os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	err = errors.Join(logFile.Chown(a.UID, a.GID), logFile.Chmod(0o600), logFile.Close())
+	if err != nil {
 		return err
 	}
 	path, stale := bootPlist(name), parkedPlist(name)
