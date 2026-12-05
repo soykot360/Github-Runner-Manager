@@ -14,6 +14,7 @@ import (
 type WorkflowRun struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
+	Title      string `json:"display_title"` // the run-name, when the workflow sets one
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	Branch     string `json:"head_branch"`

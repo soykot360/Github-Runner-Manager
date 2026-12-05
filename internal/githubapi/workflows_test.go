@@ -19,7 +19,7 @@ func TestWorkflowOperations(t *testing.T) {
 			if r.URL.Query().Get("status") != "in_progress" {
 				t.Errorf("status filter: %s", r.URL.RawQuery)
 			}
-			fmt.Fprint(w, `{"workflow_runs":[{"id":7,"status":"in_progress","head_branch":"main"}]}`)
+			fmt.Fprint(w, `{"workflow_runs":[{"id":7,"status":"in_progress","head_branch":"main","display_title":"probe x1"}]}`)
 		case "POST /repos/acme/app/actions/workflows/build.yml/dispatches":
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			w.WriteHeader(http.StatusNoContent)
@@ -35,7 +35,7 @@ func TestWorkflowOperations(t *testing.T) {
 	c := &Client{base: server.URL, token: "t", http: server.Client()}
 	ctx := context.Background()
 	runs, err := c.WorkflowRuns(ctx, "acme/app", "in_progress", 5)
-	if err != nil || len(runs) != 1 || runs[0].ID != 7 {
+	if err != nil || len(runs) != 1 || runs[0].ID != 7 || runs[0].Title != "probe x1" {
 		t.Fatalf("runs: %+v %v", runs, err)
 	}
 	if err := c.DispatchWorkflow(ctx, "acme/app", "build.yml", "main", map[string]string{"target": "prod"}); err != nil {

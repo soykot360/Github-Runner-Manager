@@ -92,7 +92,7 @@ export type ToolState = {
 };
 export type AccessView = {grants: {role: string; kind: string; name: string; id: string}[] | null; sudoers?: string};
 export type FleetChange = {runner: string; action: 'add' | 'reconfigure' | 'unchanged' | 'remove' | 'conflict'; detail?: string};
-export type WorkflowRun = {id: number; name: string; status: string; conclusion?: string; head_branch: string; event: string; html_url: string; created_at: string; run_attempt: number};
+export type WorkflowRun = {id: number; name: string; display_title?: string; status: string; conclusion?: string; head_branch: string; event: string; html_url: string; created_at: string; run_attempt: number};
 export type AdoptCandidate = {request: RunnerRequest; busy: boolean; checked: boolean};
 
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
