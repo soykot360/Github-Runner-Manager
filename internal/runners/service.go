@@ -40,6 +40,10 @@ func AccountToken(c *githubapi.Client, t Target, removal bool) TokenSource {
 			get = c.RemovalToken
 		}
 		tok, err := get(ctx, t.Scope, t.Name)
+		var access *githubapi.AccessError
+		if errors.As(err, &access) && access.HTTP >= 500 {
+			return "", fmt.Errorf("GitHub could not issue a runner token just now; run the command again: %w", err)
+		}
 		if err != nil {
 			return "", fmt.Errorf("GitHub refused a runner token (%s needed): %w", githubapi.RequiredPermission(t.Scope), err)
 		}
