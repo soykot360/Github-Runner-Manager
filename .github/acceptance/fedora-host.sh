@@ -22,11 +22,16 @@ RUN dnf -y -q install systemd sudo python3 util-linux-script dbus-daemon gnome-k
 CMD ["/usr/sbin/init"]
 IMAGE
 docker rm -f "$host" >/dev/null 2>&1 || true
-docker run -d --name "$host" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
-    -v /sys/fs/cgroup:/sys/fs/cgroup:rw "$host" >/dev/null
+# A private cgroup namespace gives systemd its own cgroup2 tree; bind-mounting
+# the host's /sys/fs/cgroup over it makes systemd exit at once on Ubuntu 26.04.
+docker run -d --name "$host" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock "$host" >/dev/null
 trap 'docker rm -f "$host" >/dev/null 2>&1 || true' EXIT
 docker exec "$host" timeout 120 bash -c 'until systemctl is-system-running --wait >/dev/null 2>&1; do
-    [[ $(systemctl is-system-running 2>/dev/null) = degraded ]] && break; sleep 1; done'
+    [[ $(systemctl is-system-running 2>/dev/null) = degraded ]] && break; sleep 1; done' || {
+    docker inspect -f 'container {{.State.Status}}, exit {{.State.ExitCode}}' "$host"
+    docker logs "$host" 2>&1 | tail -40
+    exit 1
+}
 docker exec "$host" busctl --system list >/dev/null
 
 # systemd mounts a fresh /tmp, so the packages go elsewhere.
