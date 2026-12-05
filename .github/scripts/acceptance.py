@@ -71,6 +71,7 @@ class Driver:
             raise Failed(f"timed out: {' '.join(args)}") from err
         out = (done.stdout + done.stderr).replace("\r\n", "\n")
         self.note(out.rstrip() + f"\n(exit {done.returncode})")
+        self.last = out
         if check and done.returncode != 0:
             raise Failed(f"exit {done.returncode}: {' '.join(args)}")
         return done.returncode, done.stdout.replace("\r\n", "\n")
@@ -130,7 +131,14 @@ class Driver:
         args = ["workflow", "dispatch", self.repo, "probe.yml", "--input", f"label={label}", "--input", f"tag={tag}"]
         for key, value in inputs.items():
             args += ["--input", f"{key}={value}"]
-        _, out = self.run(*args)
+        for attempt in range(3):
+            code, out = self.run(*args, check=False)
+            # GitHub sometimes answers 5xx; the unique tag keeps a retry from being confused with another run.
+            if code == 0 or "GitHub API HTTP 5" not in self.last or attempt == 2:
+                break
+            time.sleep(15)
+        if code != 0:
+            raise Failed(f"exit {code}: {' '.join(args)}")
         run_id = json.loads(out[out.index("{"):]).get("run_id")
         if run_id:
             return run_id

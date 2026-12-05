@@ -209,6 +209,16 @@ const managedMarker = "# Managed by GitHub Runner Manager. Removed with the last
 
 // RestrictLogins keeps the manager's group equal to the restricted runner
 // users and tells sshd, which launchd starts per connection, to refuse it.
+// groupMembers reads `dscl -read GROUP GroupMembership`. A group without
+// members prints "No such key: GroupMembership" (exit 0) instead.
+func groupMembers(out string) []string {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(out), "GroupMembership:")
+	if !ok {
+		return nil
+	}
+	return strings.Fields(rest)
+}
+
 func (darwinHost) RestrictLogins(ctx context.Context, users []string) error {
 	_, groupErr := command(ctx, "/usr/bin/dscl", ".", "-read", "/Groups/"+loginGroup)
 	if len(users) == 0 {
@@ -232,7 +242,7 @@ func (darwinHost) RestrictLogins(ctx context.Context, users []string) error {
 		}
 	}
 	out, _ := command(ctx, "/usr/bin/dscl", ".", "-read", "/Groups/"+loginGroup, "GroupMembership")
-	current := strings.Fields(strings.TrimPrefix(strings.TrimSpace(out), "GroupMembership:"))
+	current := groupMembers(out)
 	for _, u := range users {
 		if !contains(current, u) {
 			if _, err := command(ctx, "/usr/sbin/dseditgroup", "-o", "edit", "-a", u, "-t", "user", loginGroup); err != nil {

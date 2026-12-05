@@ -737,9 +737,11 @@ func sandbox(r *Record, a Account) []string {
 			place(g.Path, g.Access == ReadWrite)
 		}
 	}
+	// No RestrictSUIDSGID: it answers openat2 with ENOSYS, and GNU tar on Ubuntu 26.04
+	// then cannot unpack actions. NoNewPrivileges still keeps setuid files from gaining anything here.
 	props := []string{"NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=tmpfs", "PrivateTmp=yes",
 		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
-		"RestrictSUIDSGID=yes", "LockPersonality=yes", "InaccessiblePaths=-" + quote(filepath.Join(Base, "state"))}
+		"LockPersonality=yes", "InaccessiblePaths=-" + quote(filepath.Join(Base, "state"))}
 	if r.Request.Docker && !r.Request.DockerRootful {
 		bind = append(bind, fmt.Sprintf("-/run/user/%d", a.UID))
 	}

@@ -42,6 +42,9 @@ func TestSandboxUnit(t *testing.T) {
 			t.Errorf("sandbox lacks %s:\n%s", want, got)
 		}
 	}
+	if strings.Contains(got, "RestrictSUIDSGID") {
+		t.Error("RestrictSUIDSGID breaks tar on Ubuntu 26.04 (openat2 gets ENOSYS)")
+	}
 	r.Request.Profile = Standard
 	if len(sandbox(r, a)) != 0 {
 		t.Fatal("the standard profile must not be sandboxed")
