@@ -718,6 +718,9 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 			return "Kept " + ws, errSkip
 		}
 		if !rec.WorkspaceCreated {
+			if gone(ws) {
+				return "Already deleted " + ws, errSkip // by an earlier attempt
+			}
 			return "Kept: the workspace existed before setup", errSkip
 		}
 		if err := os.RemoveAll(ws); err != nil {
@@ -926,6 +929,11 @@ func firstSet(a, b string) string {
 		return a
 	}
 	return b
+}
+
+func gone(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // failure explains a failed command: its last lines, or the error when it

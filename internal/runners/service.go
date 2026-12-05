@@ -338,6 +338,8 @@ func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 	switch {
 	case !opts.DeleteWorkspace:
 		items = append(items, ReviewItem{Title: "Workspace", Detail: "Keep " + ws})
+	case !rec.WorkspaceCreated && gone(ws):
+		items = append(items, ReviewItem{Title: "Workspace", Detail: ws + " was already deleted"})
 	case !rec.WorkspaceCreated:
 		items = append(items, ReviewItem{Title: "Workspace", Detail: "Keep " + ws + ": it existed before setup"})
 	default:

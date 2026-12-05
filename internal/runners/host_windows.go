@@ -126,7 +126,11 @@ func (windowsHost) DeleteUser(a Account) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(deleteProfile(a.SID), netUserDel(a.Name), removeAllRights(sid))
+	// The account goes only after its profile: a retry then still finds it.
+	if err := deleteProfile(a.SID); err != nil {
+		return err
+	}
+	return errors.Join(netUserDel(a.Name), removeAllRights(sid))
 }
 
 func (windowsHost) UserProblems(_ context.Context, a Account) []string {

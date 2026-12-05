@@ -35,6 +35,7 @@ type fakeHost struct {
 	registered []string // env passed to config.sh
 	service    ServiceState
 	dockerAdds int
+	deleteErr  error
 }
 
 func newFake() *fakeHost {
@@ -52,7 +53,13 @@ func (f *fakeHost) CreateUser(name, home string) (Account, error) {
 	f.users[name] = a
 	return a, nil
 }
-func (f *fakeHost) DeleteUser(a Account) error                     { delete(f.users, a.Name); return nil }
+func (f *fakeHost) DeleteUser(a Account) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	delete(f.users, a.Name)
+	return nil
+}
 func (f *fakeHost) UserProblems(context.Context, Account) []string { return nil }
 func (f *fakeHost) SnapshotACL(string, Account, bool) (ACLSnapshot, error) {
 	f.snapshots++
@@ -246,6 +253,32 @@ func TestInstallRetryAndRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(InstallDir(req.Name)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("runner files kept")
+	}
+}
+
+// A removal that failed at the user step finishes on retry and says the
+// workspace it already deleted is gone, not that it is kept.
+func TestRemovalRetryAfterUserStepFailed(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.deleteErr = errors.New("the profile is in use")
+	opts := RemoveOptions{DeleteUser: true, DeleteWorkspace: true}
+	if _, err := Remove(context.Background(), h, req.Name, opts, 0, nil); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("first removal = %v", err)
+	}
+	h.deleteErr = nil
+	rec, err := Remove(context.Background(), h, req.Name, opts, 0, nil)
+	if err != nil {
+		t.Fatalf("retry = %v (%+v)", err, rec.Steps)
+	}
+	if d := rec.step("remove: workspace").Detail; !strings.HasPrefix(d, "Already deleted") {
+		t.Fatalf("workspace step on retry: %q", d)
+	}
+	if _, ok := h.users[req.User]; ok || rec.step("remove: user").Status != Done {
+		t.Fatalf("user left after retry: %+v", rec.step("remove: user"))
 	}
 }
 
