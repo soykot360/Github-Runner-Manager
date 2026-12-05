@@ -39,7 +39,6 @@ func Extract(ctx context.Context, archive, format string, strip int, dest string
 	if err != nil {
 		return err
 	}
-	defer root.Close()
 	e := &extractor{ctx: ctx, root: root, strip: strip}
 	switch format {
 	case "tar.gz":
@@ -49,8 +48,14 @@ func Extract(ctx context.Context, archive, format string, strip int, dest string
 	default:
 		err = fmt.Errorf("unsupported archive format %q", format)
 	}
+	// Close first: Windows cannot delete a directory that is still open.
+	if closeErr := root.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
-		_ = os.RemoveAll(dest)
+		if removeErr := os.RemoveAll(dest); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("removing the partial extraction: %w", removeErr))
+		}
 	}
 	return err
 }

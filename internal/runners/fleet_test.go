@@ -2,7 +2,9 @@ package runners
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,8 +12,13 @@ import (
 )
 
 func TestFleetPlan(t *testing.T) {
+	path := "/srv/w"
+	if runtime.GOOS == "windows" {
+		path = `C:\srv\w`
+	}
+	workspace, _ := json.Marshal(path)
 	file := `{"defaults": {"url": "https://github.com/acme", "labels": ["build"], "docker": true},
-	 "runners": [{"name": "b-01"}, {"name": "b-02", "labels": ["build", "gpu"]}, {"name": "b-03", "workspace": "/srv/w"}, {"name": "b-04"}],
+	 "runners": [{"name": "b-01"}, {"name": "b-02", "labels": ["build", "gpu"]}, {"name": "b-03", "workspace": ` + string(workspace) + `}, {"name": "b-04"}],
 	 "prune": true}`
 	want, prune, err := ParseFleet([]byte(file))
 	if err != nil || !prune || len(want) != 4 {
