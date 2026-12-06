@@ -11,7 +11,7 @@ script = (
     "Set-Acl -LiteralPath $env:GHRM_PATH -AclObject $acl; "
     "(Get-Acl -LiteralPath $env:GHRM_PATH).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }")
 done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                      env={**os.environ, "GHRM_PATH": path}, capture_output=True, text=True)
+                      env={**{k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}, "GHRM_PATH": path}, capture_output=True, text=True)
 if done.returncode != 0:
     raise Failed(f"fixture: could not protect {path}: {done.stderr.strip()[-1500:]}")
 print('rc', done.returncode)
