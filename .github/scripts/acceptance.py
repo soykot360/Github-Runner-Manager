@@ -664,9 +664,15 @@ try {
         self.created.append(clone)
         self.run("runner", "clone", name, "--name", clone, "--yes", elevated=True)
         cloned = self.local(clone)["record"]["request"]
-        if cloned["user"] == user or cloned.get("folders") != [{"path": folder, "access": "read"}]:
-            raise Failed(f"the clone did not get its own user and the source's folders: {cloned}")
+        if (cloned["user"] == user or cloned.get("folders") != [{"path": folder, "access": "read"}]
+                or cloned.get("labels") != [name]):
+            raise Failed(f"the clone did not get its own user and the source's folders and labels: {cloned}")
         self.wait_online(clone)
+        # The copied label would let jobs land on either runner; give the clone its own, on GitHub too.
+        self.run("runner", "reconfigure", clone, "--labels", clone, "--account", self.account, elevated=True)
+        labels = [l["name"] for l in self.github_runners()[clone]["labels"]]
+        if clone not in labels or name in labels:
+            raise Failed(f"GitHub shows the clone's labels as {labels}")
         self.job(clone, expect_user=cloned["user"], read=folder, denied=secret)
         self.ops_before = before
 

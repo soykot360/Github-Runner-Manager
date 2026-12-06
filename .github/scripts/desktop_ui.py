@@ -287,6 +287,8 @@ class Windows(UI):
         return build(self.window(), 0) or Node("window", "", None)
 
     def press(self, node):
+        if node.role == "menuitem":
+            return self.press_menuitem(node.name)
         control, errors = node.ref, []
         for pattern, act in ((self.auto.PatternId.InvokePattern, lambda p: p.Invoke()),
                              (self.auto.PatternId.SelectionItemPattern, lambda p: p.Select()),
@@ -304,6 +306,22 @@ class Windows(UI):
             control.Click(simulateMove=False)
         except Exception as err:
             raise NotFound(f"pressing {node.role} {node.name!r} failed: {errors + [f'click: {err}']}") from err
+
+    def press_menuitem(self, name):
+        """Chromium's UIA menu items refuse Invoke and go stale; walk the open menu with the arrow keys instead."""
+        seen = []
+        for _ in range(30):
+            try:
+                focused = self.auto.GetFocusedControl()
+                current = focused.Name.strip() if focused else ""
+            except Exception:
+                current = ""
+            if current == name:
+                self.auto.SendKeys("{Enter}", waitTime=0.3)
+                return
+            seen.append(current)
+            self.auto.SendKeys("{Down}", waitTime=0.2)
+        raise NotFound(f"menu item {name!r} never took focus; focus went through {seen}")
 
     def type_into(self, node, text):
         node.ref.SetFocus()
