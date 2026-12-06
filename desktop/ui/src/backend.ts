@@ -79,7 +79,7 @@ export type Job = {id: number; name: string; status: string; conclusion?: string
 
 export type Check = {name: string; ok: boolean; detail: string};
 export type Health = {
-  time: string; memory: {total_bytes: number; available_bytes: number}; load_1m: number; cpus: number;
+  time: string; memory: {total_bytes: number; available_bytes: number; unavailable?: string}; load_1m: number; cpus: number;
   disks: {path: string; free_bytes: number; total_bytes: number}[]; runners: LocalRunner[]; alerts: Check[];
 };
 export type HelperResult = {error?: string; text?: string};
@@ -93,6 +93,8 @@ export type ToolState = {
 export type AccessView = {grants: {role: string; kind: string; name: string; id: string}[] | null; sudoers?: string};
 export type FleetChange = {runner: string; action: 'add' | 'reconfigure' | 'unchanged' | 'remove' | 'conflict'; detail?: string};
 export type WorkflowRun = {id: number; name: string; display_title?: string; status: string; conclusion?: string; head_branch: string; event: string; html_url: string; created_at: string; run_attempt: number};
+export type RestoreReport = {format: string; restored: string[] | null; skipped?: Record<string, string>; access_policy: string};
+export type RunnerStateResult = {path: string; runners?: number; report?: RestoreReport};
 export type AdoptCandidate = {request: RunnerRequest; busy: boolean; checked: boolean};
 
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
@@ -112,6 +114,8 @@ export const api = {
   version: () => Call.ByName(service + '.Version') as Promise<string>,
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,
+  runnerState: (passphrase: string, restore: boolean) =>
+    Call.ByName(service + '.RunnerState', passphrase, restore) as Promise<RunnerStateResult>,
   checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,
   rotateDatabaseKey: () => Call.ByName(service + '.RotateDatabaseKey') as Promise<void>,
   accounts: () => Call.ByName(service + '.Accounts') as Promise<Account[]>,

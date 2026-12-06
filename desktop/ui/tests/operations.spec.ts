@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import { test, expect, localRunners, mockBackend, openView } from './fixtures';
+import { axe, test, expect, localRunners, mockBackend, openView } from './fixtures';
 
 const health = {
   time: '2026-12-05T10:00:00Z', memory: { total_bytes: 16 * 2 ** 30, available_bytes: 4 * 2 ** 30 }, load_1m: 1.5, cpus: 8,
@@ -22,6 +21,45 @@ test('health shows alerts and bulk changes ask first, then run once', async ({ p
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => calls).toEqual([['restart', ['linux-build-01', 'shared-runner'], false, '']]);
   await expect(page.getByRole('table', { name: 'Results' }).getByRole('row', { name: /shared-runner/ })).toContainText('another user');
+});
+
+test('memory the system did not report is shown as not available, not as 0 bytes', async ({ page }) => {
+  const denied = { ...health, memory: { total_bytes: 0, available_bytes: 0, unavailable: 'the system did not report memory: access denied' }, alerts: [] };
+  await mockBackend(page, { HostHealth: () => denied });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await expect(page.getByText('Not available: the system did not report memory: access denied')).toBeVisible();
+  await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
+});
+
+test('runner state backup asks for a confirmed passphrase and restore shows each runner', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, {
+    RunnerState: (args) => {
+      calls.push(args);
+      return args[1] ? { path: '/tmp/s.grmstate', report: { format: 'ghrunner-state/2', restored: ['build-01'], skipped: { 'build-02': 'not installed on this computer; set it up again' }, access_policy: 'kept' } }
+        : { path: '/tmp/s.grmstate', runners: 2 };
+    },
+  });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await page.getByRole('tab', { name: 'Audit and roles' }).click();
+  await page.getByRole('button', { name: 'Back up runner state' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Back up runner state' });
+  await dialog.getByLabel('Backup passphrase', { exact: true }).fill('a long passphrase');
+  await dialog.getByLabel('Confirm passphrase').fill('a long passphrasX');
+  await expect(dialog.getByRole('button', { name: 'Choose file' })).toBeDisabled();
+  await dialog.getByLabel('Confirm passphrase').fill('a long passphrase');
+  await dialog.getByRole('button', { name: 'Choose file' }).click();
+  await expect(page.getByText('Saved an encrypted backup of 2 runners')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore runner state' }).click();
+  dialog = page.getByRole('dialog', { name: 'Restore runner state' });
+  await dialog.getByLabel('Backup passphrase', { exact: true }).fill('a long passphrase');
+  await dialog.getByRole('button', { name: 'Choose file' }).click();
+  const table = page.getByRole('table', { name: 'Restore result' });
+  await expect(table.getByRole('row', { name: /build-01/ })).toContainText('Restored');
+  await expect(table.getByRole('row', { name: /build-02/ })).toContainText('not installed');
+  expect(calls).toEqual([['a long passphrase', false], ['a long passphrase', true]]);
 });
 
 test('a fleet plan with a conflict cannot be applied', async ({ page }) => {
@@ -57,8 +95,7 @@ test('operations tabs have no accessibility violations', async ({ page }) => {
   await openView(page, 'Operations');
   for (const tab of ['Health', 'Runners', 'Toolchains', 'Fleet', 'Workflows', 'Audit and roles']) {
     await page.getByRole('tab', { name: tab }).click();
-    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), tab).toEqual([]);
+    await axe(page, tab);
   }
 });
 

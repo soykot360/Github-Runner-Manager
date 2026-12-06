@@ -69,7 +69,9 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
   const [page, setPage] = useState<Wizard>('target');
   const [defaults, setDefaults] = useState<RunnerDefaults>();
   const [credential, setCredential] = useState<'token' | 'account'>(profiles.length ? 'account' : 'token');
-  const [account, setAccount] = useState(profiles.find((item) => item.default)?.id ?? profiles[0]?.id ?? '');
+  const [chosen, setAccount] = useState('');
+  // Accounts can arrive after the dialog opens: until one is chosen, use the default.
+  const account = profiles.some((item) => item.id === chosen) ? chosen : profiles.find((item) => item.default)?.id ?? profiles[0]?.id ?? '';
   const initialURL = initial ? 'https://' + initial.target.host + (initial.target.scope === 'enterprise' ? '/enterprises/' : '/') + initial.target.name : '';
   const [url, setURL] = useState(initialURL);
   const [info, setInfo] = useState<TargetInfo>();
@@ -291,7 +293,7 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
         </Select>
         {docker === 'rootful' && <InlineNotification kind="warning" lowContrast hideCloseButton title="Administrator-equivalent access"
           subtitle="Jobs that can use the root Docker socket can control this computer. This is outside the restricted profile; only use it for trusted workflows." />}
-        <Checkbox id="runner-outbound" labelText="Only allow DNS, HTTP and HTTPS out" checked={outbound} disabled={defaults?.os === 'darwin'}
+        <Checkbox id="runner-outbound" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={outbound} disabled={defaults?.os === 'darwin'}
           onChange={(_, { checked }) => setOutbound(checked)}
           helperText={defaults?.os === 'darwin' ? 'Available on Linux and Windows.' : 'Blocks SSH and every other port for the runner user. Hosts aren’t filtered.'} />
       </>}
@@ -355,7 +357,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
   }
   const ready = !options.unregister || Boolean(account) || Boolean(token.trim());
   return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name} modalLabel={record.request.target.host + '/' + record.request.target.name}
-    primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || !ready}
+    primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
     onRequestClose={() => !working && onClose(done || steps.length > 0)}
     onRequestSubmit={() => done ? onClose(true) : void remove()}>
@@ -623,4 +625,3 @@ export function LocalRunners({ profiles, profile, addRequest }: { profiles: Acco
     </Dialog>}
   </section>;
 }
-

@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import { test, expect, fixtures, layoutProblems, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, fixtures, layoutProblems, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 const views = ['Accounts', 'Repositories', 'Organizations', 'Runners', 'Runner groups', 'Runner packages', 'Application updates'];
 
@@ -31,8 +30,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await openView(page, view);
       if (view === 'Repositories' || view === 'Runners') await chooseAccount(page);
       if (view === 'Repositories') await expect(page.getByRole('table')).toBeVisible();
-      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), view).toEqual([]);
+      await axe(page, view);
     }
   });
 }

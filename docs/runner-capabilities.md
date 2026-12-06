@@ -72,7 +72,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Users | Several runners on one user: shared access shown, mismatched policies refused, shared resources handed over on removal | Note under *Run jobs as*; runner table shows who shares; removal review | `--existing-user NAME`; `remove --dry-run` | OS authorization | Yes | Yes | Yes (1) | Live R, Go, UI |
 | Isolation | SSH and SFTP denied (sshd `DenyGroups`), no interactive login, sudo cannot elevate; checked with `sshd -T`, `passwd -S`, `sudo -l` | Runner actions → Security controls | `runner list` (`controls`) | OS authorization | Yes | Yes (Pending) | Yes (1) | Live R (ssh, sftp, su, sudo refused; control user allowed) |
 | Isolation | Service sandbox: read-only system, private /tmp, other homes and the manager's state hidden, no privilege gain; effective access checked as the service | Security controls | `runner list` | OS authorization | systemd | No (6) | Yes (1) | Live R, Go |
-| Isolation | Outbound limited to DNS, HTTP and HTTPS per runner user | *Only allow DNS, HTTP and HTTPS out* | `--outbound web` | OS authorization | nftables by port (8), boot unit the services require | No (6) | Yes (1) | Live R (SSH out blocked, HTTPS open) |
+| Isolation | Outbound limited to DNS, HTTP and HTTPS ports per runner user, to any host; destination allowlists are not offered | *Only allow DNS, HTTP and HTTPS ports out (any host)* | `--outbound web` | OS authorization | nftables by port (8), boot unit the services require | No (6) | Yes (1) | Live R (SSH out blocked, HTTPS open) |
 | Workspace | Outside home folders, including another volume | Work folder field | `--workspace PATH` | OS authorization | Yes | Yes | Yes (1) | Live (second volume) |
 | Folders | Extra read-only or read/write folder; symlinks resolved; credentials, system and others' folders refused; parents get traverse only | Add folder | `--read PATH`, `--write PATH` | OS authorization | POSIX ACL with default ACL | ACL with inheritance | Yes (1) | Live (grant and denial checked by a job), Go |
 | Folders | Existing ACLs kept: prior entries and masks saved before the first change and restored on removal; a grant that would widen a masked entry is refused | — | — | OS authorization | Yes | Top folder only (7) | Yes (1) | Live R (byte-identical after refusal and after removal), Go |
@@ -95,19 +95,19 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Adopt | Take over a runner set up by hand: keeps its registration, labels and history; moves .runner/.credentials into a managed install for a restricted user; removes the svc.sh/config.cmd service; deletes the old registration files | Operations › Runners | `ghrunner runner adopt FOLDER [--user U] [--offline] [--dry-run]` | OS authorization; account for labels and busy check (optional) | systemd unit | LaunchAgent of the folder owner | SCM service (registration key may be bound to the old account: live Pending) | Go (no re-registration, work folder repointed, old files removed, links refused); live on Ubuntu (recovery job), macOS and Windows Pending |
 | Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | Yes (1) | Live (installed 2.338.2, GitHub reports version) |
 | JIT | A managed install with no standing registration; the supervisor registers a single-use runner per job (generate-jitconfig), places it in the install, starts the sandboxed service, waits until GitHub removes it after the job; interrupt stops the service and removes an unused registration | Operations › Runners (serve jobs) | `ghrunner runner add --jit ...`, `ghrunner runner jit NAME [--jobs N]` | Account (Administration or organization self-hosted runners write); one OS authorization per run | Yes | Yes | Yes | Go (fresh registration per job, unexpected files refused, cancel cleanup); Live (one job on every acceptance host) |
-| Updates | Manager-controlled version: install a chosen or the latest official version beside the current one, switch while stopped (busy guard), keep the replaced version, roll back | Runner actions → Change runner version…, Roll back to … | `ghrunner runner update NAME [--version V\|latest] [--force] [--dry-run]`, `ghrunner runner rollback NAME` | OS authorization; none for the release lookup | Yes | Yes | Yes (1) | Go (swap, rollback, busy refusal, registration kept), UI; live on Ubuntu (recovery job), macOS and Windows Pending |
+| Updates | Manager-controlled version: install a chosen or the latest official version beside the current one, switch while stopped (busy guard), keep the replaced version, roll back | Runner actions → Change runner version…, Roll back to … | `ghrunner runner update NAME [--version V\|latest] [--force] [--dry-run]`, `ghrunner runner rollback NAME` | OS authorization; none for the release lookup | Yes | Yes | Yes (1) | Go (swap, rollback, busy refusal, registration kept), UI; live on Ubuntu (recovery job) and on all six desktop platforms (Desktop click-through) |
 | Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | Yes (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected) |
 | Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | Yes (1) | Live R, Go, UI |
 | Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | Yes (1) | Live (both credential paths), Go, UI |
 | Removal | Delete from GitHub when the computer is gone | GitHub runner details → Delete on GitHub | `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID` | Account | Yes | Yes | Yes | Live, Go, UI |
-| Fleet plan/apply | A JSON or YAML fleet file (`fleet export` writes the current runners as one): a template (`defaults`) every runner starts from, per-runner overrides, optional `prune`; plan lists add, reconfigure in place, remove, unchanged and conflicts (changes that need a new setup); apply refuses a plan with conflicts before changing anything, then runs each step on its own and reports each result | Operations › Fleet | `ghrunner fleet plan\|apply FILE`, `ghrunner fleet export` | Account (tokens, labels, groups, unregistering); OS authorization per step | Yes | Yes | Yes | Go (template merge, unknown fields refused, plan actions, conflict refusal); live Pending; Playwright with a mocked backend |
-| Bulk actions | Start, stop, restart, enable, disable, repair or update several runners (or `--all`) under one authorization; each operation is checked against roles and ownership and audited on its own; one failure does not stop the rest | Operations › Health | `ghrunner runner bulk ACTION NAME... \| --all [--dry-run]` | OS authorization once | Yes | Yes | Yes | Go (per-operation authorization and audit, nested batches refused); live Pending; Playwright with a mocked backend |
+| Fleet plan/apply | A JSON or YAML fleet file (`fleet export` writes the current runners as one): a template (`defaults`) every runner starts from, per-runner overrides, optional `prune`; plan lists add, reconfigure in place, remove, unchanged and conflicts (changes that need a new setup); apply refuses a plan with conflicts before changing anything, then runs each step on its own and reports each result | Operations › Fleet | `ghrunner fleet plan\|apply FILE`, `ghrunner fleet export` | Account (tokens, labels, groups, unregistering); OS authorization per step | Yes | Yes | Yes | Go (template merge, unknown fields refused, plan actions, conflict refusal); live on Ubuntu (operations job: export plans unchanged, prune removes exactly the dropped runner); Playwright with a mocked backend |
+| Bulk actions | Start, stop, restart, enable, disable, repair or update several runners (or `--all`) under one authorization; each operation is checked against roles and ownership and audited on its own; one failure does not stop the rest | Operations › Health | `ghrunner runner bulk ACTION NAME... \| --all [--dry-run]` | OS authorization once | Yes | Yes | Yes | Go (per-operation authorization and audit, nested batches refused); live on Ubuntu (operations job: bulk stop and start); Playwright with a mocked backend |
 | Preflight | Free space for runner files and workspace, a `noexec` workspace mount (Linux), HTTPS to every GitHub host the runner needs (GHES: the server only), dependencies | Operations › Health | `ghrunner preflight --url URL [--workspace DIR]` | None | Yes | Yes | Yes (no mount check) | Go (fake network); ran on macOS |
 | Monitoring | Memory, load, disks, runner services, GitHub online/busy state; alerts for stopped services, low disk or memory, runners GitHub reports offline; JSON or CSV, `--watch`, `--fail-on-alert` for probes | Operations › Health | `ghrunner monitor [--github] [--format csv] [--watch N] [--fail-on-alert]` | None (GitHub state needs an account) | Yes | Yes | Yes (no load average) | Go (alerts, memory readings); ran on macOS |
 | Workflow runs | List runs by status, dispatch a `workflow_dispatch` workflow with inputs, cancel, re-run (all or failed jobs) | Operations › Workflows | `ghrunner workflow runs\|dispatch\|cancel\|rerun` | Account with Actions read/write | Yes | Yes | Yes | Go (fake API; invalid names never reach GitHub); dispatch live on every acceptance host |
 | Toolchains | Node.js, Python (actions/python-versions), Go, Java (Temurin), .NET SDK from their publishers, verified against the publisher's SHA-256/SHA-512; one read-only shared copy, linked into each runner's tool cache (or a writable copy) as the runner user, with the `.complete` marker setup-* actions look for; proven by running the tool as the runner user; side-by-side versions, pins, update beside the current version, rollback, repair (re-download and verify), remove and purge; history | Operations › Toolchains | `ghrunner toolchain versions\|list\|install\|update\|pin\|remove\|rollback\|repair` | OS authorization (own runners; --all needs administrator or admin role) | Yes (Python: Ubuntu only) | Yes | Yes (junctions) | Go (engine, extraction safety, attach scripts), catalogs against the real publishers, a real Node.js download run; Live (`setup-node` used the installed Node on every acceptance host); Playwright with a mocked backend |
 | Audit | Hash-chained trail of every helper change and refusal (who, when, what, result); verify detects edited, missing or reordered entries; export as JSON Lines | Operations › Audit and roles | `ghrunner audit list\|verify\|export FILE` | OS authorization (administrators, admin or auditor role) | Yes | Yes | Yes | Go (chain, tamper detection, refusals recorded) |
-| State backup | Runner journals (settings, created resources, replaced folder access) and roles; checksummed; restore only fills in missing journals for runners still installed | — | `ghrunner backup runners FILE`, `ghrunner backup restore-runners FILE` | OS authorization (administrators, admin role) | Yes | Yes | Yes | Go (round trip, no overwrite, not-installed skip, tamper refusal) |
+| State backup | Runner journals (settings, created resources), roles, saved folder permissions and recorded OS rights; encrypted and authenticated (Argon2id, AES-256-GCM), at most 8 MiB; every entry validated before anything is applied; restore only fills in missing journals for runners still installed whose owner is here; version 1 (checksummed) files still read | Operations › Audit and roles › Back up / Restore runner state | `ghrunner backup runners FILE`, `ghrunner backup restore-runners FILE` | OS authorization (administrators, admin role) | Yes | Yes | Yes | Go (round trip, wrong passphrase, tampering, null and invalid entries, version 1 migration, interrupted restore, restore then exact ACL cleanup, helper transport limit); Playwright (Desktop dialog) |
 | Roles | admin, operator, auditor, viewer for OS users or groups, enforced by the helper; without a role people manage only their own runners; non-administrators get a sudo rule for the helper alone | Operations › Audit and roles | `ghrunner access list\|grant\|revoke ROLE --user U\|--group G` | OS authorization | sudoers.d rule checked by visudo | sudoers.d rule | Administrators only | Go (scoping, refusals), visudo syntax |
 | Jobs | Recent jobs a runner ran in a repository | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
 
@@ -126,9 +126,9 @@ rotate-key) show the request and send nothing. Shell completion
 (`ghrunner completion bash|zsh|fish|powershell`) completes commands, flags,
 managed runner names and toolchain names.
 
-Desktop and CLI differences: saving and restoring runner state
-(`ghrunner backup runners|restore-runners`), CSV output, `--watch` and
-`--fail-on-alert` for monitoring, `doctor` and completion are CLI only. The
+Desktop and CLI differences: CSV output, `--watch` and `--fail-on-alert` for
+monitoring, `doctor` and completion are CLI only, because they serve scripts
+and terminals. The
 Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
 
 ## Unsupported or limited
@@ -149,8 +149,9 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
    account's own explicit entries are recorded and restored. Traverse access
    needs no change (Windows lets every account pass through folders). The
    outbound limit is a set of Windows Firewall block rules for the account's
-   SID, effective while a firewall profile is on. Rights the manager gave an
-   existing account (`SeServiceLogonRight`) stay after removal. UAC authorizes
+   SID, effective while a firewall profile is on. `SeServiceLogonRight` is
+   recorded when the manager adds it and revoked when the last runner using
+   the account is removed; a right the account already had stays. UAC authorizes
    the helper, which talks to the app over a named pipe that only the app's
    account and elevated administrators can open and accepts only the process UAC
    started.
@@ -175,14 +176,25 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
    earlier version is kept for rollback. With GitHub's automatic updates on, the
    runner may update itself again later; turn them off at setup to pin a
    version. GitHub stops sending jobs to runners more than 30 days behind.
-6. **Restricted profile on macOS.** The runner user has no login shell or
-   password and is denied SSH, but launchd has no equivalent of the systemd
-   sandbox or per-user outbound filtering; *Security controls* shows them as
-   not available. Native macOS acceptance passes on Apple Silicon and Intel.
+6. **Restricted profile on macOS.** What macOS enforces for the runner user:
+   a hidden account that is not an administrator, with no login shell
+   (`/usr/bin/false`) and no usable password (`*`); SSH and SFTP refused by
+   sshd's `DenyGroups` (checked live with `sshd -T` and a real key); no sudo;
+   a LaunchDaemon with `UserName`, so the service starts without a login
+   session; folder access only through the ACL entries the manager adds and
+   removes. What it cannot enforce: launchd has no equivalent of the systemd
+   sandbox (read-only system, private `/tmp`, hidden homes), and macOS has no
+   per-user outbound filter, so a job can read whatever file modes let any
+   local user read and reach any network destination. *Security controls*
+   shows those two as not available. Where that boundary matters, use an
+   isolated deployment instead: a dedicated macOS virtual machine or Mac per
+   runner, ideally with single-use JIT runners (`ghrunner runner jit`), so a
+   job never shares a host with people's files. Native macOS acceptance
+   passes on Apple Silicon and Intel.
 7. **ACL conflict check on macOS** inspects the granted folder itself, not
    every file below it.
 8. **Outbound limit is by port, not host.** Anything reachable on ports 80 and
    443 stays reachable. Rootless Docker containers reach the network through
-   the runner user's own slirp4netns process, so the limit should apply to
-   them too; that was not tested separately. They run outside the service
-   sandbox.
+   the runner user's own slirp4netns process, so the limit applies to them
+   too (tested live: HTTPS works and SSH is refused from inside a rootless
+   container). They run outside the service sandbox.

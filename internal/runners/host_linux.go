@@ -1095,3 +1095,7 @@ func (linuxHost) Logs(r *Record, lines int) (string, error) {
 	out, err := command(ctx, "/usr/bin/journalctl", "--no-pager", "-o", "short-iso", "-n", fmt.Sprint(lines), "-u", ServiceName(r.Request.Name))
 	return out + diagTail(r, lines), err
 }
+
+// ReleaseRights: the manager adds no OS rights here; group membership, ACLs,
+// rootless Docker and login and outbound policies are released per peer.
+func (linuxHost) ReleaseRights(Account) error { return nil }

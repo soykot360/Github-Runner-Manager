@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,6 +46,13 @@ func fetchRelease(ctx context.Context, rt http.RoundTripper, path string) (relea
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return release{}, errors.New("no such actions/runner release")
+	}
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		limit := "GitHub's limit for release lookups from this network address is used up"
+		if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			limit += " until " + time.Unix(reset, 0).UTC().Format("15:04") + " UTC"
+		}
+		return release{}, errors.New(limit + "; nothing was changed, try again then")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return release{}, fmt.Errorf("actions/runner release lookup returned HTTP %d", resp.StatusCode)

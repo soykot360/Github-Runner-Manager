@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import { test, expect, mockBackend, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, mockBackend, viewports, withinViewport } from './fixtures';
 
 const app = { id: 123456, slug: 'runner-app', name: 'Runner App' };
 const installations = [
@@ -31,8 +30,7 @@ test('a GitHub App connects through a chosen installation without the key reachi
   await dialog.getByRole('button', { name: 'Find installations' }).click();
   await dialog.getByLabel('Where Runner App acts').selectOption('77');
   await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
-  expect(result.violations.map((v) => v.id)).toEqual([]);
+  await axe(page, 'Connect a GitHub App');
   await connect.click();
   await expect(dialog).toBeHidden();
   expect(calls.find((c) => c.name === 'AppInstallations')?.args).toEqual(['github.com', 123456]);

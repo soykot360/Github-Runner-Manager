@@ -157,7 +157,7 @@ func (c *Console) PlanFleet(text string) ([]runners.FleetChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	have, err := runners.List()
+	have, err := runners.ListStrict()
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (c *Console) PlanFleet(text string) ([]runners.FleetChange, error) {
 
 // ExportFleet returns this computer's managed runners as a fleet file.
 func (c *Console) ExportFleet() (string, error) {
-	have, err := runners.List()
+	have, err := runners.ListStrict()
 	if err != nil {
 		return "", err
 	}

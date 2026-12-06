@@ -247,7 +247,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 	f.StringVar(&userProfile, "profile", runners.Restricted, "restricted: no login, SSH or sudo, sandboxed service, rootless Docker only; standard: none of these limits")
 	f.BoolVar(&docker, "docker", false, "Let jobs use Docker: rootless Docker running as the runner user (Linux)")
 	f.BoolVar(&dockerRootful, "docker-rootful", false, "Add the user to the docker group instead (administrator-equivalent; needs --profile standard)")
-	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS leave this computer as the runner user (Linux)")
+	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS ports leave this computer as the runner user, to any host (Linux, Windows)")
 	f.BoolVar(&ephemeral, "ephemeral", false, "Take one job, then unregister")
 	f.BoolVar(&jit, "jit", false, "Set up without registering; ghrunner runner jit NAME registers a single-use runner for each job")
 	f.BoolVar(&disableUpdate, "disable-update", false, "Turn off the runner's automatic updates")

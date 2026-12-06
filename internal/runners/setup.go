@@ -47,6 +47,9 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 	case !sameRequest(rec.Request, req):
 		return nil, fmt.Errorf("a runner named %s already exists with different settings; remove it or choose another name", req.Name)
 	}
+	if _, err := peers(rec); err != nil { // a shared user's needs must be known before anything changes
+		return nil, err
+	}
 	if rec.Registered {
 		if err := guardJob(h, rec, false, "finishing setup reinstalls its service"); err != nil {
 			return nil, err
@@ -305,7 +308,11 @@ func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error)
 	case owner != nil && sameUser(acct, owner):
 		return "", errors.New("the runner cannot use your own account, because jobs could then read your GitHub credentials")
 	}
-	for _, p := range peers(rec) {
+	others, err := peers(rec)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range others {
 		if p.Request.IsRestricted() != req.IsRestricted() || p.Request.Outbound != req.Outbound || (p.Request.Docker && p.Request.DockerRootful) != (req.Docker && req.DockerRootful) {
 			return "", fmt.Errorf("%s already runs %s with a different profile, outbound or Docker policy; runners that share a user share these, so use a separate user", acct.Name, p.Request.Name)
 		}
@@ -313,7 +320,7 @@ func prepareUser(h Host, rec *Record, acct Account, exists bool) (string, error)
 	if problems := h.UserProblems(context.Background(), acct); len(problems) > 0 && (req.IsRestricted() || h.OS() == "windows") {
 		return "", fmt.Errorf("%s cannot run jobs: %s. Nothing about the account was changed; create a dedicated user instead", acct.Name, strings.Join(problems, "; "))
 	}
-	if shared := peers(rec); len(shared) > 0 {
+	if shared := others; len(shared) > 0 {
 		return fmt.Sprintf("Using %s, shared with %s: these runners share its permissions and Docker access", acct.Name, names(shared)), nil
 	}
 	return "Using " + acct.Name, nil
@@ -412,7 +419,10 @@ func applyGrants(ctx context.Context, h Host, rec *Record, acct Account) (string
 		return "No extra folders", errSkip
 	}
 	owner := ownerUser(rec)
-	others := peers(rec)
+	others, err := peers(rec)
+	if err != nil {
+		return "", err
+	}
 	var done []string
 	for _, f := range rec.Request.Folders {
 		resolved, err := GrantProblem(f.Path, owner)
@@ -517,7 +527,7 @@ func mergeRootless(a *RootlessState, b RootlessState) *RootlessState {
 // applyIsolation brings the login and outbound policies in line with every
 // managed runner, this one included unless it is being removed.
 func applyIsolation(ctx context.Context, h Host, rec *Record) (string, error) {
-	all, err := List()
+	all, err := ListStrict() // a runner left out would lose its login and outbound limits
 	if err != nil {
 		return "", err
 	}
@@ -654,6 +664,9 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 	if opts.Unregister && rec.Registered && opts.Token == "" {
 		return nil, errors.New("unregistering needs a removal token or a connected account")
 	}
+	if _, err := peers(rec); err != nil { // checked before the service stops
+		return nil, err
+	}
 	steps := []string{"stop service", "unregister", "docker access", "isolation", "folder access", "runner files", "workspace", "user"}
 	rec.removing = true
 	for i := range steps {
@@ -729,7 +742,11 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		rec.WorkspaceCreated = false
 		return "Deleted " + ws, nil
 	case "user":
-		if others := peers(rec); len(others) > 0 {
+		others, err := peers(rec)
+		if err != nil {
+			return "", err
+		}
+		if len(others) > 0 {
 			if rec.UserCreated {
 				if err := handOver(others[0], func(r *Record) { r.UserCreated = true }); err != nil {
 					return "", err
@@ -738,16 +755,24 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 			}
 			return "Kept " + req.User + ": other runners use it (" + names(others) + ")", errSkip
 		}
-		if !opts.DeleteUser {
-			return "Kept user " + req.User, errSkip
-		}
-		if !rec.UserCreated {
+		if !opts.DeleteUser || !rec.UserCreated {
+			if exists {
+				if err := h.ReleaseRights(acct); err != nil { // the last runner of a kept user
+					return "", err
+				}
+			}
+			if !opts.DeleteUser {
+				return "Kept user " + req.User, errSkip
+			}
 			return "Kept: " + req.User + " existed before setup", errSkip
 		}
 		if exists {
 			if err := h.DeleteUser(acct); err != nil {
 				return "", err
 			}
+		}
+		if err := saveAddedRights(req.User, nil); err != nil { // the account and its rights are gone
+			return "", err
 		}
 		rec.UserCreated = false
 		return "Deleted user " + req.User + " and its home folder", nil
@@ -758,8 +783,12 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 // removeDocker undoes the Docker access this runner set up, unless another
 // runner of the same user still uses it; then that runner takes it over.
 func removeDocker(ctx context.Context, h Host, rec *Record, acct Account, exists bool) (string, error) {
+	others, err := peers(rec)
+	if err != nil {
+		return "", err
+	}
 	var heir *Record
-	for _, p := range peers(rec) {
+	for _, p := range others {
 		if p.Request.Docker && p.Request.DockerRootful == rec.Request.DockerRootful {
 			heir = p
 		}
@@ -795,7 +824,10 @@ func removeDocker(ctx context.Context, h Host, rec *Record, acct Account, exists
 // manager's access when that runner needs at least as much; otherwise it is
 // restored and then granted again at that runner's level.
 func releaseGrants(h Host, rec *Record, acct Account) (string, error) {
-	others := peers(rec)
+	others, err := peers(rec)
+	if err != nil {
+		return "", err
+	}
 	need := map[string]int{} // strongest access peers need per path
 	for _, r := range others {
 		for _, g := range r.Grants {

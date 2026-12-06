@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -34,16 +35,31 @@ func lockHost(ctx context.Context) (func(), error) {
 	return func() { _ = l.Unlock() }, nil
 }
 
-// peers returns the other managed runners that run as the same user.
-func peers(rec *Record) []*Record {
-	all, _ := List()
+// peers returns the other managed runners that run as the same user. It fails
+// when any journal is unreadable, because that runner may be a peer.
+func peers(rec *Record) ([]*Record, error) {
+	all, err := ListStrict()
+	if err != nil {
+		return nil, err
+	}
 	var out []*Record
 	for _, r := range all {
-		if r.Request.User == rec.Request.User && r.Request.Name != rec.Request.Name {
+		if r.Request.User == rec.Request.User && r.Request.Name != rec.Request.Name && !r.removed() {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// removed reports a runner whose removal finished but whose journal stays for
+// a kept workspace: it no longer needs the user, grants or Docker access.
+func (r *Record) removed() bool {
+	for _, s := range r.Steps {
+		if s.Name == "remove: runner files" {
+			return !r.Installed && (s.Status == Done || s.Status == Skipped)
+		}
+	}
+	return false
 }
 
 // neededByPeers reports whether another runner of the same user relies on the
@@ -169,6 +185,56 @@ func releasePath(h Host, a Account, path string) error {
 	}
 	delete(priors, path)
 	return savePriors(a.Name, priors)
+}
+
+// Rights the manager adds to a runner user (on Windows, the right to run as a
+// service) are recorded per user before the change, like priors, so the last
+// runner of that user takes back exactly those and a right the user already
+// had stays.
+func rightsPath(user string) string { return filepath.Join(journalDir(), "rights", user+".json") }
+
+func loadAddedRights(user string) ([]string, error) {
+	var rights []string
+	data, err := os.ReadFile(rightsPath(user))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &rights); err != nil {
+		return nil, errors.New("the record of rights added to " + user + " is damaged; nothing was changed")
+	}
+	return rights, nil
+}
+
+func saveAddedRights(user string, rights []string) error {
+	if len(rights) == 0 {
+		if err := os.Remove(rightsPath(user)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	data, err := json.Marshal(rights)
+	if err != nil {
+		return err
+	}
+	if err := ensureStateDir(); err != nil {
+		return err
+	}
+	if err := os.Mkdir(journalDir(), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return writeJournal(filepath.Dir(rightsPath(user)), -1, user, data)
+}
+
+// noteAddedRight records that the manager is about to give user right.
+func noteAddedRight(user, right string) error {
+	rights, err := loadAddedRights(user)
+	if err != nil || slices.Contains(rights, right) {
+		return err
+	}
+	return saveAddedRights(user, append(rights, right))
 }
 
 // handOver gives a resource the removed runner created to a runner that still

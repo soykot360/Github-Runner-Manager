@@ -1,13 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
-import { test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
-
-const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-
-async function axe(page: Page, label: string) {
-  const result = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-  expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), label).toEqual([]);
-}
+import { axe, test, expect, fixtures, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 test('local runners show service, startup and GitHub state separately', async ({ app: page }) => {
   await page.goto('/');
@@ -75,6 +66,22 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+test('an account that loads after Add runner opened is the one used, so Next works', async ({ page }) => {
+  let calls = 0;
+  await mockBackend(page, {
+    LocalRunners: () => [],
+    Accounts: async (args) => (calls++ === 0 ? (await new Promise((done) => setTimeout(done, 1500)), fixtures.Accounts(args)) : fixtures.Accounts(args)),
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Use a saved account', { exact: true }).click();
+  await dialog.getByLabel('Repository, organization or enterprise URL').fill('https://github.com/soykot360/Github-Runner-Manager');
+  await expect(dialog.getByLabel('Account', { exact: true })).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await expect(dialog.getByRole('button', { name: 'Next' })).toBeEnabled();
+});
+
 test('the account path preselects the default account and finds targets', async ({ app: page }) => {
   await page.goto('/');
   await openView(page, 'Runners');
@@ -109,6 +116,18 @@ test('without an account, onboarding offers the token path', async ({ page }) =>
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('radio', { name: /Paste a registration token/ })).toBeChecked();
   await expect(dialog.getByRole('radio', { name: 'Use a saved account' })).toBeDisabled();
+});
+
+test('the onboarding request opens Add runner once, not on every later visit to Runners', async ({ page }) => {
+  await mockBackend(page, { Accounts: () => [], LocalRunners: () => [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner with a token' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openView(page, 'Accounts');
+  await openView(page, 'Runners');
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a runner on GitHub can move groups and be deleted when its computer is gone', async ({ page }) => {
@@ -198,7 +217,7 @@ test('a new runner defaults to the restricted profile without rootful Docker', a
   const docker = dialog.getByLabel('Docker for jobs');
   await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
   await docker.selectOption('rootless');
-  await dialog.getByText('Only allow DNS, HTTP and HTTPS out').click();
+  await dialog.getByText('Only allow DNS, HTTP and HTTPS ports out (any host)').click();
   await axe(page, 'restricted access step');
   await dialog.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => previews.length).toBeGreaterThan(0);
@@ -212,6 +231,26 @@ test('removal shows what it changes and keeps a shared user', async ({ app: page
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
   const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'other runners use it (linux-build-02)' });
   await expect(plan).toBeVisible();
+});
+
+test('removing with a pasted removal token can be finished with Done', async ({ page }) => {
+  const removals: unknown[][] = [];
+  await mockBackend(page, {
+    Accounts: () => [],
+    LocalRunners: () => [{ ...localRunners[0], service: { ...localRunners[0].service, busy: false } }],
+    RemoveRunner: (args) => { removals.push(args); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Removal token', { exact: true }).fill('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
+  await dialog.getByRole('button', { name: 'Remove runner' }).click();
+  await expect(dialog.getByText('Removed.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(removals[0][3]).toBe('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
 });
 
 test('changing the runner version reviews the release, needs consent on a busy runner, and offers rollback', async ({ page }) => {

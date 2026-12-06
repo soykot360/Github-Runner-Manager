@@ -1,11 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Button, Checkbox, InlineLoading, InlineNotification, NumberInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
+  Button, Checkbox, InlineLoading, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
 } from '@carbon/react';
 import { api } from './backend';
 import type {
-  Account, AccessView, AdoptCandidate, Check, FleetChange, Health, LocalRunner, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
+  Account, AccessView, AdoptCandidate, Check, FleetChange, Health, LocalRunner, RestoreReport, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
 } from './backend';
 import { StepList, useProgress } from './Runners';
 import { Dialog, EmptyState, ErrorNotice, message } from './ui';
@@ -109,7 +109,7 @@ function HealthPanel({ profile }: { profile: string }) {
     <Status {...op} />
     {health && <>
       <dl className="facts">
-        <dt>Memory available</dt><dd>{gib(health.memory.available_bytes)} of {gib(health.memory.total_bytes)}</dd>
+        <dt>Memory available</dt><dd>{health.memory.unavailable ? 'Not available: ' + health.memory.unavailable : gib(health.memory.available_bytes) + ' of ' + gib(health.memory.total_bytes)}</dd>
         <dt>Load (1 minute)</dt><dd>{health.load_1m < 0 ? 'Not reported on this system' : health.load_1m.toFixed(2) + ' on ' + health.cpus + ' CPUs'}</dd>
         {health.disks.map((disk) => <Fragment key={disk.path}><dt>Free at {disk.path}</dt><dd>{gib(disk.free_bytes)} of {gib(disk.total_bytes)}</dd></Fragment>)}
       </dl>
@@ -267,7 +267,7 @@ function LifecyclePanel({ profile }: { profile: string }) {
       {runner.record.request.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}
       <Checkbox id="life-boot" labelText="Start when the computer starts" checked={boot} disabled={runner.record.request.jit} onChange={(_, { checked }) => setBoot(checked)} />
       <Checkbox id="life-docker" labelText="Let jobs use Docker" checked={docker} onChange={(_, { checked }) => setDocker(checked)} />
-      <Checkbox id="life-web" labelText="Only allow DNS, HTTP and HTTPS out" checked={web} onChange={(_, { checked }) => setWeb(checked)} />
+      <Checkbox id="life-web" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={web} onChange={(_, { checked }) => setWeb(checked)} />
       <Button size="sm" disabled={!!op.busy} onClick={reconfigure}>Reconfigure</Button>
       <h3 className="section-heading">Clone</h3>
       <TextInput id="life-clone" labelText="New runner name" value={cloneName} onChange={(event) => setCloneName(event.target.value.trim())} />
@@ -433,7 +433,59 @@ function AuditPanel() {
     <TextInput id="role-name" labelText="User or group name" value={who} onChange={(event) => setWho(event.target.value)} />
     <Button size="sm" disabled={!who.trim() || !!op.busy} onClick={() => change('grant')}>Grant role</Button>
     <Status {...op} />
+    <RunnerStateBackup />
   </section>;
+}
+
+// Saves or restores the runner journals, roles and saved folder permissions
+// as an encrypted file; restoring fills in only journals missing here.
+function RunnerStateBackup() {
+  const op = useOperation();
+  const [mode, setMode] = useState<'save' | 'restore'>();
+  const [passphrase, setPassphrase] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState('');
+  const [report, setReport] = useState<RestoreReport>();
+  const restore = mode === 'restore';
+  const bytes = new TextEncoder().encode(passphrase).length;
+  const valid = bytes >= 14 && bytes <= 1024;
+  const ready = restore ? bytes === 0 || valid : valid && passphrase === confirm;
+  const close = () => { setMode(undefined); setPassphrase(''); setConfirm(''); };
+  const submit = () => {
+    const secret = passphrase;
+    close();
+    setNotice('');
+    setReport(undefined);
+    void op.run(restore ? 'Restoring runner state…' : 'Saving runner state…', async () => {
+      const result = await api.runnerState(secret, restore);
+      if (!result.path) return;
+      if (restore) setReport(result.report);
+      else setNotice(`Saved an encrypted backup of ${result.runners ?? 0} runners to ${result.path}.`);
+    });
+  };
+  return <>
+    <h3 className="section-heading">Runner state backup</h3>
+    <p>Saves the runner journals, roles, the folder permissions setup replaced and the rights it added, encrypted with a passphrase. No registration credentials are included. Restoring brings back only journals that are missing here, for runners still installed, so removal can undo exactly what setup changed.</p>
+    <div className="button-row">
+      <Button size="sm" kind="secondary" disabled={!!op.busy} onClick={() => setMode('save')}>Back up runner state</Button>
+      <Button size="sm" kind="tertiary" disabled={!!op.busy} onClick={() => setMode('restore')}>Restore runner state</Button>
+    </div>
+    {notice && <p role="status" className="feedback">{notice}</p>}
+    {report && <SimpleTable title="Restore result" headers={['Runner', 'Result']} empty="The backup holds no runners."
+      rows={[...(report.restored ?? []).map((name) => [name, 'Restored']), ...Object.entries(report.skipped ?? {}).map(([name, why]) => [name, 'Skipped: ' + why])]} />}
+    {report && <p role="status" className="feedback">Roles: {report.access_policy}.{report.format === 'ghrunner-state/1' ? ' This was a version 1 backup; make a new one.' : ''}</p>}
+    {mode && <Dialog size="sm" modalHeading={restore ? 'Restore runner state' : 'Back up runner state'} primaryButtonText="Choose file"
+      secondaryButtonText="Cancel" primaryButtonDisabled={!ready} onRequestClose={close} onRequestSubmit={submit}>
+      <div className="stack">
+        <PasswordInput id="state-passphrase" labelText="Backup passphrase" data-modal-primary-focus
+          helperText={restore ? 'Leave empty only for a version 1 backup, which was not encrypted.' : 'Use 14 to 1,024 UTF-8 bytes.'}
+          autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+        {!restore && <PasswordInput id="state-confirm" labelText="Confirm passphrase" autoComplete="new-password" value={confirm}
+          invalid={confirm !== '' && confirm !== passphrase} invalidText="Passphrases don’t match." onChange={(event) => setConfirm(event.target.value)} />}
+      </div>
+    </Dialog>}
+    <Status {...op} />
+  </>;
 }
 
 export function Operations({ profiles, profile, setProfile }: Props & { setProfile: (id: string) => void }) {
