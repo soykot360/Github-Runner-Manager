@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shlex
@@ -748,13 +749,18 @@ try {
             # A protected ACL with only Administrators and SYSTEM, read back: on Windows 11 `icacls /inheritance:r`
             # left Authenticated Users with Modify, which made every folder test meaningless.
             script = (
-                "$acl = New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true, $false); "
+                "$ErrorActionPreference = 'Stop'; $acl = Get-Acl -LiteralPath $env:GHRM_PATH; $acl.SetAccessRuleProtection($true, $false); "
+                "foreach ($r in @($acl.Access)) { [void]$acl.RemoveAccessRuleSpecific($r) }; "
                 "foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') { $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("
                 "(New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))) }; "
                 "Set-Acl -LiteralPath $env:GHRM_PATH -AclObject $acl; "
                 "(Get-Acl -LiteralPath $env:GHRM_PATH).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }")
-            done = subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "GHRM_PATH": path},
-                                  capture_output=True, text=True, check=True)
+            done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  # PowerShell 7's module path in the environment keeps Windows PowerShell from loading Get-Acl
+                                  env={**{k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}, "GHRM_PATH": path},
+                                  capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Failed(f"fixture: could not protect {path}: {done.stderr.strip()[-1500:]}")
             sids = set(done.stdout.split())
             self.note(f"# fixture: {path} allows only {sorted(sids)}")
             if sids != {"S-1-5-32-544", "S-1-5-18"}:
@@ -781,6 +787,15 @@ try {
         subprocess.run(["sudo", "-n", "sysadminctl", "-addUser", user, "-password", password, "-admin"],
                        check=True, capture_output=True)
         self.auth_user, self.prompts, self.stop_prompts = user, 0, threading.Event()
+        if platform.machine() == "x86_64":
+            # Intel images: SecurityAgent's window is closed to accessibility (AX error -25204, System Events sees
+            # no window), so approve the same right with an authorization rule, as Linux does with polkit.
+            self.note("# fixture: system.privilege.admin set to allow (Intel: the SecurityAgent dialog cannot be reached)")
+            self.auth_rule = subprocess.run(["sudo", "-n", "security", "authorizationdb", "read", "system.privilege.admin"],
+                                            capture_output=True, check=True).stdout
+            subprocess.run(["sudo", "-n", "security", "authorizationdb", "write", "system.privilege.admin", "allow"],
+                           check=True, capture_output=True)
+            return
         script = ["-e", 'tell application "System Events" to tell process "SecurityAgent"',
                   "-e", 'set value of text field 1 of window 1 to (system attribute "GHRM_U")',
                   "-e", 'set value of text field 2 of window 1 to (system attribute "GHRM_P")',
@@ -806,6 +821,11 @@ try {
         self.note(f"Desktop {exe} sha256 {self.facts['desktop_sha256']}\nCLI {cli} sha256 {self.facts['cli_sha256']}")
         if sys.platform == "darwin":
             self.admin_prompts()
+        if sys.platform == "win32":  # hosted Windows 11 shows its first-run privacy page, which takes the keyboard focus
+            self.note("# fixture: turn off and close Windows' first-run privacy page (WWAHost)")
+            subprocess.run(["reg", "add", r"HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE", "/v", "DisablePrivacyExperience",
+                            "/t", "REG_DWORD", "/d", "1", "/f"], check=True, capture_output=True)
+            subprocess.run(["taskkill", "/F", "/IM", "WWAHost.exe"], capture_output=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ACCEPTANCE_", "GH_TOKEN"))}
         self.app_log = tempfile.TemporaryFile("w+")
         self.app = subprocess.Popen([str(exe)], env=env, stdin=subprocess.DEVNULL, stdout=self.app_log, stderr=subprocess.STDOUT)
@@ -994,6 +1014,11 @@ try {
             self.stop_prompts.set()
             self.facts["admin_prompts_answered"] = self.prompts
             subprocess.run(["sudo", "-n", "sysadminctl", "-deleteUser", self.auth_user], capture_output=True)
+        if getattr(self, "auth_rule", None):
+            self.facts["admin_approval"] = "authorization rule (SecurityAgent unreachable on this image)"
+            subprocess.run(["sudo", "-n", "security", "authorizationdb", "write", "system.privilege.admin"],
+                           input=self.auth_rule, capture_output=True)
+            self.auth_rule = None
         if getattr(self, "app", None):
             self.app.terminate()
             try:

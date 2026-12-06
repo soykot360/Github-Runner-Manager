@@ -55,9 +55,13 @@ native backend:
 
 Administrator authorization is the platform's own: on Linux the app runs
 `pkexec`, which a polkit rule approves for the test account, as an
-administrator approving the prompt would; on macOS the app's `osascript`
-request opens the SecurityAgent dialog, into which the job types a throwaway
-administrator's name and password; GitHub-hosted Windows sessions are
+administrator approving the prompt would; on Apple Silicon macOS the app's
+`osascript` request opens the SecurityAgent dialog, into which the job types a
+throwaway administrator's name and password; on the Intel macOS image that
+dialog is closed to accessibility (AX error -25204), so the job sets
+`system.privilege.admin` to allow for the run and restores it, as the polkit
+rule does on Linux (`build.json` records which way each run approved);
+GitHub-hosted Windows sessions are
 already elevated, so the app runs the helper in-process there (see the
 standard-account step above for the prompt itself). Browser tests with a
 mocked backend (`desktop/ui/tests`) and CI's launch smoke test of each

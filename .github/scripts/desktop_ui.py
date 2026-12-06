@@ -216,7 +216,8 @@ class Mac(UI):
             node = Node(self.ROLES.get(role, role), str(name).strip(), element)
             if depth < 80:
                 for child in self.attr(element, "AXChildren") or []:
-                    node.children.append(build(child, depth + 1))
+                    if self.attr(child, "AXRole") != "AXMenuBar":  # the system menu bar, not the app's content
+                        node.children.append(build(child, depth + 1))
             return node
         return build(self.root, 0)
 
@@ -313,14 +314,20 @@ class Windows(UI):
             raise NotFound(f"pressing {node.role} {node.name!r} failed: {errors + [f'click: {err}']}") from err
 
     def bring_to_front(self):
+        """Windows does not let a background process take the foreground; a click on the title bar does."""
+        if self.focused_here():
+            return
         try:
+            self.window().Click(y=12, simulateMove=False)
             self.window().SetActive()
+            time.sleep(0.5)
         except Exception:
             pass
 
     def focused_here(self):
+        # Web content belongs to the WebView2 process; the window holding it is the app's.
         try:
-            return self.auto.GetFocusedControl().ProcessId == self.pid
+            return self.auto.GetFocusedControl().GetTopLevelControl().ProcessId == self.pid
         except Exception:
             return False
 
