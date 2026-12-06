@@ -64,7 +64,7 @@ class Driver:
         """Run the CLI. Elevated commands get a terminal, so the CLI asks sudo as a person would.
         secret_input is typed at the terminal's prompts (a backup passphrase); it is never logged."""
         cmd = [self.cli, *args]
-        if self.account and args[0] in {"runner", "workflow", "toolchain"}:
+        if self.account and args[0] in {"runner", "workflow", "toolchain", "fleet"}:
             cmd += ["--account", self.account]
         shown = cmd
         if elevated and sys.platform == "darwin":
@@ -669,7 +669,7 @@ try {
             raise Failed(f"the clone did not get its own user and the source's folders and labels: {cloned}")
         self.wait_online(clone)
         # The copied label would let jobs land on either runner; give the clone its own, on GitHub too.
-        self.run("runner", "reconfigure", clone, "--labels", clone, "--account", self.account, elevated=True)
+        self.run("runner", "reconfigure", clone, "--labels", clone, elevated=True)
         labels = [l["name"] for l in self.github_runners()[clone]["labels"]]
         if clone not in labels or name in labels:
             raise Failed(f"GitHub shows the clone's labels as {labels}")
