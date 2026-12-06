@@ -804,8 +804,12 @@ try {
 
     def desktop_menu(self, name, item):
         # A menu button: AX calls it a pop-up button, AT-SPI a push button or combo box; the name is the same.
+        self.ui.close_menus()  # one left open would be closed, not opened, by pressing Actions
         self.ui.click(None, "Actions", within=("group", "Actions for " + name))
         self.ui.click("menuitem", item)
+        if self.ui.last_press:
+            self.note(f"# {item}: keyboard focus went {' > '.join(self.ui.last_press)}")
+            self.ui.last_press = None
 
     def until(self, what, check, timeout=240):
         deadline = time.monotonic() + timeout
@@ -867,8 +871,11 @@ try {
                                            ("Restart", True, True, "Running"), ("Don’t start at boot", True, False, "Doesn’t start"),
                                            ("Start at boot", True, True, "Starts automatically")):
             self.desktop_menu(name, item)
-            self.until(f"after {item} the service is not running={running} start_at_boot={boot}", lambda: (
-                lambda s: s["running"] == running and s["start_at_boot"] == boot)(self.local(name)["service"]))
+            try:
+                self.until(f"after {item} the service is not running={running} start_at_boot={boot}", lambda: (
+                    lambda s: s["running"] == running and s["start_at_boot"] == boot)(self.local(name)["service"]))
+            except Failed as err:
+                raise Failed(f"{err}; the app shows: {self.ui.text()[-1200:]}") from err
             self.ui.wait_text(shown)
         self.wait_online(name)
         self.job(name)
@@ -906,11 +913,17 @@ try {
     def press_until(self, button, done, deadline):
         """Press a dialog's button until done() holds, waiting out GitHub's rate limit in between."""
         self.ui.click("button", button, timeout=300)
+        presses = 1
         while not done():
-            if not self.rate_limited(deadline) and time.monotonic() > deadline:
+            waited = self.rate_limited(deadline)
+            if time.monotonic() > deadline:
                 raise Failed(f"{button} did not finish: {self.ui.text()[-800:]}")
-            if self.ui.find("button", button):
+            if self.ui.find("button", button):  # the dialog is back at its button: an error or a retry
+                if not waited and presses >= 3:
+                    raise Failed(f"{button} was pressed {presses} times without effect; the app shows: {self.ui.text()[-1200:]}")
+                self.note(f"# {button} again; the app shows: {redact(self.ui.text()[-600:])}")
                 self.ui.click("button", button, timeout=300)
+                presses += 1
             time.sleep(5)
 
     def desktop_versions(self):
