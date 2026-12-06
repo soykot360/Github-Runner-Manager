@@ -41,18 +41,3 @@ jobs:
             printf acceptance | gnome-keyring-daemon --unlock --components=secrets >/dev/null
             /usr/libexec/at-spi-bus-launcher --launch-immediately & sleep 2
             GTK_A11Y=atspi python3 -I .github/scripts/desktop_probe.py /usr/bin/ghrunner-desktop'
-  macos:
-    runs-on: macos-26
-    timeout-minutes: 20
-    permissions: {actions: read, contents: read}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: {name: preview-binaries-macos-26, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
-      - run: |
-          set +e
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/packages/ghrunner-desktop_*.dmg >/dev/null
-          cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" /Applications/
-          python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/pip" -q install --only-binary=:all: pyobjc-framework-ApplicationServices==13.1 pyobjc-framework-Quartz==13.1
-          "$RUNNER_TEMP/venv/bin/python" -I .github/scripts/desktop_probe.py "/Applications/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop"

@@ -46,7 +46,13 @@ class UI:
     def wait(self, role, name, within=None, timeout=60):
         deadline = time.monotonic() + timeout
         while True:
-            root = self.tree()
+            try:
+                root = self.tree()
+            except NotFound:  # the window is not there yet
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(1)
+                continue
             scope = self.find(within[0], within[1], root=root) if within else root
             node = scope and self.find(role, name, within=scope)
             if node:
