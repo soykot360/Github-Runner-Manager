@@ -45,7 +45,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 5
+const helperProtocol = 6
 
 // maxRequest bounds a helper request. Most are a few kilobytes; a runner
 // state restore carries the whole backup (at most MaxStateBackup).
