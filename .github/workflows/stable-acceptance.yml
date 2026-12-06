@@ -77,7 +77,7 @@ jobs:
           - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
           - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
           - {os: ubuntu-26.04, id: ls, suite: shared, name: Shared restricted user}
-          - {os: ubuntu-26.04, id: lo, suite: operations, name: Roles, audit and fleet operations}
+          - {os: ubuntu-26.04, id: lo, suite: operations, name: "Roles, audit and fleet operations"}
           # The installed Desktop app, driven through each platform's accessibility API against the native backend.
           - {os: ubuntu-26.04, id: dl, suite: desktop, name: Desktop click-through (ubuntu-26.04)}
           - {os: ubuntu-26.04-arm, id: dk, suite: desktop, name: Desktop click-through (ubuntu-26.04-arm)}

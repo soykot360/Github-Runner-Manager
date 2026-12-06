@@ -16,6 +16,13 @@ class ReleaseTests(unittest.TestCase):
         workflow = (Path(__file__).parents[1] / "workflows" / "stable-acceptance.yml").read_text()
         self.assertNotIn("Enterprise acceptance", workflow)  # no such job yet: stable publishing stays gated
 
+    def test_stable_job_names_match_the_acceptance_matrix(self):
+        workflow = (Path(__file__).parents[1] / "workflows" / "stable-acceptance.yml").read_text()
+        # As YAML reads a flow mapping: an unquoted value ends at the first comma.
+        named = {m.strip('"') for m in re.findall(r'name: ("[^"]*"|[^,}]*)', workflow)}
+        suites = {j for j in release.stable_jobs() if not j.startswith(("Native lifecycle", "Desktop click-through"))}
+        self.assertEqual(suites - named, {"Enterprise acceptance"})
+
     def test_build_jobs_match_ci_job_names(self):
         workflow = (Path(__file__).parents[1] / "workflows" / "ci.yml").read_text()
         matrix = re.findall(r"\{os: ([\w.-]+), arch: (\w+)\}", workflow)
