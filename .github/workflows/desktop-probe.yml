@@ -6,90 +6,6 @@ permissions: {}
 env:
   BUILD_RUN: "47583265638"
 jobs:
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    permissions: {actions: read}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: {name: preview-binaries-windows-2025, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
-      - name: UI Automation on the installed app
-        shell: powershell
-        run: |
-          $installer = Get-ChildItem "$env:RUNNER_TEMP/packages/ghrunner-desktop_*_windows_*.exe" | Select-Object -First 1
-          Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
-          $app = Start-Process -FilePath "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe" -PassThru
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-          $A = [System.Windows.Automation.AutomationElement]
-          $root = $A::RootElement
-          $win = $null
-          foreach ($i in 1..40) { $win = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $app.Id))); if ($win) { break }; Start-Sleep 1 }
-          "WINDOW=$($win.Current.Name)"
-          foreach ($i in 1..30) { $all = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition); if (($all | ForEach-Object { $_.Current.Name }) -contains 'Accounts') { break }; Start-Sleep 1 }
-          $all | Where-Object { $_.Current.Name } | Select-Object -First 60 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName): $($_.Current.Name)" }
-          $runners = $all | Where-Object { $_.Current.Name -eq 'Runners' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } | Select-Object -First 1
-          if ($runners) { $runners.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3
-            $after = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -or $_.Current.ControlType.ProgrammaticName -like '*Header*' } | ForEach-Object { $_.Current.Name } | Select-Object -First 15
-            "AFTER_CLICK=" + ($after -join ' | ') }
-          $edits = $win.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
-          "EDITS=" + (($edits | ForEach-Object { $_.Current.Name }) -join ' | ')
-          Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: {name: probe-windows, path: "${{ runner.temp }}/win.png", if-no-files-found: ignore}
-  linux:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    permissions: {actions: read}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: {name: preview-binaries-ubuntu-26.04, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
-      - name: AT-SPI tree of the installed app under Xvfb
-        run: |
-          set +e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb at-spi2-core python3-pyatspi gnome-keyring dbus-x11 "$RUNNER_TEMP"/packages/ghrunner-desktop_*.deb >/dev/null
-          cat > "$RUNNER_TEMP/tree.py" <<'PY'
-          import pyatspi, sys, time
-          def walk(node, depth, out):
-              if depth > 40 or len(out) > 400: return
-              try:
-                  name, role = node.name, node.getRoleName()
-              except Exception: return
-              if name: out.append("  " * min(depth, 20) + f"{role}: {name[:60]}")
-              for i in range(node.childCount):
-                  try: walk(node.getChildAtIndex(i), depth + 1, out)
-                  except Exception: pass
-          for _ in range(30):
-              apps = [a for a in pyatspi.Registry.getDesktop(0) if a and "ghrunner" in (a.name or "").lower() or (a and "runner" in (a.name or "").lower())]
-              out = []
-              for a in apps: walk(a, 0, out)
-              if any("Accounts" in l for l in out): break
-              time.sleep(2)
-          print("APPS=", [a.name for a in pyatspi.Registry.getDesktop(0) if a])
-          print("\n".join(out[:80]))
-          def find(node, role, name, depth=0):
-              if depth > 60: return None
-              try:
-                  if node.getRoleName() == role and (node.name or "") == name: return node
-                  for i in range(node.childCount):
-                      r = find(node.getChildAtIndex(i), role, name, depth + 1)
-                      if r: return r
-              except Exception: return None
-          app = [a for a in pyatspi.Registry.getDesktop(0) if a and a.name == "ghrunner-desktop"][0]
-          b = find(app, "push button", "Runners") or find(app, "button", "Runners")
-          print("RUNNERS_BUTTON=", b, b and [b.queryAction().getName(i) for i in range(b.queryAction().nActions)])
-          if b: b.queryAction().doAction(0); time.sleep(3)
-          out = []; walk(app, 0, out); print("AFTER_CLICK:"); print("\n".join(l for l in out if "heading" in l or "entry" in l or "text" in l)[:3000])
-          PY
-          export XDG_DATA_HOME="$RUNNER_TEMP/xdg"; mkdir -p "$XDG_DATA_HOME"
-          xvfb-run -a dbus-run-session -- bash -c '
-            printf acceptance | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            /usr/libexec/at-spi-bus-launcher --launch-immediately & sleep 2
-            GTK_A11Y=atspi ghrunner-desktop & sleep 12
-            python3 "$RUNNER_TEMP/tree.py"
-            import -window root "$RUNNER_TEMP/linux.png" 2>/dev/null || true
-          '
   macos:
     runs-on: macos-26
     timeout-minutes: 20
@@ -97,24 +13,50 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: preview-binaries-macos-26, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
-      - name: Accessibility tree of the installed app
+      - name: AX tree through pyobjc, and the administrator prompt
         run: |
           set +e
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/packages/ghrunner-desktop_*.dmg >/dev/null
           cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" "$RUNNER_TEMP/"
-          open "$RUNNER_TEMP/GitHub Runner Manager.app"; sleep 15
-          osascript -e 'tell application "System Events" to get name of every process whose background only is false'
-          cat > "$RUNNER_TEMP/ax.js" <<'JS'
-          const se = Application("System Events");
-          const p = se.processes.byName("ghrunner-desktop");
-          const w = p.windows[0];
-          console.log("WINDOW=" + w.name());
-          const all = w.entireContents();
-          const lines = [];
-          for (const e of all) { try { const r = e.role(); const d = (e.description() || e.name() || e.title() || ""); if (d && /Button|Heading|TextField|StaticText|Link/.test(r)) lines.push(r + ": " + d); } catch (x) {} }
-          console.log(lines.slice(0, 60).join("\n"));
-          const runners = all.find((e) => { try { return e.role() === "AXButton" && (e.description() === "Runners" || e.name() === "Runners" || e.title() === "Runners"); } catch (x) { return false; } });
-          if (runners) { runners.actions["AXPress"].perform(); delay(3); console.log("CLICKED Runners"); const after = w.entireContents().map((e) => { try { return e.role() + ": " + (e.description() || e.name() || e.value() || ""); } catch (x) { return ""; } }).filter((l) => /Heading|TextField/.test(l)); console.log(after.slice(0, 20).join("\n")); }
-          JS
-          osascript -l JavaScript "$RUNNER_TEMP/ax.js" 2>&1 | head -100
-          screencapture -x "$RUNNER_TEMP/mac.png"
+          python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/pip" -q install pyobjc-framework-ApplicationServices==11.1 pyobjc-framework-Cocoa==11.1
+          "$RUNNER_TEMP/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop" & pid=$!; sleep 12
+          cat > "$RUNNER_TEMP/ax.py" <<'PY'
+          import sys, time
+          from ApplicationServices import AXUIElementCreateApplication, AXUIElementCopyAttributeValue, AXUIElementSetAttributeValue, AXUIElementPerformAction, AXIsProcessTrusted
+          print("TRUSTED=", AXIsProcessTrusted())
+          app = AXUIElementCreateApplication(int(sys.argv[1]))
+          for attr in ("AXManualAccessibility", "AXEnhancedUserInterface"):
+              print(attr, AXUIElementSetAttributeValue(app, attr, True))
+          time.sleep(3)
+          def get(e, a):
+              err, v = AXUIElementCopyAttributeValue(e, a, None)
+              return v if err == 0 else None
+          found = {}
+          def walk(e, d, out):
+              if d > 60 or len(out) > 300: return
+              role = get(e, "AXRole") or ""; name = get(e, "AXTitle") or get(e, "AXDescription") or get(e, "AXValue") or ""
+              if isinstance(name, str) and name and role in ("AXButton", "AXHeading", "AXStaticText", "AXTextField", "AXWebArea"):
+                  out.append(f"{role}: {name[:60]}"); found.setdefault((role, name), e)
+              for c in get(e, "AXChildren") or []: walk(c, d + 1, out)
+          for _ in range(10):
+              out = []; walk(app, 0, out)
+              if any("Accounts" in l for l in out): break
+              time.sleep(2)
+          print("\n".join(out[:50]))
+          b = found.get(("AXButton", "Runners"))
+          if b is not None:
+              print("PRESS", AXUIElementPerformAction(b, "AXPress")); time.sleep(3)
+              out = []; walk(app, 0, out); print("AFTER:", " | ".join(l for l in out if l.startswith("AXHeading"))[:600])
+          PY
+          "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP/ax.py" $pid
+          echo "== administrator prompt"
+          ( osascript -e 'do shell script "id -u" with administrator privileges' > "$RUNNER_TEMP/admin.txt" 2>&1 & echo $! > "$RUNNER_TEMP/admin.pid" )
+          sleep 6
+          osascript -e 'tell application "System Events" to get name of every process whose name contains "Security"' 2>&1
+          osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get {name, value} of every UI element of window 1' 2>&1 | head -c 800; echo
+          kill $(cat "$RUNNER_TEMP/admin.pid") 2>/dev/null; sleep 1; echo "ADMIN_RESULT=$(cat "$RUNNER_TEMP/admin.txt")"
+          echo "== desktop as root"
+          kill $pid; sudo "$RUNNER_TEMP/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop" & sleep 10
+          pgrep -lf ghrunner-desktop; ps -o user= -p $(pgrep -f 'MacOS/ghrunner-desktop' | tail -1)
+          osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "ghrunner-desktop")' 2>&1
+          sudo pkill -f MacOS/ghrunner-desktop
