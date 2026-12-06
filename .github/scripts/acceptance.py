@@ -90,10 +90,10 @@ class Driver:
         _, out = self.run(*args)
         return json.loads(out[out.index(next(c for c in out if c in "[{")):])
 
-    def api(self, path, method="GET"):
+    def api(self, path, method="GET", body=None):
         request = urllib.request.Request(
-            "https://api.github.com/" + path, method=method,
-            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+            "https://api.github.com/" + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json",
                      "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
         with urllib.request.urlopen(request, timeout=60) as response:
             body = response.read()
@@ -138,6 +138,8 @@ class Driver:
 
     def dispatch(self, label, **inputs):
         tag = hashlib.sha256(f"{label}{time.time()}".encode()).hexdigest()[:8]
+        if not self.account:  # a runner added with a registration token, before any account is saved
+            return self.dispatch_api(label, tag, inputs)
         args = ["workflow", "dispatch", self.repo, "probe.yml", "--input", f"label={label}", "--input", f"tag={tag}"]
         for key, value in inputs.items():
             args += ["--input", f"{key}={value}"]
@@ -156,6 +158,21 @@ class Driver:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             for run in self.json("workflow", "runs", self.repo, "--limit", "30"):
+                if run.get("display_title") == title:
+                    return run["id"]
+            time.sleep(4)
+        raise Failed(f"the dispatched run '{title}' did not appear")
+
+    def dispatch_api(self, label, tag, inputs):
+        """GitHub's REST API with the independent token, for when the CLI has no account to dispatch with."""
+        title = f"probe {label} {tag}"
+        self.note(f"# dispatch probe.yml ({title}) through GitHub's API: {inputs}")
+        branch = self.api(f"repos/{self.repo}")["default_branch"]
+        self.api(f"repos/{self.repo}/actions/workflows/probe.yml/dispatches", "POST",
+                 {"ref": branch, "inputs": {"label": label, "tag": tag, **inputs}})
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            for run in self.api(f"repos/{self.repo}/actions/runs?event=workflow_dispatch&per_page=30")["workflow_runs"]:
                 if run.get("display_title") == title:
                     return run["id"]
             time.sleep(4)
@@ -511,6 +528,9 @@ try {
         first, second = self.shared_names
         backup = Path(tempfile.mkdtemp(prefix="state-")) / "state.grmstate"
         phrase = "acceptance " + hashlib.sha256(os.urandom(16)).hexdigest()[:16]
+        # Backups are for administrators; on Linux that is the sudo group. GitHub's runner account only has a
+        # sudoers entry, so the manager rightly refuses it until it is an administrator the usual Ubuntu way.
+        self.sudo("usermod", "-aG", "sudo", os.environ.get("USER") or "runner")
         self.run("backup", "runners", str(backup), elevated=True, secret_input=f"{phrase}\n{phrase}\n")
         if any(word.encode() in backup.read_bytes() for word in (first, second, self.shared_user, "/srv/ghrm-shared")):
             raise Failed("the runner state backup is readable without the passphrase")
