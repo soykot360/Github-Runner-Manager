@@ -293,6 +293,7 @@ class Windows(UI):
     def press(self, node):
         if node.role == "menuitem":
             return self.press_menuitem(node.name)
+        self.bring_to_front()  # Windows' own first-run windows can hold the keyboard focus
         control, errors = node.ref, []
         for pattern, act in ((self.auto.PatternId.InvokePattern, lambda p: p.Invoke()),
                              (self.auto.PatternId.SelectionItemPattern, lambda p: p.Select()),
@@ -311,8 +312,26 @@ class Windows(UI):
         except Exception as err:
             raise NotFound(f"pressing {node.role} {node.name!r} failed: {errors + [f'click: {err}']}") from err
 
+    def bring_to_front(self):
+        try:
+            self.window().SetActive()
+        except Exception:
+            pass
+
+    def focused_here(self):
+        try:
+            return self.auto.GetFocusedControl().ProcessId == self.pid
+        except Exception:
+            return False
+
     def press_menuitem(self, name):
         """Chromium's UIA menu items refuse Invoke and go stale; walk the open menu with the arrow keys instead."""
+        if not self.focused_here():
+            try:
+                other = self.auto.GetFocusedControl().Name
+            except Exception:
+                other = "?"
+            raise NotFound(f"the keyboard focus is in another window ({other!r}), not the app's menu")
         seen = []
         for _ in range(30):
             try:
