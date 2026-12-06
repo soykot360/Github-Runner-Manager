@@ -70,12 +70,14 @@ func TestDeviceSignInEndings(t *testing.T) {
 		replies []string // token endpoint answers, the last one repeated
 		expires int
 		cancel  bool
+		slow    bool   // GitHub answers each poll after 1.5 s, so the code expires mid-request
 		want    string // error text; empty means the account is saved
 	}{
 		"completed":         {replies: []string{`{"error":"authorization_pending"}`, `{"access_token":"device-token","token_type":"bearer"}`}, expires: 30},
 		"declined":          {replies: []string{`{"error":"access_denied"}`}, expires: 30, want: "declined"},
 		"code expired":      {replies: []string{`{"error":"expired_token"}`}, expires: 30, want: "expired"},
 		"nobody entered it": {replies: []string{`{"error":"authorization_pending"}`}, expires: 2, want: "expired"},
+		"expired mid-poll":  {replies: []string{`{"error":"authorization_pending"}`}, expires: 2, slow: true, want: "expired"},
 		"cancelled":         {replies: []string{`{"error":"authorization_pending"}`}, expires: 30, cancel: true, want: "context canceled"},
 		"token rejected":    {replies: []string{`{"access_token":"revoked-token","token_type":"bearer"}`}, expires: 30, want: "authentication failed"},
 	} {
@@ -85,6 +87,9 @@ func TestDeviceSignInEndings(t *testing.T) {
 				if r.URL.Path == "/login/device/code" {
 					_, _ = fmt.Fprintf(w, `{"device_code":"dc","user_code":"ABCD-EFGH","verification_uri":"https://github.com/login/device","interval":1,"expires_in":%d}`, c.expires)
 					return
+				}
+				if c.slow {
+					time.Sleep(1500 * time.Millisecond)
 				}
 				_, _ = w.Write([]byte(c.replies[min(polls, len(c.replies)-1)]))
 				polls++

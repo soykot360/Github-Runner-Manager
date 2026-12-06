@@ -97,6 +97,8 @@ func (c deviceConfig) start(ctx context.Context, privateRepos bool) (*DeviceSess
 	}, nil
 }
 
+var errDeviceExpired = errors.New("GitHub authorization expired. Start again for a new device code")
+
 func (s *DeviceSession) Wait(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithDeadline(ctx, s.Prompt.ExpiresAt)
 	defer cancel()
@@ -105,13 +107,16 @@ func (s *DeviceSession) Wait(ctx context.Context) (string, error) {
 	delay := s.interval
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
+	ended := func() error { // the code expired or the person cancelled, possibly mid-request
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return errDeviceExpired
+		}
+		return ctx.Err()
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return "", errors.New("GitHub authorization expired. Start again for a new device code")
-			}
-			return "", ctx.Err()
+			return "", ended()
 		case <-timer.C:
 		}
 		var reply struct {
@@ -120,11 +125,12 @@ func (s *DeviceSession) Wait(ctx context.Context) (string, error) {
 			Error string `json:"error"`
 			Delay int    `json:"interval"`
 		}
-		if err := s.config.post(ctx, "/login/oauth/access_token", fields, &reply); err != nil {
-			return "", err
-		}
+		err := s.config.post(ctx, "/login/oauth/access_token", fields, &reply)
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", ended()
+		}
+		if err != nil {
+			return "", err
 		}
 		switch reply.Error {
 		case "":
@@ -141,7 +147,7 @@ func (s *DeviceSession) Wait(ctx context.Context) (string, error) {
 		case "access_denied":
 			return "", errors.New("authorization was declined on GitHub")
 		case "expired_token", "token_expired":
-			return "", errors.New("GitHub authorization expired. Start again for a new device code")
+			return "", errDeviceExpired
 		default:
 			return "", errors.New("GitHub rejected device authorization. Check the OAuth App configuration")
 		}
