@@ -319,8 +319,9 @@ class Windows(UI):
             pass
 
     def focused_here(self):
+        # Web content belongs to the WebView2 process; the window holding it is the app's.
         try:
-            return self.auto.GetFocusedControl().ProcessId == self.pid
+            return self.auto.GetFocusedControl().GetTopLevelControl().ProcessId == self.pid
         except Exception:
             return False
 

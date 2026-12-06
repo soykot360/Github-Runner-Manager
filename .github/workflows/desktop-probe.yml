@@ -19,9 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-26.04, id: dl, suite: desktop, name: Desktop click-through (ubuntu-26.04)}
           - {os: windows-2025, id: dw, suite: desktop, name: Desktop click-through (windows-2025)}
           - {os: windows-11-arm, id: dv, suite: desktop, name: Desktop click-through (windows-11-arm)}
+          - {os: macos-26, id: dm, suite: desktop, name: Desktop click-through (macos-26)}
+          - {os: macos-26-intel, id: dn, suite: desktop, name: Desktop click-through (macos-26-intel)}
     runs-on: ${{ matrix.os }}
     # The Desktop job may wait out GitHub's hourly limit for release lookups from a shared hosted address.
     timeout-minutes: ${{ matrix.suite == 'desktop' && 120 || 60 }}
