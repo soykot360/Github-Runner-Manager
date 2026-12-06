@@ -4,7 +4,7 @@ name: Desktop suite dry run
 # in the test repository named by ACCEPTANCE_REPOSITORY. See docs/acceptance.md.
 on:
   push:
-    branches: ["probe/desktop"]
+    branches: ["acceptance/desktop-dryrun"]
 permissions: {}
 concurrency:
   group: stable-acceptance-${{ github.ref }}
