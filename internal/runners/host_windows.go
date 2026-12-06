@@ -609,17 +609,7 @@ func (windowsHost) InstallService(r *Record, a Account) error {
 	}
 	defer m.Disconnect()
 	name := ServiceName(r.Request.Name)
-	cfg := mgr.Config{
-		DisplayName:      "GitHub Actions runner " + r.Request.Name,
-		Description:      "Self-hosted GitHub Actions runner managed by GitHub Runner Manager",
-		StartType:        mgr.StartManual,
-		ServiceStartName: `.\` + a.Name,
-		Password:         pw,
-		BinaryPathName:   `"` + filepath.Join(InstallDir(r.Request.Name), "bin", "RunnerService.exe") + `"`,
-	}
-	if r.Request.StartAtBoot {
-		cfg.StartType = mgr.StartAutomatic
-	}
+	cfg := serviceConfig(r, a, pw)
 	s, err := m.OpenService(name)
 	if err == nil {
 		err = s.UpdateConfig(cfg)
@@ -635,6 +625,24 @@ func (windowsHost) InstallService(r *Record, a Account) error {
 		return err
 	}
 	return nil
+}
+
+// serviceConfig is the runner service's configuration, complete for
+// UpdateConfig too: only CreateService fills in a missing service type.
+func serviceConfig(r *Record, a Account, pw string) mgr.Config {
+	cfg := mgr.Config{
+		ServiceType:      windows.SERVICE_WIN32_OWN_PROCESS,
+		DisplayName:      "GitHub Actions runner " + r.Request.Name,
+		Description:      "Self-hosted GitHub Actions runner managed by GitHub Runner Manager",
+		StartType:        mgr.StartManual,
+		ServiceStartName: `.\` + a.Name,
+		Password:         pw,
+		BinaryPathName:   `"` + filepath.Join(InstallDir(r.Request.Name), "bin", "RunnerService.exe") + `"`,
+	}
+	if r.Request.StartAtBoot {
+		cfg.StartType = mgr.StartAutomatic
+	}
+	return cfg
 }
 
 // runnerEventSource registers the Application event source RunnerService.exe
