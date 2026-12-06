@@ -17,7 +17,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 
@@ -48,6 +50,9 @@ class Driver:
         self.results = []
         self.account = ""
         self.created = []
+        self.evidence = Path(args.evidence)
+        self.desktop = args.desktop
+        self.facts = {}
 
     def note(self, text):
         text = redact(text)
@@ -86,10 +91,10 @@ class Driver:
         _, out = self.run(*args)
         return json.loads(out[out.index(next(c for c in out if c in "[{")):])
 
-    def api(self, path, method="GET"):
+    def api(self, path, method="GET", body=None):
         request = urllib.request.Request(
-            "https://api.github.com/" + path, method=method,
-            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+            "https://api.github.com/" + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json",
                      "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
         with urllib.request.urlopen(request, timeout=60) as response:
             body = response.read()
@@ -101,6 +106,8 @@ class Driver:
         try:
             fn(*args)
         except Exception as err:  # every step reports, then the run fails as a whole
+            if not isinstance(err, Failed):  # an unexpected error: where it came from
+                self.note(redact(traceback.format_exc()))
             self.results.append((name, "FAIL", redact(str(err))))
             self.note(f"--- FAIL {name}: {redact(str(err))}")
             return False
@@ -134,6 +141,8 @@ class Driver:
 
     def dispatch(self, label, **inputs):
         tag = hashlib.sha256(f"{label}{time.time()}".encode()).hexdigest()[:8]
+        if not self.account:  # a runner added with a registration token, before any account is saved
+            return self.dispatch_api(label, tag, inputs)
         args = ["workflow", "dispatch", self.repo, "probe.yml", "--input", f"label={label}", "--input", f"tag={tag}"]
         for key, value in inputs.items():
             args += ["--input", f"{key}={value}"]
@@ -152,6 +161,21 @@ class Driver:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             for run in self.json("workflow", "runs", self.repo, "--limit", "30"):
+                if run.get("display_title") == title:
+                    return run["id"]
+            time.sleep(4)
+        raise Failed(f"the dispatched run '{title}' did not appear")
+
+    def dispatch_api(self, label, tag, inputs):
+        """GitHub's REST API with the independent token, for when the CLI has no account to dispatch with."""
+        title = f"probe {label} {tag}"
+        self.note(f"# dispatch probe.yml ({title}) through GitHub's API: {inputs}")
+        branch = self.api(f"repos/{self.repo}")["default_branch"]
+        self.api(f"repos/{self.repo}/actions/workflows/probe.yml/dispatches", "POST",
+                 {"ref": branch, "inputs": {"label": label, "tag": tag, **inputs}})
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            for run in self.api(f"repos/{self.repo}/actions/runs?event=workflow_dispatch&per_page=30")["workflow_runs"]:
                 if run.get("display_title") == title:
                     return run["id"]
             time.sleep(4)
@@ -427,34 +451,89 @@ class Driver:
             self.wait_online(name)
             self.job(name, expect_user=user, denied=secret, docker="true", outbound="true", **access)
 
-    def ssh_denied(self):
-        """SSH and SFTP refuse the runner user even with a valid key; sshd logs the manager's policy as the reason."""
-        user = self.shared_user
-        home = self.sudo("getent", "passwd", user).split(":")[5]
+    def ssh_denied(self, user=None):
+        """SSH and SFTP refuse the runner user even with a valid key, because of the manager's DenyGroups policy."""
+        user = user or self.shared_user
+        if sys.platform == "darwin":
+            home = self.sudo("dscl", ".", "-read", f"/Users/{user}", "NFSHomeDirectory").split()[-1]
+        else:
+            home = self.sudo("getent", "passwd", user).split(":")[5]
         keys = Path(tempfile.mkdtemp(prefix="ssh-")) / "key"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(keys)], check=True)
         self.sudo("install", "-d", "-o", user, "-m", "700", f"{home}/.ssh")
         self.sudo("install", "-o", user, "-m", "600", f"{keys}.pub", f"{home}/.ssh/authorized_keys")
         since = time.strftime("%Y-%m-%d %H:%M:%S")
-        opts = ["-i", str(keys), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        opts = ["-v", "-i", str(keys), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                 "-o", "ConnectTimeout=20"]
         for cmd in (["ssh", *opts, f"{user}@127.0.0.1", "true"], ["sftp", *opts, "-b", "-", f"{user}@127.0.0.1"]):
             done = subprocess.run(cmd, input="ls\n", capture_output=True, text=True, timeout=60)
-            self.note(f"$ {cmd[0]} -i KEY -o BatchMode=yes {user}@127.0.0.1\n{done.stderr.strip()}\n(exit {done.returncode})")
+            shown = [l for l in done.stderr.splitlines() if not l.startswith("debug") or "Server accepts key" in l or "Authentications" in l]
+            self.note(f"$ {cmd[0]} -i KEY -o BatchMode=yes {user}@127.0.0.1\n" + "\n".join(shown) + f"\n(exit {done.returncode})")
             if done.returncode == 0:
                 raise Failed(f"{cmd[0]} logged in as {user}")
-        log = "\n".join(l for l in self.sudo("journalctl", "--no-pager", "-o", "cat", "--since", since).splitlines() if user in l)
-        self.note(log.strip())
-        if "DenyGroups" not in log:
-            raise Failed("sshd did not name the manager's DenyGroups policy as the reason")
+            if "Server accepts key" in done.stderr:
+                raise Failed(f"sshd accepted {user}'s key; the denial came from somewhere else than the manager's policy")
+        effective = self.sudo("sshd", "-T", "-C", f"user={user},host=localhost,addr=127.0.0.1")
+        policy = [l for l in effective.splitlines() if l.startswith("denygroups")]
+        self.note("sshd -T: " + "; ".join(policy))
+        if not any("ghrm-nologin" in l for l in policy):
+            raise Failed("sshd's effective configuration does not deny the manager's group")
+        if sys.platform.startswith("linux"):
+            log = "\n".join(l for l in self.sudo("journalctl", "--no-pager", "-o", "cat", "--since", since).splitlines() if user in l)
+            self.note(log.strip())
+            if "DenyGroups" not in log:
+                raise Failed("sshd did not name the manager's DenyGroups policy as the reason")
         if subprocess.run(["sudo", "-n", "-u", user, "sudo", "-n", "true"], capture_output=True).returncode == 0:
             raise Failed(f"{user} can use sudo")
+
+    def windows_standard_account(self):
+        """A standard account's request raises the real UAC credential prompt on the secure desktop. Nobody can
+        answer it on a hosted machine, so it is cancelled: the CLI must say so and nothing may change."""
+        name = self.prefix + "r"
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:ProgramFiles 'GHRM standard account test'
+Copy-Item -Recurse -Force (Split-Path $env:GHRM_CLI) $dir
+$secret = ConvertTo-SecureString ('Std-' + [guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
+New-LocalUser -Name ghrmstd -Password $secret -PasswordNeverExpires | Out-Null
+try {
+  $out = 'C:\Users\Public\ghrmstd-out.txt'
+  Remove-Item $out -ErrorAction SilentlyContinue
+  $credential = New-Object System.Management.Automation.PSCredential('ghrmstd', $secret)
+  $command = "whoami > '$out'; whoami /groups | Select-String 'Mandatory Label' >> '$out'; & '$dir\ghrunner.exe' runner stop $env:GHRM_NAME *>> '$out'; 'exit=' + `$LASTEXITCODE >> '$out'"
+  $start = Get-Date
+  Start-Process -FilePath pwsh -Credential $credential -LoadUserProfile -Wait -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-Command', $command
+  'waited ' + [int]((Get-Date) - $start).TotalSeconds + 's for the prompt'
+  Get-Content $out
+} finally {
+  Remove-LocalUser ghrmstd -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+}
+"""
+        self.note("# standard account ghrmstd runs: ghrunner runner stop " + name)
+        done = subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=900,
+                              env={**os.environ, "GHRM_CLI": self.cli, "GHRM_NAME": name})
+        out = redact(done.stdout + done.stderr)
+        self.note(out.rstrip() + f"\n(exit {done.returncode})")
+        if done.returncode != 0 or "\\ghrmstd" not in out.lower() or "Medium Mandatory Level" not in out:
+            raise Failed("the request did not run as a standard account")
+        if "administrator authorization was cancelled" not in out or "exit=0" in out:
+            raise Failed("an unapproved UAC prompt did not end in a refusal")
+        if not self.local(name)["service"]["running"]:
+            raise Failed("the runner stopped although nobody approved the UAC prompt")
+        self.wait_online(name)
+
+    def ssh_denied_repo_runner(self):
+        self.ssh_denied(self.local(self.prefix + "r")["record"]["request"]["user"])
 
     def journal_fails_closed(self):
         """An unreadable peer journal stops removal before anything shared changes; a backup restores it."""
         first, second = self.shared_names
         backup = Path(tempfile.mkdtemp(prefix="state-")) / "state.grmstate"
         phrase = "acceptance " + hashlib.sha256(os.urandom(16)).hexdigest()[:16]
+        # Backups are for administrators; on Linux that is the sudo group. GitHub's runner account only has a
+        # sudoers entry, so the manager rightly refuses it until it is an administrator the usual Ubuntu way.
+        self.sudo("usermod", "-aG", "sudo", os.environ.get("USER") or "runner")
         self.run("backup", "runners", str(backup), elevated=True, secret_input=f"{phrase}\n{phrase}\n")
         if any(word.encode() in backup.read_bytes() for word in (first, second, self.shared_user, "/srv/ghrm-shared")):
             raise Failed("the runner state backup is readable without the passphrase")
@@ -495,7 +574,403 @@ class Driver:
         if "github" in tables or "runner" in tables:
             raise Failed("the outbound rules outlived the runner: " + tables)
 
+    # Roles, audit trail, key rotation, reconfigure, clone, fleet, bulk and monitoring (Linux)
+
+    def admin_json(self, *args):
+        _, out = self.run(*args, elevated=True)
+        return json.loads(out[out.index(next(c for c in out if c in "[{")):])
+
+    def as_user(self, user, *args):
+        """The CLI as another person, in a terminal, typing that person's password at sudo's prompt."""
+        password = self.people[user]
+        self.note(f"$ (as {user}) ghrunner {shlex.join(args)}")
+        done = subprocess.run(["sudo", "-n", "-u", user, "-H", "script", "-qec", shlex.join([self.cli, *args]), "/dev/null"],
+                              input=password + "\n", capture_output=True, text=True, timeout=600)
+        out = (done.stdout + done.stderr).replace("\r\n", "\n").replace(password, "[typed]")
+        self.note(out.rstrip() + f"\n(exit {done.returncode})")
+        return done.returncode, out
+
+    def ops_runner(self):
+        name = self.prefix + "o"
+        self.sudo("usermod", "-aG", "sudo", os.environ.get("USER") or "runner")  # an administrator the usual Ubuntu way
+        self.add(name, f"https://github.com/{self.repo}")
+        self.wait_online(name)
+
+    def roles(self):
+        """An operator controls every runner but cannot hand out roles; a viewer changes nothing; both are audited."""
+        name = self.prefix + "o"
+        self.people = {}
+        for person in ("ghrmop", "ghrmview"):
+            self.people[person] = "Pw-" + os.urandom(12).hex()
+            self.sudo("useradd", "-m", "-s", "/bin/bash", person)
+            subprocess.run(["sudo", "-n", "chpasswd"], input=f"{person}:{self.people[person]}\n", text=True,
+                           check=True, capture_output=True)
+        self.run("access", "grant", "operator", "--user", "ghrmop", elevated=True)
+        self.run("access", "grant", "viewer", "--user", "ghrmview", elevated=True)
+        rules = self.sudo("cat", "/etc/sudoers.d/github-runner-manager")
+        self.sudo("visudo", "-cf", "/etc/sudoers.d/github-runner-manager")
+        uid = lambda user: self.sudo("id", "-u", user).strip()
+        if f"#{uid('ghrmop')} ALL=(root)" not in rules or f"#{uid('ghrmview')}" in rules:
+            raise Failed("the sudoers rule does not match the roles:\n" + rules)
+        code, _ = self.as_user("ghrmop", "runner", "restart", name)
+        if code != 0:
+            raise Failed("the operator could not restart another person's runner")
+        code, out = self.as_user("ghrmop", "access", "grant", "admin", "--user", "ghrmop")
+        if code == 0 or "role does not allow access" not in out:
+            raise Failed("the operator could grant itself a role")
+        code, _ = self.as_user("ghrmview", "runner", "stop", name)
+        if code == 0 or not self.local(name)["service"]["running"]:
+            raise Failed("the viewer could stop a runner")
+        entries = self.admin_json("audit", "list")
+        entries = entries.get("entries", entries) if isinstance(entries, dict) else entries
+        mine = [(e["actor"], e["op"], e["result"]) for e in entries if e.get("actor") == "ghrmop"]
+        if ("ghrmop", "control", "ok") not in mine or ("ghrmop", "access", "failed") not in mine:
+            raise Failed(f"the audit trail misses the operator's restart or refusal: {mine}")
+        for person, role in (("ghrmop", "operator"), ("ghrmview", "viewer")):
+            self.run("access", "revoke", role, "--user", person, elevated=True)
+        code, _ = self.as_user("ghrmop", "runner", "restart", name)
+        if code == 0:
+            raise Failed("the operator kept control after the role was revoked")
+
+    def audit_tamper(self):
+        """audit verify passes, fails on an edited entry, and passes again once the entry is restored."""
+        log = "/opt/github-runner-manager/state/journal/audit/audit.log"
+        self.run("audit", "verify", elevated=True)
+        self.sudo("cp", "-p", log, log + ".orig")
+        self.sudo("sed", "-i", '1s/"result":"ok"/"result":"failed"/', log)
+        code, _ = self.run("audit", "verify", elevated=True, check=False)
+        self.sudo("mv", log + ".orig", log)
+        if code == 0:
+            raise Failed("audit verify accepted an edited entry")
+        self.run("audit", "verify", elevated=True)
+
+    def key_rotation(self):
+        self.run("backup", "rotate-key")
+        self.json("account", "verify", "--account", self.account)
+        self.run("database", "check")
+
+    def reconfigure_clone(self):
+        """Reconfigure grants a folder in place and takes it back exactly; a clone copies the settings."""
+        name, clone = self.prefix + "o", self.prefix + "c"
+        folder, secret = "/srv/ghrm-op-read", "/srv/ghrm-op-secret"
+        for f in (folder, secret):
+            self.sudo("install", "-d", "-m", "700", f)
+            self.sudo("sh", "-c", f"echo data > {f}/file")
+        before = self.sudo("getfacl", "-p", folder, secret)
+        self.run("runner", "reconfigure", name, "--read", folder, elevated=True)
+        user = self.local(name)["record"]["request"]["user"]
+        self.wait_online(name)
+        self.job(name, expect_user=user, read=folder, denied=secret)
+        self.created.append(clone)
+        self.run("runner", "clone", name, "--name", clone, "--yes", elevated=True)
+        cloned = self.local(clone)["record"]["request"]
+        if (cloned["user"] == user or cloned.get("folders") != [{"path": folder, "access": "read"}]
+                or cloned.get("labels") != [name]):
+            raise Failed(f"the clone did not get its own user and the source's folders and labels: {cloned}")
+        self.wait_online(clone)
+        # The copied label would let jobs land on either runner; give the clone its own, on GitHub too.
+        self.run("runner", "reconfigure", clone, "--labels", clone, "--account", self.account, elevated=True)
+        labels = [l["name"] for l in self.github_runners()[clone]["labels"]]
+        if clone not in labels or name in labels:
+            raise Failed(f"GitHub shows the clone's labels as {labels}")
+        self.job(clone, expect_user=cloned["user"], read=folder, denied=secret)
+        self.ops_before = before
+
+    def bulk_and_monitor(self):
+        names = [self.prefix + "o", self.prefix + "c"]
+        self.run("runner", "bulk", "stop", *names, elevated=True)
+        if any(self.local(n)["service"]["running"] for n in names):
+            raise Failed("bulk stop left a runner running")
+        code, out = self.run("monitor", "--fail-on-alert", check=False)
+        alerts = json.loads(out[out.index("{"):])["alerts"]
+        if code == 0 or not all(any(n in a["name"] + a["detail"] for a in alerts) for n in names):
+            raise Failed(f"monitor did not alert on the stopped runners: {alerts}")
+        self.run("runner", "bulk", "start", "--all", elevated=True)
+        for n in names:
+            self.wait_online(n)
+        report = self.json("monitor", "--github", "--account", self.account)
+        stale = [a for a in report["alerts"] if any(n in a["name"] + a["detail"] for n in names)]
+        if stale:
+            raise Failed(f"monitor still alerts on started runners: {stale}")
+
+    def fleet(self):
+        """Export plans as unchanged; dropping the clone with prune plans and applies exactly its removal."""
+        name, clone = self.prefix + "o", self.prefix + "c"
+        folder = Path(tempfile.mkdtemp(prefix="fleet-"))
+        _, out = self.run("fleet", "export")
+        exported = json.loads(out[out.index("{"):])
+        (folder / "same.json").write_text(json.dumps(exported))
+        plan = self.json("fleet", "plan", str(folder / "same.json"))
+        if any(c["action"] != "unchanged" for c in plan if c["runner"] in (name, clone)):
+            raise Failed(f"an exported fleet does not plan as unchanged: {plan}")
+        exported["runners"] = [r for r in exported["runners"] if r["name"] != clone]
+        exported["prune"] = True
+        (folder / "pruned.json").write_text(json.dumps(exported))
+        plan = self.json("fleet", "plan", str(folder / "pruned.json"))
+        actions = {c["runner"]: c["action"] for c in plan if c["runner"] in (name, clone)}
+        if actions != {name: "unchanged", clone: "remove"}:
+            raise Failed(f"pruning plans {actions}")
+        self.run("fleet", "apply", str(folder / "pruned.json"), "--yes", elevated=True)
+        self.created.remove(clone)
+        if any(s["record"]["request"]["name"] == clone for s in self.json("runner", "list")):
+            raise Failed("fleet apply left the pruned runner")
+        if clone in self.github_runners():
+            raise Failed("fleet apply left the pruned runner registered on GitHub")
+
+    def ops_removal(self):
+        name = self.prefix + "o"
+        self.run("runner", "reconfigure", name, "--no-folders", elevated=True)
+        after = self.sudo("getfacl", "-p", "/srv/ghrm-op-read", "/srv/ghrm-op-secret")
+        if after != self.ops_before:
+            raise Failed("folder permissions differ after reconfigure --no-folders:\n" + self.ops_before + "\n---\n" + after)
+        self.remove(name)
+
+    # Desktop click-through: the installed app, driven through the platform's accessibility API.
+    # A throwaway folder pair proves the grant on every platform; both runners are removed in the app.
+
+    def folders(self):
+        root = {"win32": "C:\\", "darwin": "/Users/Shared/"}.get(sys.platform, "/srv/")
+        return root + "ghrm-desk-read", root + "ghrm-desk-denied"
+
+    def private_folder(self, path):
+        if sys.platform == "win32":
+            os.makedirs(path, exist_ok=True)
+            Path(path, "file").write_text("data")
+            subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F"],
+                           check=True, capture_output=True)
+        else:
+            self.sudo("install", "-d", "-m", "700", path)
+            self.sudo("sh", "-c", f"echo data > {path}/file")
+
+    def acl(self, *paths):
+        if sys.platform == "win32":
+            return "".join(subprocess.run(["icacls", p], capture_output=True, text=True, check=True).stdout for p in paths)
+        return self.sudo("ls", "-led", *paths) if sys.platform == "darwin" else self.sudo("getfacl", "-p", *paths)
+
+    def user_exists(self, user):
+        cmd = {"win32": ["net", "user", user], "darwin": ["dscl", ".", "-read", f"/Users/{user}"]}.get(sys.platform, ["id", user])
+        return subprocess.run(cmd, capture_output=True).returncode == 0
+
+    def admin_prompts(self):
+        """macOS asks for an administrator's name and password in the SecurityAgent dialog. A person would type
+        theirs; here a throwaway administrator's are typed into that same dialog, and each answer is counted."""
+        user, password = "ghrmauth", "Acc-" + os.urandom(12).hex()
+        self.note("# fixture: a throwaway administrator ghrmauth answers macOS administrator prompts")
+        # Disposable host: the random password is in this one argument list, never in the transcript.
+        subprocess.run(["sudo", "-n", "sysadminctl", "-addUser", user, "-password", password, "-admin"],
+                       check=True, capture_output=True)
+        self.auth_user, self.prompts, self.stop_prompts = user, 0, threading.Event()
+        script = ["-e", 'tell application "System Events" to tell process "SecurityAgent"',
+                  "-e", 'set value of text field 1 of window 1 to (system attribute "GHRM_U")',
+                  "-e", 'set value of text field 2 of window 1 to (system attribute "GHRM_P")',
+                  "-e", 'click button "OK" of window 1', "-e", "end tell"]
+        env = {**os.environ, "GHRM_U": user, "GHRM_P": password}
+
+        def answer():
+            while not self.stop_prompts.is_set():
+                if subprocess.run(["pgrep", "-x", "SecurityAgent"], capture_output=True).returncode == 0:
+                    time.sleep(1.5)
+                    if subprocess.run(["osascript", *script], env=env, capture_output=True).returncode == 0:
+                        self.prompts += 1
+                        time.sleep(3)
+                time.sleep(1)
+        threading.Thread(target=answer, daemon=True).start()
+
+    def desktop_start(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import desktop_ui
+        exe, cli = Path(self.desktop), Path(self.cli)
+        self.facts = {"desktop": str(exe), "desktop_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+                      "cli_sha256": hashlib.sha256(cli.read_bytes()).hexdigest()}
+        self.note(f"Desktop {exe} sha256 {self.facts['desktop_sha256']}\nCLI {cli} sha256 {self.facts['cli_sha256']}")
+        if sys.platform == "darwin":
+            self.admin_prompts()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("ACCEPTANCE_", "GH_TOKEN"))}
+        self.app_log = tempfile.TemporaryFile("w+")
+        self.app = subprocess.Popen([str(exe)], env=env, stdin=subprocess.DEVNULL, stdout=self.app_log, stderr=subprocess.STDOUT)
+        self.ui = desktop_ui.connect(self.app.pid, timeout=120)
+        version = re.search(r"\d+\.\d+\.\d+\S*", self.run("version")[1])
+        if version:  # the window names the build it is
+            self.ui.wait_text(re.escape(version.group(0)))
+            self.facts["version"] = version.group(0)
+
+    def desktop_menu(self, name, item):
+        # A menu button: AX calls it a pop-up button, AT-SPI a push button or combo box; the name is the same.
+        self.ui.click(None, "Actions", within=("group", "Actions for " + name))
+        self.ui.click("menuitem", item)
+
+    def until(self, what, check, timeout=240):
+        deadline = time.monotonic() + timeout
+        while True:
+            value = check()
+            if value:
+                return value
+            if time.monotonic() > deadline:
+                raise Failed(what)
+            time.sleep(4)
+
+    def desktop_setup(self, name, token=False, folder=None):
+        """The Add runner wizard, from the target to the finished setup."""
+        ui = self.ui
+        if token:
+            ui.click("button", "Add runner with a token")
+            ui.wait("radio", re.compile("^Paste a registration token"))
+        else:
+            ui.click("button", "Runners")
+            ui.click("button", "Add runner")
+            ui.click("radio", "Use a saved account")
+        ui.fill("Repository, organization or enterprise URL", f"https://github.com/{self.repo}")
+        ui.click("button", "Next")
+        ui.fill("Runner name", name)
+        ui.fill("Extra labels (optional)", name)
+        ui.click("checkbox", "Turn off the runner’s automatic updates")
+        ui.click("button", "Next")
+        ui.wait_text("A new dedicated user")
+        if folder:
+            ui.click("button", "Add folder")
+            ui.fill("Folder 1", folder)  # access defaults to read
+        ui.click("button", "Next")
+        if token:
+            secret = self.api(f"repos/{self.repo}/actions/runners/registration-token", "POST")["token"]
+            ui.fill("Registration token", secret, secret=True)
+            del secret
+        self.created.append(name)
+        ui.click("button", "Set up runner", timeout=120)
+        ui.wait_text("The runner is set up and connected to GitHub", timeout=1500, fail="Setup didn’t finish")
+        ui.click("button", "Done")
+        status = self.local(name)
+        if not status["service"]["running"] or not status["service"]["start_at_boot"]:
+            raise Failed(f"service state after setup: {status['service']}")
+        self.wait_online(name)
+        return status["record"]["request"]["user"]
+
+    def desktop_token_runner(self):
+        read, denied = self.folders()
+        for folder in (read, denied):
+            self.private_folder(folder)
+        self.desktop_acl = self.acl(read, denied)
+        name = self.prefix + "t"
+        user = self.desktop_setup(name, token=True, folder=read)
+        self.job(name, expect_user=user, read=read, denied=denied)
+
+    def desktop_controls(self):
+        name = self.prefix + "t"
+        for item, running, boot, shown in (("Stop", False, True, "Stopped"), ("Start", True, True, "Running"),
+                                           ("Restart", True, True, "Running"), ("Don’t start at boot", True, False, "Doesn’t start"),
+                                           ("Start at boot", True, True, "Starts automatically")):
+            self.desktop_menu(name, item)
+            self.until(f"after {item} the service is not running={running} start_at_boot={boot}", lambda: (
+                lambda s: s["running"] == running and s["start_at_boot"] == boot)(self.local(name)["service"]))
+            self.ui.wait_text(shown)
+        self.wait_online(name)
+        self.job(name)
+
+    def desktop_logs_and_controls(self):
+        name = self.prefix + "t"
+        self.desktop_menu(name, "Logs")
+        text = self.ui.wait_text("Tokens are removed", timeout=300, fail="Couldn’t read logs")
+        body = text[text.index("Tokens are removed"):]
+        if "No log lines yet" in body or len(body) < 200:
+            raise Failed("the Logs dialog shows no runner log lines")
+        if SECRET.search(body):
+            raise Failed("the Logs dialog shows something shaped like a token")
+        self.note("Logs dialog (excerpt):\n" + redact(body[:1200]))
+        self.ui.click("button", "Close")
+        self.desktop_menu(name, "Security controls")
+        text = self.ui.wait_text("Security controls of " + re.escape(name))
+        self.note("Security controls dialog:\n" + redact(text[text.index("Security controls of"):][:2000]))
+        self.ui.click("button", "Close")
+
+    def rate_limited(self, deadline):
+        """Release lookups carry no account, and shared hosted addresses use up GitHub's hourly limit for them.
+        The app names the reset time; wait for it once it is within the job's time, then the caller retries."""
+        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text())
+        if not found:
+            return False
+        now = time.gmtime()
+        wait = ((int(found.group(1)) * 60 + int(found.group(2))) - (now.tm_hour * 60 + now.tm_min)) % 1440 * 60 + 60
+        if time.monotonic() + wait > deadline:
+            raise Failed(f"GitHub's release lookup limit for this address resets in {wait // 60} minutes, after this job's time")
+        self.note(f"GitHub's release lookup limit for this address is used up; waiting {wait // 60} minutes for it to reset")
+        time.sleep(wait)
+        return True
+
+    def press_until(self, button, done, deadline):
+        """Press a dialog's button until done() holds, waiting out GitHub's rate limit in between."""
+        self.ui.click("button", button, timeout=300)
+        while not done():
+            if not self.rate_limited(deadline) and time.monotonic() > deadline:
+                raise Failed(f"{button} did not finish: {self.ui.text()[-800:]}")
+            if self.ui.find("button", button):
+                self.ui.click("button", button, timeout=300)
+            time.sleep(5)
+
+    def desktop_versions(self):
+        name = self.prefix + "t"
+        deadline = time.monotonic() + 3600
+        version = lambda: self.local(name)["record"]["runner_version"]
+        self.desktop_menu(name, "Change runner version…")
+        self.ui.fill("Version", OLDER)
+        self.press_until("Review", lambda: (lambda b: b is not None and self.ui.enabled(b))(self.ui.find("button", "Switch version")), deadline)
+        self.press_until("Switch version", lambda: version() == OLDER, deadline)
+        self.github_version(name, OLDER)
+        self.desktop_menu(name, f"Roll back to {PINNED}…")
+        self.press_until("Roll back", lambda: version() == PINNED, deadline)
+        self.github_version(name, PINNED)
+        self.job(name)
+
+    def desktop_remove(self, name, token=False):
+        user = self.local(name)["record"]["request"]["user"]
+        self.desktop_menu(name, "Remove…")
+        self.ui.wait_text("Remove " + re.escape(name))
+        if token:  # no account yet: the removal token path
+            secret = self.api(f"repos/{self.repo}/actions/runners/remove-token", "POST")["token"]
+            self.ui.fill("Removal token", secret, secret=True)
+            del secret
+        self.ui.click("checkbox", re.compile("^Delete the work folder"))
+        self.ui.click("checkbox", re.compile("^Delete the user "))
+        self.ui.click("button", "Remove runner", timeout=120)
+        self.ui.wait_text(r"\bRemoved\.", timeout=900, fail="Removal didn’t finish")
+        self.ui.click("button", "Done")
+        self.created.remove(name)
+        if any(s["record"]["request"]["name"] == name for s in self.json("runner", "list")):
+            raise Failed(f"{name} is still listed after removal")
+        if name in self.github_runners():
+            raise Failed(f"{name} is still registered on GitHub after removal")
+        if self.user_exists(user):
+            raise Failed(f"the user {user} setup created is still there")
+
+    def desktop_remove_token_runner(self):
+        self.desktop_remove(self.prefix + "t", token=True)
+        after = self.acl(*self.folders())
+        if after != self.desktop_acl:
+            raise Failed("folder permissions differ after removal:\n" + self.desktop_acl + "\n---\n" + after)
+
+    def desktop_account_runner(self):
+        self.add_account()  # with the CLI: the app reads the same profile store
+        self.ui.click("button", "Accounts")
+        self.ui.click("button", "Refresh")
+        name = self.prefix + "a"
+        user = self.desktop_setup(name)
+        self.job(name, expect_user=user)
+        self.desktop_remove(name)
+
+    def desktop_stop(self):
+        if getattr(self, "stop_prompts", None):
+            self.stop_prompts.set()
+            self.facts["admin_prompts_answered"] = self.prompts
+            subprocess.run(["sudo", "-n", "sysadminctl", "-deleteUser", self.auth_user], capture_output=True)
+        if getattr(self, "app", None):
+            self.app.terminate()
+            try:
+                self.app.wait(20)
+            except subprocess.TimeoutExpired:
+                self.app.kill()
+            self.app_log.seek(0)
+            self.note("Desktop app output (last lines):\n" + redact("".join(self.app_log.readlines()[-40:])))
+
     def cleanup(self):
+        self.desktop_stop()
         for name in list(self.created):
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
                      elevated=True, check=False)
@@ -509,18 +984,34 @@ def main():
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
     parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
     parser.add_argument("--evidence", required=True)
-    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared"], default="native")
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared", "desktop", "operations"],
+                        default="native")
+    parser.add_argument("--desktop", help="the installed Desktop app's executable (desktop suite)")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,11}", args.prefix):
         parser.error("--prefix: 3-12 lowercase letters, digits or dashes")
     Path(args.evidence).mkdir(parents=True, exist_ok=True)
     d = Driver(args)
     d.note(f"acceptance {args.prefix} on {sys.platform} with {d.run('version')[1].strip()}")
-    ok = d.step("GitHub App account", d.add_account)
+    if args.suite == "desktop":
+        if d.step("The installed app opens and names this build", d.desktop_start):
+            if d.step("Add runner with a registration token, a read-only folder and an isolated job", d.desktop_token_runner):
+                d.step("Status and service controls", d.desktop_controls)
+                d.step("Logs and security controls", d.desktop_logs_and_controls)
+                d.step("Change the runner version and roll back", d.desktop_versions)
+                d.step("Remove with a removal token; folder permissions restored", d.desktop_remove_token_runner)
+            d.step("Add runner with a saved account, job, and removal", d.desktop_account_runner)
+        ok = False
+    else:
+        ok = d.step("GitHub App account", d.add_account)
     if ok and args.suite == "native":
         ok = d.step("Repository runner: setup and isolated job", d.repo_runner)
         if ok:
             d.step("Busy guard refuses to stop a running job", d.busy_guard)
+            if sys.platform == "darwin":
+                d.step("SSH and SFTP are denied to the runner user", d.ssh_denied_repo_runner)
+            if sys.platform == "win32":
+                d.step("A standard account's unapproved UAC prompt changes nothing", d.windows_standard_account)
             d.step("Service lifecycle", d.lifecycle)
             d.step("Toolchain served from the runner's tool cache", d.toolchain)
             d.step("Removal unregisters and restores", d.remove_repo_runner)
@@ -536,6 +1027,15 @@ def main():
             d.step("SSH and SFTP are denied to the runner user", d.ssh_denied)
             if d.step("An unreadable peer journal stops removal; the encrypted backup restores it", d.journal_fails_closed):
                 d.step("Removing one runner keeps what the other needs; the last restores everything", d.shared_removal)
+    elif ok and args.suite == "operations":
+        if d.step("A runner for the operations", d.ops_runner):
+            d.step("Roles: an operator controls, cannot grant itself more, a viewer changes nothing; all audited", d.roles)
+            d.step("The audit trail detects an edited entry", d.audit_tamper)
+            d.step("Rotating the account database key keeps the account working", d.key_rotation)
+            if d.step("Reconfigure grants a folder in place; clone copies the settings", d.reconfigure_clone):
+                d.step("Bulk stop and start; monitoring alerts on stopped runners only", d.bulk_and_monitor)
+                d.step("Fleet: export plans unchanged; prune removes exactly the dropped runner", d.fleet)
+                d.step("Reconfigure takes the folder back exactly; removal", d.ops_removal)
     elif ok:
         d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
     d.step("Cleanup", d.cleanup)
@@ -543,6 +1043,8 @@ def main():
     d.note("\n== Summary\n" + summary)
     (Path(args.evidence) / "summary.json").write_text(json.dumps(
         [{"step": n, "status": s, "detail": x} for n, s, x in d.results], indent=2) + "\n")
+    if d.facts:
+        (Path(args.evidence) / "build.json").write_text(json.dumps(d.facts, indent=2) + "\n")
     sys.exit(0 if all(s == "PASS" for _, s, _ in d.results) else 1)
 
 

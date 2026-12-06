@@ -56,8 +56,8 @@ jobs:
           system=/etc; if [ "$RUNNER_OS" = macOS ]; then system=/Library; fi
           if touch "$system/ghrm-job-wrote" 2>/dev/null; then echo "::error::a system folder is writable"; fail=1; fi
           exit "$fail"
-      - name: Folder access, Docker and outbound limit (Linux)
-        if: runner.os == 'Linux' && (inputs.read != '' || inputs.write != '' || inputs.denied != '' || inputs.docker || inputs.outbound)
+      - name: Folder access, Docker and outbound limit (Linux and macOS)
+        if: runner.os != 'Windows' && (inputs.read != '' || inputs.write != '' || inputs.denied != '' || inputs.docker || inputs.outbound)
         shell: bash
         env:
           READ: ${{ inputs.read }}
@@ -105,6 +105,26 @@ jobs:
           if ($admins -contains $me) { "::error::the runner account is in Administrators"; $fail = 1 }
           try { Get-ChildItem "$env:ProgramData\github-runner-manager\state" -ErrorAction Stop | Out-Null; "::error::the manager's state is listable"; $fail = 1 } catch { "state=denied" }
           try { Set-Content "$env:SystemRoot\ghrm-job-wrote" x -ErrorAction Stop; "::error::a system folder is writable"; $fail = 1 } catch { "system-write=denied" }
+          exit $fail
+      - name: Folder access (Windows)
+        if: runner.os == 'Windows' && (inputs.read != '' || inputs.write != '' || inputs.denied != '')
+        shell: powershell
+        env:
+          READ: ${{ inputs.read }}
+          WRITE: ${{ inputs.write }}
+          DENIED: ${{ inputs.denied }}
+        run: |
+          $fail = 0
+          if ($env:READ) {
+            try { Get-ChildItem -LiteralPath $env:READ -ErrorAction Stop | Out-Null; "read=allowed" } catch { "::error::cannot read $env:READ"; $fail = 1 }
+            try { Set-Content -LiteralPath (Join-Path $env:READ 'job-wrote') x -ErrorAction Stop; "::error::$env:READ is writable"; $fail = 1 } catch { "read-only=yes" }
+          }
+          if ($env:WRITE) {
+            try { Set-Content -LiteralPath (Join-Path $env:WRITE "job-wrote-$env:GITHUB_RUN_ID") ok -ErrorAction Stop; "write=allowed" } catch { "::error::cannot write $env:WRITE"; $fail = 1 }
+          }
+          if ($env:DENIED) {
+            try { Get-ChildItem -LiteralPath $env:DENIED -ErrorAction Stop | Out-Null; "::error::$env:DENIED is readable"; $fail = 1 } catch { "denied=yes" }
+          }
           exit $fail
       - name: Stay busy (macOS and Linux)
         if: inputs.sleep != '0' && runner.os != 'Windows'

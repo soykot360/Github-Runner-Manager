@@ -77,8 +77,17 @@ jobs:
           - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
           - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
           - {os: ubuntu-26.04, id: ls, suite: shared, name: Shared restricted user}
+          - {os: ubuntu-26.04, id: lo, suite: operations, name: Roles, audit and fleet operations}
+          # The installed Desktop app, driven through each platform's accessibility API against the native backend.
+          - {os: ubuntu-26.04, id: dl, suite: desktop, name: Desktop click-through (ubuntu-26.04)}
+          - {os: ubuntu-26.04-arm, id: dk, suite: desktop, name: Desktop click-through (ubuntu-26.04-arm)}
+          - {os: windows-2025, id: dw, suite: desktop, name: Desktop click-through (windows-2025)}
+          - {os: windows-11-arm, id: dv, suite: desktop, name: Desktop click-through (windows-11-arm)}
+          - {os: macos-26, id: dm, suite: desktop, name: Desktop click-through (macos-26)}
+          - {os: macos-26-intel, id: dn, suite: desktop, name: Desktop click-through (macos-26-intel)}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Desktop job may wait out GitHub's hourly limit for release lookups from a shared hosted address.
+    timeout-minutes: ${{ matrix.suite == 'desktop' && 120 || 60 }}
     permissions:
       contents: read
       actions: read
@@ -106,6 +115,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gnome-keyring dbus "$RUNNER_TEMP"/packages/ghrunner-cli_*.deb
           echo "CLI=/usr/bin/ghrunner" >> "$GITHUB_ENV"
+      - name: Install the Ubuntu Desktop package and an accessibility session
+        if: runner.os == 'Linux' && matrix.suite == 'desktop'
+        run: |
+          sudo apt-get install -y xvfb xdotool at-spi2-core python3-pyatspi pkexec "$RUNNER_TEMP"/packages/ghrunner-desktop_*.deb
+          # The app asks polkit (pkexec) for administrator rights; nobody is there to type a password, so this
+          # rule answers yes for the runner account, as an administrator approving the prompt would.
+          printf '%s\n' 'polkit.addRule(function (action, subject) {' \
+            '  if (action.id == "org.freedesktop.policykit.exec" && subject.user == "runner") return polkit.Result.YES;' \
+            '});' | sudo tee /etc/polkit-1/rules.d/49-ghrm-acceptance.rules >/dev/null
+          echo "DESKTOP=/usr/bin/ghrunner-desktop" >> "$GITHUB_ENV"
       - name: Install Docker's rootless tools as documented
         if: matrix.suite == 'privilege' || matrix.suite == 'shared'
         run: |
@@ -131,6 +150,17 @@ jobs:
           install -d -m 755 "$HOME/bin"
           install -m 755 "$RUNNER_TEMP/cli/ghrunner-cli/ghrunner" "$HOME/bin/ghrunner"
           echo "CLI=$HOME/bin/ghrunner" >> "$GITHUB_ENV"
+      - name: Install the macOS app and the accessibility bindings
+        if: runner.os == 'macOS' && matrix.suite == 'desktop'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/packages/ghrunner-desktop_*.dmg
+          cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          codesign --verify --deep --strict "/Applications/GitHub Runner Manager.app"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --only-binary=:all: pyobjc-framework-ApplicationServices==13.1 pyobjc-framework-Quartz==13.1
+          echo "DESKTOP=/Applications/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop" >> "$GITHUB_ENV"
+          echo "PYTHON=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
       - name: Install the Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -139,6 +169,10 @@ jobs:
           $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "installer exit $($process.ExitCode)" }
           "CLI=$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner.exe" >> $env:GITHUB_ENV
+          "DESKTOP=$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe" >> $env:GITHUB_ENV
+      - name: Install the UI Automation bindings
+        if: runner.os == 'Windows' && matrix.suite == 'desktop'
+        run: python -m pip install --quiet uiautomation==2.0.29 comtypes==1.5.0
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -162,12 +196,20 @@ jobs:
           PREFIX: ${{ matrix.id }}${{ github.run_number }}
           SUITE: ${{ matrix.suite || 'native' }}
         run: |
-          dbus-run-session -- bash -e -s <<'SCRIPT'
+          display=()
+          if [ "$SUITE" = desktop ]; then display=(xvfb-run -a); fi
+          "${display[@]}" dbus-run-session -- bash -e -s <<'SCRIPT'
             export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
             mkdir -m 700 "$XDG_DATA_HOME"
             printf "%s" acceptance-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            app=()
+            if [ "$SUITE" = desktop ]; then
+              /usr/libexec/at-spi-bus-launcher --launch-immediately &
+              export GTK_A11Y=atspi
+              app=(--desktop "$DESKTOP")
+            fi
             python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
-              --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence" --suite "$SUITE"
+              --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence" --suite "$SUITE" "${app[@]}"
           SCRIPT
       - name: Set up runners and prove them with jobs (Fedora)
         if: startsWith(matrix.platform, 'fedora-')
@@ -186,6 +228,7 @@ jobs:
           ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
           ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
           PREFIX: ${{ matrix.id }}${{ github.run_number }}
+          SUITE: ${{ matrix.suite || 'native' }}
         run: |
           # macOS makes home folders private (750); GitHub's Intel image leaves this one open to every user.
           chmod o-rx "$HOME"
@@ -197,8 +240,10 @@ jobs:
           security unlock-keychain -p acceptance-keychain "$keychain"
           # A new keychain locks after 5 idle minutes; locked, the CLI waits for a password prompt nobody sees.
           security set-keychain-settings "$keychain"
-          python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
-            --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence"
+          app=()
+          if [ "$SUITE" = desktop ]; then app=(--desktop "$DESKTOP"); fi
+          "${PYTHON:-python3}" -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
+            --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence" --suite "$SUITE" "${app[@]}"
       - name: Set up runners and prove them with jobs (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -208,7 +253,17 @@ jobs:
           ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
           ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
           PREFIX: ${{ matrix.id }}${{ github.run_number }}
+          SUITE: ${{ matrix.suite || 'native' }}
         run: |
+          $app = if ($env:SUITE -eq 'desktop') { @('--desktop', $env:DESKTOP) } else { @() }
           python -I .github/scripts/acceptance.py --cli $env:CLI --repo $env:ACCEPTANCE_REPOSITORY `
-            --prefix $env:PREFIX --evidence "$env:RUNNER_TEMP/evidence"
+            --prefix $env:PREFIX --evidence "$env:RUNNER_TEMP/evidence" --suite $env:SUITE @app
           exit $LASTEXITCODE
+      - name: Keep the redacted transcript, step results and tested binaries' digests
+        if: always() && !startsWith(matrix.platform, 'fedora-')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: acceptance-evidence-${{ matrix.id }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 30

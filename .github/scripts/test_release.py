@@ -7,6 +7,15 @@ import release
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_stable_needs_desktop_click_through_everywhere_and_stays_closed_without_enterprise(self):
+        jobs = release.stable_jobs()
+        for host in ("ubuntu-26.04", "ubuntu-26.04-arm", "windows-2025", "windows-11-arm", "macos-26", "macos-26-intel"):
+            self.assertIn(f"Desktop click-through ({host})", jobs)
+        self.assertNotIn("Desktop click-through (fedora-45-amd64)", jobs)
+        self.assertTrue({"Shared restricted user", "Enterprise acceptance"} <= jobs)
+        workflow = (Path(__file__).parents[1] / "workflows" / "stable-acceptance.yml").read_text()
+        self.assertNotIn("Enterprise acceptance", workflow)  # no such job yet: stable publishing stays gated
+
     def test_build_jobs_match_ci_job_names(self):
         workflow = (Path(__file__).parents[1] / "workflows" / "ci.yml").read_text()
         matrix = re.findall(r"\{os: ([\w.-]+), arch: (\w+)\}", workflow)

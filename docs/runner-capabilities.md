@@ -149,8 +149,9 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
    account's own explicit entries are recorded and restored. Traverse access
    needs no change (Windows lets every account pass through folders). The
    outbound limit is a set of Windows Firewall block rules for the account's
-   SID, effective while a firewall profile is on. Rights the manager gave an
-   existing account (`SeServiceLogonRight`) stay after removal. UAC authorizes
+   SID, effective while a firewall profile is on. `SeServiceLogonRight` is
+   recorded when the manager adds it and revoked when the last runner using
+   the account is removed; a right the account already had stays. UAC authorizes
    the helper, which talks to the app over a named pipe that only the app's
    account and elevated administrators can open and accepts only the process UAC
    started.
@@ -175,14 +176,25 @@ Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
    earlier version is kept for rollback. With GitHub's automatic updates on, the
    runner may update itself again later; turn them off at setup to pin a
    version. GitHub stops sending jobs to runners more than 30 days behind.
-6. **Restricted profile on macOS.** The runner user has no login shell or
-   password and is denied SSH, but launchd has no equivalent of the systemd
-   sandbox or per-user outbound filtering; *Security controls* shows them as
-   not available. Native macOS acceptance passes on Apple Silicon and Intel.
+6. **Restricted profile on macOS.** What macOS enforces for the runner user:
+   a hidden account that is not an administrator, with no login shell
+   (`/usr/bin/false`) and no usable password (`*`); SSH and SFTP refused by
+   sshd's `DenyGroups` (checked live with `sshd -T` and a real key); no sudo;
+   a LaunchDaemon with `UserName`, so the service starts without a login
+   session; folder access only through the ACL entries the manager adds and
+   removes. What it cannot enforce: launchd has no equivalent of the systemd
+   sandbox (read-only system, private `/tmp`, hidden homes), and macOS has no
+   per-user outbound filter, so a job can read whatever file modes let any
+   local user read and reach any network destination. *Security controls*
+   shows those two as not available. Where that boundary matters, use an
+   isolated deployment instead: a dedicated macOS virtual machine or Mac per
+   runner, ideally with single-use JIT runners (`ghrunner runner jit`), so a
+   job never shares a host with people's files. Native macOS acceptance
+   passes on Apple Silicon and Intel.
 7. **ACL conflict check on macOS** inspects the granted folder itself, not
    every file below it.
 8. **Outbound limit is by port, not host.** Anything reachable on ports 80 and
    443 stays reachable. Rootless Docker containers reach the network through
-   the runner user's own slirp4netns process, so the limit should apply to
-   them too; that was not tested separately. They run outside the service
-   sandbox.
+   the runner user's own slirp4netns process, so the limit applies to them
+   too (tested live: HTTPS works and SSH is refused from inside a rootless
+   container). They run outside the service sandbox.
