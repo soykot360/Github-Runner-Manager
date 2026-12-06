@@ -501,3 +501,7 @@ func (darwinHost) Logs(r *Record, lines int) (string, error) {
 	}
 	return "--- service.log ---\n" + lastLines(string(data), lines) + diagTail(r, lines), nil
 }
+
+// ReleaseRights: the manager adds no OS rights here; group membership, ACLs,
+// rootless Docker and login and outbound policies are released per peer.
+func (darwinHost) ReleaseRights(Account) error { return nil }

@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+
+	"golang.org/x/crypto/argon2"
 )
 
 func newAEAD(key []byte) (cipher.AEAD, error) {
@@ -42,4 +44,17 @@ func Open(key, ciphertext, context []byte) ([]byte, error) {
 		return nil, errors.New("invalid encrypted record")
 	}
 	return aead.Open(nil, ciphertext[:n], ciphertext[n:], context)
+}
+
+// CheckPassphrase bounds a backup passphrase.
+func CheckPassphrase(value []byte) error {
+	if len(value) < 14 || len(value) > 1024 {
+		return errors.New("backup passphrase must be between 14 and 1024 bytes")
+	}
+	return nil
+}
+
+// PassphraseKey derives a 32-byte backup key with Argon2id.
+func PassphraseKey(passphrase, salt []byte) []byte {
+	return argon2.IDKey(passphrase, salt, 3, 64*1024, 2, 32)
 }

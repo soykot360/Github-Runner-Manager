@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,14 +16,16 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
+	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
+	cryptovault "github.com/soykot360/Github-Runner-Manager/internal/vault"
 )
 
 type Console struct {
 	deviceMu        sync.Mutex
 	device          *accounts.DeviceSession
 	chooseDirectory func() (string, error)
-	chooseBackup    func(restore bool) (string, error)
+	chooseBackup    func(restore bool, kind string) (string, error) // kind: profiles or runner state
 	chooseUpdate    func(download bool) (string, error)
 	chooseKey       func() (string, error)
 	emit            func(name string, data any)
@@ -36,7 +39,7 @@ func WithKeyChooser(c *Console, choose func() (string, error)) *Console {
 	return c
 }
 
-func New(chooseDirectory func() (string, error), chooseBackup, chooseUpdate func(bool) (string, error)) *Console {
+func New(chooseDirectory func() (string, error), chooseBackup func(bool, string) (string, error), chooseUpdate func(bool) (string, error)) *Console {
 	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup, chooseUpdate: chooseUpdate}
 }
 
@@ -50,7 +53,7 @@ type BackupResult struct {
 }
 
 func (c *Console) ProfileBackup(ctx context.Context, passphrase string, restore bool) (BackupResult, error) {
-	path, err := c.chooseBackup(restore)
+	path, err := c.chooseBackup(restore, "profiles")
 	if err != nil || path == "" {
 		return BackupResult{}, err
 	}
@@ -65,6 +68,74 @@ func (c *Console) ProfileBackup(ctx context.Context, passphrase string, restore 
 		}
 		return result, err
 	})
+}
+
+// RunnerStateResult is what saving or restoring runner state did.
+type RunnerStateResult struct {
+	Path    string                 `json:"path"`
+	Runners int                    `json:"runners,omitempty"`
+	Report  *runners.RestoreReport `json:"report,omitempty"`
+}
+
+// RunnerState saves an encrypted backup of the runner journals, roles and
+// saved permissions through the helper, or restores one. A version 1 file
+// needs no passphrase.
+func (c *Console) RunnerState(ctx context.Context, passphrase string, restore bool) (RunnerStateResult, error) {
+	path, err := c.chooseBackup(restore, "runner state")
+	if err != nil || path == "" {
+		return RunnerStateResult{}, err
+	}
+	secret := []byte(passphrase)
+	defer clear(secret)
+	result := RunnerStateResult{Path: path}
+	if restore {
+		data, err := readState(path)
+		if err != nil {
+			return result, err
+		}
+		b, err := runners.OpenStateBackup(data, secret)
+		if err != nil {
+			return result, err
+		}
+		report, err := runners.RestoreState(ctx, b)
+		result.Report = &report
+		return result, err
+	}
+	if err := cryptovault.CheckPassphrase(secret); err != nil { // before asking for authorization
+		return result, err
+	}
+	b, err := runners.BackupState(ctx)
+	if err != nil {
+		return result, err
+	}
+	data, err := runners.SealStateBackup(b, secret)
+	if err != nil {
+		return result, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return result, err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
+		_ = os.Remove(path)
+		return result, err
+	}
+	result.Runners = len(b.Records)
+	return result, nil
+}
+
+func readState(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(runners.MaxStateFile)+1))
+	if err == nil && len(data) > runners.MaxStateFile {
+		err = errors.New("the file is larger than a runner state backup can be")
+	}
+	return data, err
 }
 
 // RotateDatabaseKey re-encrypts the account database with a new key.

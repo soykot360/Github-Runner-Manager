@@ -33,7 +33,7 @@ labels, groups and unregistering.`}
 		if err != nil {
 			return nil, invalid(err)
 		}
-		have, err := runners.List()
+		have, err := runners.ListStrict()
 		if err != nil {
 			return nil, err
 		}
@@ -82,7 +82,7 @@ labels, groups and unregistering.`}
 	apply.Flags().BoolVarP(&yes, "yes", "y", false, "Apply without asking")
 	export := &cobra.Command{Use: "export", Short: "Print this computer's managed runners as a fleet file", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			have, err := runners.List()
+			have, err := runners.ListStrict()
 			if err != nil {
 				return err
 			}

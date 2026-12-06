@@ -31,3 +31,22 @@ func TestReleaseReadsPublishedDigest(t *testing.T) {
 		t.Fatal("malformed versions must be refused")
 	}
 }
+
+func TestReleaseNamesGitHubsRateLimit(t *testing.T) {
+	rt := roundTrip(func(r *http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("X-RateLimit-Remaining", "0")
+		h.Set("X-RateLimit-Reset", "1796560440") // 2026-12-06 12:34 UTC
+		return &http.Response{StatusCode: http.StatusForbidden, Header: h, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+	_, err := release2asset(context.Background(), rt, "2.340.0", "linux", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "used up until 12:34 UTC") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("got %v", err)
+	}
+	other := roundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+	if _, err := release2asset(context.Background(), other, "2.340.0", "linux", "amd64"); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
+		t.Fatalf("a refusal that is not the rate limit keeps its status: %v", err)
+	}
+}

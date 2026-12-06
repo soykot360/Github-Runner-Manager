@@ -111,8 +111,9 @@ func gib(b uint64) string { return fmt.Sprintf("%.1f GiB", float64(b)/(1<<30)) }
 type Health struct {
 	Time   time.Time `json:"time"`
 	Memory struct {
-		Total     uint64 `json:"total_bytes"`
-		Available uint64 `json:"available_bytes"`
+		Total       uint64 `json:"total_bytes"`
+		Available   uint64 `json:"available_bytes"`
+		Unavailable string `json:"unavailable,omitempty"` // why the totals are unknown; both are then 0
 	} `json:"memory"`
 	Load    float64  `json:"load_1m"` // -1 where the OS does not report it
 	CPUs    int      `json:"cpus"`
@@ -127,11 +128,21 @@ type Disk struct {
 	Total uint64 `json:"total_bytes"`
 }
 
+// hostMemory is replaced in tests.
+var hostMemory = memory
+
 // HostHealth gathers health and raises alerts: stopped services, low disk,
 // low memory, a runner GitHub reports offline (when items carry GitHub state).
 func HostHealth(items []Status) Health {
 	h := Health{Time: time.Now().UTC(), Runners: items, Load: loadAverage(), CPUs: numCPU()}
-	h.Memory.Total, h.Memory.Available = memory()
+	switch total, avail, err := hostMemory(); {
+	case err != nil:
+		h.Memory.Unavailable = "the system did not report memory: " + err.Error()
+	case total == 0 || avail > total:
+		h.Memory.Unavailable = fmt.Sprintf("the system reported %d bytes available of %d", avail, total)
+	default:
+		h.Memory.Total, h.Memory.Available = total, avail
+	}
 	seen := map[string]bool{}
 	paths := []string{Base}
 	for _, s := range items {
@@ -149,7 +160,7 @@ func HostHealth(items []Status) Health {
 			h.Alerts = append(h.Alerts, Check{"Low disk", false, fmt.Sprintf("%s free at %s", gib(free), p)})
 		}
 	}
-	if h.Memory.Total > 0 && float64(h.Memory.Available) < 0.05*float64(h.Memory.Total) {
+	if h.Memory.Unavailable == "" && float64(h.Memory.Available) < 0.05*float64(h.Memory.Total) {
 		h.Alerts = append(h.Alerts, Check{"Low memory", false, fmt.Sprintf("%s available of %s", gib(h.Memory.Available), gib(h.Memory.Total))})
 	}
 	for _, s := range items {

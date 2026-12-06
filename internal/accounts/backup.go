@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/argon2"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
@@ -168,16 +167,7 @@ func validateProfiles(profiles []state.Account) error {
 	return nil
 }
 
-func checkPassphrase(value []byte) error {
-	if len(value) < 14 || len(value) > 1024 {
-		return errors.New("backup passphrase must be between 14 and 1024 bytes")
-	}
-	return nil
-}
-
-func backupKey(passphrase, salt []byte) []byte {
-	return argon2.IDKey(passphrase, salt, 3, 64*1024, 2, 32)
-}
+var checkPassphrase, backupKey = cryptovault.CheckPassphrase, cryptovault.PassphraseKey
 
 func writeBackup(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".runner-manager-backup-*")

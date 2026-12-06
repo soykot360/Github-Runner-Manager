@@ -74,6 +74,9 @@ type Host interface {
 	// answer is unknown.
 	Busy(r *Record, a Account) (bool, error)
 	Logs(r *Record, lines int) (string, error)
+	// ReleaseRights takes back the OS rights the manager recorded adding to a
+	// (noteAddedRight); it runs when the last runner of a kept user goes.
+	ReleaseRights(a Account) error
 }
 
 // ACLSnapshot holds an account's access before the manager changed a path:

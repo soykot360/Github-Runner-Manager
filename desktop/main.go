@@ -88,15 +88,19 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 			CanChooseFiles(false).
 			CanChooseDirectories(true).
 			PromptForSingleSelection()
-	}, func(restore bool) (string, error) {
+	}, func(restore bool, kind string) (string, error) {
+		file, filter := "profiles.grmbackup", "*.grmbackup"
+		if kind == "runner state" {
+			file, filter = "runner-state.grmstate", "*.grmstate;*.json" // .json: version 1 backups
+		}
 		if restore {
 			return app.Dialog.OpenFile().AttachToWindow(window).
-				SetTitle("Open an encrypted profile backup").
-				AddFilter("Runner Manager backup", "*.grmbackup").PromptForSingleSelection()
+				SetTitle("Open a "+kind+" backup").
+				AddFilter("Runner Manager backup", filter).PromptForSingleSelection()
 		}
 		return app.Dialog.SaveFile().AttachToWindow(window).
-			SetMessage("Save an encrypted profile backup").SetFilename("profiles.grmbackup").
-			AddFilter("Runner Manager backup", "*.grmbackup").PromptForSingleSelection()
+			SetMessage("Save an encrypted "+kind+" backup").SetFilename(file).
+			AddFilter("Runner Manager backup", filter).PromptForSingleSelection()
 	}, func(download bool) (string, error) {
 		dialog := app.Dialog.OpenFile().AttachToWindow(window)
 		if download {

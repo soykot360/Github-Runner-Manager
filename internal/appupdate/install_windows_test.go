@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestExtractWindowsBinariesIgnoresOtherPaths(t *testing.T) {
@@ -56,5 +59,27 @@ func TestReplaceFilesMovesRunningExecutable(t *testing.T) {
 	}
 	if _, err := os.Stat(source); err != nil {
 		t.Fatalf("running executable was not restored: %v", err)
+	}
+}
+
+func TestMoveAsideWaitsForAFileHeldOpen(t *testing.T) {
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "app.exe"), filepath.Join(dir, "old.exe")
+	if err := os.WriteFile(from, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Opened without FILE_SHARE_DELETE, as a scanner does: a rename fails until it is closed.
+	path, _ := windows.UTF16PtrFromString(from)
+	h, err := windows.CreateFile(path, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(from, to); !heldOpen(err) {
+		_ = windows.CloseHandle(h)
+		t.Fatalf("expected a sharing violation, got %v", err)
+	}
+	go func() { time.Sleep(300 * time.Millisecond); _ = windows.CloseHandle(h) }()
+	if err := moveAside(from, to); err != nil {
+		t.Fatalf("moveAside did not wait for the handle: %v", err)
 	}
 }

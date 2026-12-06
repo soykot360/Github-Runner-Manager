@@ -1,6 +1,7 @@
 package runners
 
 import (
+	"fmt"
 	"runtime"
 	"unsafe"
 
@@ -40,11 +41,11 @@ type memoryStatusEx struct {
 
 var globalMemoryStatusEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
 
-func memory() (total, available uint64) {
+func memory() (total, available uint64, err error) {
 	m := memoryStatusEx{}
 	m.Length = uint32(unsafe.Sizeof(m))
-	if r, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m))); r == 0 {
-		return 0, 0
+	if r, _, callErr := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m))); r == 0 {
+		return 0, 0, fmt.Errorf("GlobalMemoryStatusEx: %w", callErr)
 	}
-	return m.TotalPhys, m.AvailPhys
+	return m.TotalPhys, m.AvailPhys, nil
 }

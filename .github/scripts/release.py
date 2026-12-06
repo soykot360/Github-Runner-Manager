@@ -95,6 +95,14 @@ def build_jobs():
     return names
 
 
+def stable_jobs():
+    """Every live acceptance job a stable release needs; Enterprise acceptance has no job yet, so the gate stays closed."""
+    desktops = [host for host in PLATFORMS if not host.startswith("fedora-")]
+    return ({f"Native lifecycle ({host})" for host in PLATFORMS} | {f"Desktop click-through ({host})" for host in desktops}
+            | {"Privilege and permissions", "Recovery and upgrades", "Shared restricted user",
+               "Roles, audit and fleet operations", "Enterprise acceptance"})
+
+
 def evidence(version, build_id, codeql_id, acceptance_id, sha):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source commit")
@@ -107,8 +115,7 @@ def evidence(version, build_id, codeql_id, acceptance_id, sha):
         if not acceptance_id:
             raise ValueError("Stable release requires an independently validated acceptance run")
         checked_run(acceptance_id, "stable-acceptance.yml", sha)
-        require_jobs(acceptance_id, {f"Native lifecycle ({host})" for host in PLATFORMS} |
-                     {"Privilege and permissions", "Recovery and upgrades", "Enterprise acceptance"})
+        require_jobs(acceptance_id, stable_jobs())
     elif acceptance_id:
         raise ValueError("The stable acceptance run applies only to stable releases")
 

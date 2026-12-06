@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 func TestDACLParts(t *testing.T) {
@@ -88,6 +89,43 @@ func TestWindowsHostAccount(t *testing.T) {
 	}
 	if h.CanAccess(context.Background(), a, Base, "write") {
 		t.Fatal("runner accounts must not write the manager's folder")
+	}
+
+	// The service sign-in right is recorded before it is added and taken back
+	// only when the manager added it.
+	sid, err := windows.StringToSid(a.SID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasLogon := func() bool { r, err := accountRights(sid); return err == nil && r[serviceLogon] }
+	if hasLogon() {
+		t.Fatal("a new runner account must not start with the service sign-in right")
+	}
+	for range 2 {
+		if err := ensureRight(a, serviceLogon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if added, err := loadAddedRights(name); err != nil || len(added) != 1 || added[0] != serviceLogon || !hasLogon() {
+		t.Fatalf("added right not recorded once: %v %v", added, err)
+	}
+	if err := h.ReleaseRights(a); err != nil || hasLogon() {
+		t.Fatalf("release left the right the manager added: %v", err)
+	}
+	if added, _ := loadAddedRights(name); added != nil {
+		t.Fatalf("release kept its record: %v", added)
+	}
+	if err := setRights(sid, true, serviceLogon); err != nil { // the user had it before setup
+		t.Fatal(err)
+	}
+	if err := ensureRight(a, serviceLogon); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ReleaseRights(a); err != nil || !hasLogon() {
+		t.Fatalf("a right that predates setup was revoked: %v", err)
+	}
+	if err := setRights(sid, false, serviceLogon); err != nil {
+		t.Fatal(err)
 	}
 
 	shared := filepath.Join(t.TempDir(), "shared")
@@ -254,4 +292,43 @@ func loadProfile(t *testing.T, a Account) windows.Handle {
 	}
 	// The profile handle is left open on purpose: it holds the hive too.
 	return k
+}
+
+// Update, rollback and repair reinstall an existing service: the same
+// configuration must be accepted by UpdateConfig, not only CreateService.
+func TestWindowsServiceConfigUpdatesAnExistingService(t *testing.T) {
+	if os.Getenv("GHRM_WINDOWS_HOST_TEST") != "1" || !privileged() {
+		t.Skip("set GHRM_WINDOWS_HOST_TEST=1 and run elevated on a disposable machine")
+	}
+	h := windowsHost{}
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	name := "ghrmt" + hex.EncodeToString(b)
+	a, err := h.CreateUser(name, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.DeleteUser(a) })
+	pw, err := newPassword(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Disconnect()
+	rec := &Record{Request: Request{Name: name}}
+	s, err := m.CreateService(ServiceName(name), filepath.Join(InstallDir(name), "bin", "RunnerService.exe"), serviceConfig(rec, a, pw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Delete(); s.Close() })
+	rec.Request.StartAtBoot = true
+	if err := s.UpdateConfig(serviceConfig(rec, a, pw)); err != nil {
+		t.Fatalf("updating the existing service: %v", err)
+	}
+	if c, err := s.Config(); err != nil || c.StartType != mgr.StartAutomatic || c.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS {
+		t.Fatalf("config after update %+v (%v)", c, err)
+	}
 }

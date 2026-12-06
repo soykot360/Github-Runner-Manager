@@ -135,7 +135,7 @@ function App() {
       </Dialog>}
       <nav className="navigation" aria-label="Workspace">
         {items.map(({id, title, icon: Icon}) => (
-          <button key={id} type="button" aria-current={id === view ? 'page' : undefined} onClick={() => setView(id)}>
+          <button key={id} type="button" aria-current={id === view ? 'page' : undefined} onClick={() => { setView(id); requestAddRunner(0); }}>
             <Icon size={16} aria-hidden="true" />{title}
           </button>
         ))}

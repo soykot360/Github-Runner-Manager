@@ -117,7 +117,11 @@ func Preview(req Request, credential string) (Plan, error) {
 		plan.Review = append(plan.Review, ReviewItem{Title: "Adopt", Detail: "No new registration and no token. Stops and removes the service set up for " + req.Adopt + ", moves its registration (.runner, .credentials) into the managed runner and deletes the old copies. Labels, group and history on GitHub stay",
 			Risk: "A job running from the old folder is cancelled"})
 	}
-	if shared := peers(&Record{Request: req}); len(shared) > 0 {
+	shared, err := peers(&Record{Request: req})
+	if err != nil {
+		return plan, err
+	}
+	if len(shared) > 0 {
 		plan.Review = append(plan.Review, ReviewItem{Title: "Shared user", Detail: req.User + " already runs " + names(shared) + ". All of them share its folder access, Docker access and login and outbound policies",
 			Risk: "A job on any of these runners can read and change the others' files"})
 	}
@@ -219,12 +223,15 @@ type Status struct {
 // Inventory lists runners this manager installed, with local service state.
 // It needs no privileges and no GitHub access.
 func Inventory() ([]Status, error) {
-	records, err := List()
+	records, damaged, err := listAll()
 	if err != nil {
 		return nil, err
 	}
 	h := NativeHost()
-	out := make([]Status, 0, len(records))
+	out := make([]Status, 0, len(records)+len(damaged))
+	for _, d := range damaged { // shown, so the owner sees why shared changes are refused
+		out = append(out, Status{Record: &Record{Request: Request{Name: d.Name}}, Problem: damagedError([]DamagedJournal{d}).Error()})
+	}
 	for _, rec := range records {
 		st := Status{Record: rec}
 		var err error
@@ -289,7 +296,11 @@ func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, others := NativeHost(), peers(rec)
+	h := NativeHost()
+	others, err := peers(rec)
+	if err != nil {
+		return nil, err
+	}
 	items := []ReviewItem{jobState(h, rec), {Title: "Service", Detail: "Stop and uninstall " + ServiceName(name)}}
 	switch {
 	case !rec.Registered:
