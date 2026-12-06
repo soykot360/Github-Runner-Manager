@@ -3,6 +3,7 @@ package runners
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -141,7 +142,10 @@ func LoadRecord(name string) (*Record, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(readDir(), name+".json"))
 	if err != nil {
-		return nil, err
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("the runner journal for %s cannot be read: %w", name, err)
 	}
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil || r.Request.Name != name || r.Request.Validate() != nil {
@@ -150,21 +154,69 @@ func LoadRecord(name string) (*Record, error) {
 	return &r, nil
 }
 
-// List returns all managed runners, sorted by name.
+// List returns the managed runners whose journals can be read, sorted by
+// name, for display. A damaged journal is left out here; Inventory shows it
+// as a problem. Decisions about shared resources use ListStrict instead.
 func List() ([]*Record, error) {
-	matches, err := filepath.Glob(filepath.Join(readDir(), "*.json"))
+	records, _, err := listAll()
+	return records, err
+}
+
+// DamagedJournal is a runner journal that could not be read.
+type DamagedJournal struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Problem string `json:"problem"`
+}
+
+// ListStrict returns every managed runner, or an error when any journal is
+// unreadable: without it the manager cannot tell who still needs a shared
+// user, grant, Docker access or policy, so nothing shared may change.
+func ListStrict() ([]*Record, error) {
+	records, damaged, err := listAll()
 	if err != nil {
 		return nil, err
 	}
+	if len(damaged) > 0 {
+		return nil, damagedError(damaged)
+	}
+	return records, nil
+}
+
+// ErrDependenciesUnknown marks a refusal caused by an unreadable journal.
+var ErrDependenciesUnknown = errors.New("runner dependencies unknown")
+
+func damagedError(damaged []DamagedJournal) error {
+	var names, paths []string
+	for _, d := range damaged {
+		names, paths = append(names, d.Name), append(paths, d.Path)
+	}
+	return fmt.Errorf("%w: the journal of %s cannot be read, so it is unknown which shared users, folder access, Docker access and policies it still needs; nothing shared was changed. "+
+		"Restore it with ghrunner backup restore-runners FILE, or, once you have checked that the runner is no longer installed, move %s out of the journal folder and retry",
+		ErrDependenciesUnknown, strings.Join(names, ", "), strings.Join(paths, ", "))
+}
+
+func listAll() ([]*Record, []DamagedJournal, error) {
+	dir := readDir()
+	matches, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
+		return nil, nil, err
+	}
 	records := []*Record{}
+	var damaged []DamagedJournal
 	for _, m := range matches {
 		name, _ := strings.CutSuffix(filepath.Base(m), ".json")
-		if r, err := LoadRecord(name); err == nil {
+		r, err := LoadRecord(name)
+		switch {
+		case err == nil:
 			records = append(records, r)
+		case errors.Is(err, fs.ErrNotExist): // removed while listing
+		default:
+			damaged = append(damaged, DamagedJournal{Name: name, Path: m, Problem: err.Error()})
 		}
 	}
 	sort.Slice(records, func(i, j int) bool { return records[i].Request.Name < records[j].Request.Name })
-	return records, nil
+	return records, damaged, nil
 }
 
 // save writes the journal and the owner's copy atomically. Only the helper

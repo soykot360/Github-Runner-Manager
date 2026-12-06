@@ -34,16 +34,20 @@ func lockHost(ctx context.Context) (func(), error) {
 	return func() { _ = l.Unlock() }, nil
 }
 
-// peers returns the other managed runners that run as the same user.
-func peers(rec *Record) []*Record {
-	all, _ := List()
+// peers returns the other managed runners that run as the same user. It fails
+// when any journal is unreadable, because that runner may be a peer.
+func peers(rec *Record) ([]*Record, error) {
+	all, err := ListStrict()
+	if err != nil {
+		return nil, err
+	}
 	var out []*Record
 	for _, r := range all {
 		if r.Request.User == rec.Request.User && r.Request.Name != rec.Request.Name {
 			out = append(out, r)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // neededByPeers reports whether another runner of the same user relies on the

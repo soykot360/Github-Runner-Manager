@@ -42,7 +42,7 @@ func (b StateBackup) sum() string {
 }
 
 func backupState() (StateBackup, error) {
-	records, err := List()
+	records, err := ListStrict() // a backup must not silently leave a runner out
 	if err != nil {
 		return StateBackup{}, err
 	}
