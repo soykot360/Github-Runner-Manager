@@ -323,8 +323,8 @@ class Windows(UI):
             if current == name:
                 self.auto.SendKeys("{Enter}", waitTime=0.3)
                 self.last_press = seen + [current]
-                for _ in range(20):  # a menu item that took the key closes its menu
-                    if not any(n.role == "menuitem" for n in self.tree().walk()):
+                for _ in range(20):  # a menu item that took the key closes its menu, and focus leaves it
+                    if not self.focus_in_menu():
                         return
                     time.sleep(0.25)
                 raise NotFound(f"menu item {name!r} took Enter but its menu stayed open; focus went through {seen}")
@@ -332,8 +332,15 @@ class Windows(UI):
             self.auto.SendKeys("{Down}", waitTime=0.2)
         raise NotFound(f"menu item {name!r} never took focus; focus went through {seen}")
 
+    def focus_in_menu(self):
+        # Chromium keeps closed menu items in the UIA tree, so where the focus is says whether a menu is open.
+        try:
+            return self.auto.GetFocusedControl().ControlTypeName == "MenuItemControl"
+        except Exception:
+            return False
+
     def close_menus(self):
-        if any(n.role == "menuitem" for n in self.tree().walk()):
+        if self.focus_in_menu():
             self.auto.SendKeys("{Esc}", waitTime=0.3)
 
     def type_into(self, node, text):
