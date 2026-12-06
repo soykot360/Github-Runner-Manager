@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel, macos-26]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -19,8 +19,14 @@ jobs:
           ( osascript -e 'do shell script "id -u" with administrator privileges' > /tmp/elev.out 2>&1; echo "elevated exit=$?" >> /tmp/elev.out ) &
           for i in $(seq 1 30); do pgrep -x SecurityAgent >/dev/null && break; sleep 1; done
           echo "SecurityAgent after ${i}s: $(pgrep -x SecurityAgent || echo none)"
-          sleep 2
-          osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get {name, role description} of every UI element of window 1' 2>&1 | head -c 1500; echo
-          osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get value of every text field of window 1' 2>&1 | head -c 400; echo
+          for t in $(seq 1 30); do
+            n=$(osascript -e 'tell application "System Events" to count windows of process "SecurityAgent"' 2>&1)
+            echo "t=$t SecurityAgent windows: $n"
+            [ "$n" != "0" ] && ! echo "$n" | grep -q error && break
+            sleep 2
+          done
+          osascript -e 'tell application "System Events" to get {name, background only, visible} of every process whose name contains "Security" or name contains "authorization" or name contains "coreauth"' 2>&1 | head -c 600; echo
+          osascript -e 'tell application "System Events" to get name of every process whose (count of windows) > 0' 2>&1 | head -c 600; echo
+          ps -axo pid,user,comm | grep -iE "securityagent|authoriz|loginwindow|coreautha" | grep -v grep
           GHRM_U=ghrmauth GHRM_P="$pw" osascript -e 'tell application "System Events" to tell process "SecurityAgent"' -e 'set value of text field 1 of window 1 to (system attribute "GHRM_U")' -e 'set value of text field 2 of window 1 to (system attribute "GHRM_P")' -e 'click button "OK" of window 1' -e 'end tell' 2>&1; echo "answer exit=$?"
           sleep 5; cat /tmp/elev.out
