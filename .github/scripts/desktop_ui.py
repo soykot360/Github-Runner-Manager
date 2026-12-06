@@ -271,14 +271,17 @@ class Windows(UI):
 
     def tree(self):
         def build(control, depth):
-            role = self.ROLES.get(control.ControlTypeName, control.ControlTypeName)
-            if role == "text" and control.LocalizedControlType == "heading":
-                role = "heading"
-            node = Node(role, control.Name.strip(), control)
-            if depth < 80:
-                node.children = [build(child, depth + 1) for child in control.GetChildren()]
+            try:  # an element that is going away (a closing menu) refuses to answer; leave it out
+                role = self.ROLES.get(control.ControlTypeName, control.ControlTypeName)
+                if role == "text" and control.LocalizedControlType == "heading":
+                    role = "heading"
+                node = Node(role, control.Name.strip(), control)
+                children = control.GetChildren() if depth < 80 else []
+            except Exception:
+                return None
+            node.children = [c for c in (build(child, depth + 1) for child in children) if c]
             return node
-        return build(self.window(), 0)
+        return build(self.window(), 0) or Node("window", "", None)
 
     def press(self, node):
         control = node.ref

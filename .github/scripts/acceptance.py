@@ -727,18 +727,42 @@ try {
         self.note("Security controls dialog:\n" + redact(text[text.index("Security controls of"):][:2000]))
         self.ui.click("button", "Close")
 
+    def rate_limited(self, deadline):
+        """Release lookups carry no account, and shared hosted addresses use up GitHub's hourly limit for them.
+        The app names the reset time; wait for it once it is within the job's time, then the caller retries."""
+        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text())
+        if not found:
+            return False
+        now = time.gmtime()
+        wait = ((int(found.group(1)) * 60 + int(found.group(2))) - (now.tm_hour * 60 + now.tm_min)) % 1440 * 60 + 60
+        if time.monotonic() + wait > deadline:
+            raise Failed(f"GitHub's release lookup limit for this address resets in {wait // 60} minutes, after this job's time")
+        self.note(f"GitHub's release lookup limit for this address is used up; waiting {wait // 60} minutes for it to reset")
+        time.sleep(wait)
+        return True
+
+    def press_until(self, button, done, deadline):
+        """Press a dialog's button until done() holds, waiting out GitHub's rate limit in between."""
+        self.ui.click("button", button, timeout=300)
+        while not done():
+            if not self.rate_limited(deadline) and time.monotonic() > deadline:
+                raise Failed(f"{button} did not finish: {self.ui.text()[-800:]}")
+            if self.ui.find("button", button):
+                self.ui.click("button", button, timeout=300)
+            time.sleep(5)
+
     def desktop_versions(self):
         name = self.prefix + "t"
+        deadline = time.monotonic() + 3600
+        version = lambda: self.local(name)["record"]["runner_version"]
         self.desktop_menu(name, "Change runner version…")
         self.ui.fill("Version", OLDER)
-        self.ui.click("button", "Review")
-        self.ui.click("button", "Switch version", timeout=300)
-        for version, rollback in ((OLDER, False), (PINNED, True)):
-            if rollback:
-                self.desktop_menu(name, f"Roll back to {PINNED}…")
-                self.ui.click("button", "Roll back", timeout=300)
-            self.until(f"the record does not say {version}", lambda: self.local(name)["record"]["runner_version"] == version, 900)
-            self.github_version(name, version)
+        self.press_until("Review", lambda: (lambda b: b is not None and self.ui.enabled(b))(self.ui.find("button", "Switch version")), deadline)
+        self.press_until("Switch version", lambda: version() == OLDER, deadline)
+        self.github_version(name, OLDER)
+        self.desktop_menu(name, f"Roll back to {PINNED}…")
+        self.press_until("Roll back", lambda: version() == PINNED, deadline)
+        self.github_version(name, PINNED)
         self.job(name)
 
     def desktop_remove(self, name, token=False):

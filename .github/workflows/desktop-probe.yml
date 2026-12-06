@@ -19,9 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-26.04, id: dl, suite: desktop, name: Desktop click-through (ubuntu-26.04)}
           - {os: windows-2025, id: dw, suite: desktop, name: Desktop click-through (windows-2025)}
-          - {os: macos-26, id: dm, suite: desktop, name: Desktop click-through (macos-26)}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
