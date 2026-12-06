@@ -571,6 +571,151 @@ try {
         if "github" in tables or "runner" in tables:
             raise Failed("the outbound rules outlived the runner: " + tables)
 
+    # Roles, audit trail, key rotation, reconfigure, clone, fleet, bulk and monitoring (Linux)
+
+    def admin_json(self, *args):
+        _, out = self.run(*args, elevated=True)
+        return json.loads(out[out.index(next(c for c in out if c in "[{")):])
+
+    def as_user(self, user, *args):
+        """The CLI as another person, in a terminal, typing that person's password at sudo's prompt."""
+        password = self.people[user]
+        self.note(f"$ (as {user}) ghrunner {shlex.join(args)}")
+        done = subprocess.run(["sudo", "-n", "-u", user, "-H", "script", "-qec", shlex.join([self.cli, *args]), "/dev/null"],
+                              input=password + "\n", capture_output=True, text=True, timeout=600)
+        out = (done.stdout + done.stderr).replace("\r\n", "\n").replace(password, "[typed]")
+        self.note(out.rstrip() + f"\n(exit {done.returncode})")
+        return done.returncode, out
+
+    def ops_runner(self):
+        name = self.prefix + "o"
+        self.sudo("usermod", "-aG", "sudo", os.environ.get("USER") or "runner")  # an administrator the usual Ubuntu way
+        self.add(name, f"https://github.com/{self.repo}")
+        self.wait_online(name)
+
+    def roles(self):
+        """An operator controls every runner but cannot hand out roles; a viewer changes nothing; both are audited."""
+        name = self.prefix + "o"
+        self.people = {}
+        for person in ("ghrmop", "ghrmview"):
+            self.people[person] = "Pw-" + os.urandom(12).hex()
+            self.sudo("useradd", "-m", "-s", "/bin/bash", person)
+            subprocess.run(["sudo", "-n", "chpasswd"], input=f"{person}:{self.people[person]}\n", text=True,
+                           check=True, capture_output=True)
+        self.run("access", "grant", "operator", "--user", "ghrmop", elevated=True)
+        self.run("access", "grant", "viewer", "--user", "ghrmview", elevated=True)
+        rules = self.sudo("cat", "/etc/sudoers.d/github-runner-manager")
+        self.sudo("visudo", "-cf", "/etc/sudoers.d/github-runner-manager")
+        uid = lambda user: self.sudo("id", "-u", user).strip()
+        if f"#{uid('ghrmop')} ALL=(root)" not in rules or f"#{uid('ghrmview')}" in rules:
+            raise Failed("the sudoers rule does not match the roles:\n" + rules)
+        code, _ = self.as_user("ghrmop", "runner", "restart", name)
+        if code != 0:
+            raise Failed("the operator could not restart another person's runner")
+        code, out = self.as_user("ghrmop", "access", "grant", "admin", "--user", "ghrmop")
+        if code == 0 or "role does not allow access" not in out:
+            raise Failed("the operator could grant itself a role")
+        code, _ = self.as_user("ghrmview", "runner", "stop", name)
+        if code == 0 or not self.local(name)["service"]["running"]:
+            raise Failed("the viewer could stop a runner")
+        entries = self.admin_json("audit", "list")
+        entries = entries.get("entries", entries) if isinstance(entries, dict) else entries
+        mine = [(e["actor"], e["op"], e["result"]) for e in entries if e.get("actor") == "ghrmop"]
+        if ("ghrmop", "control", "ok") not in mine or ("ghrmop", "access", "failed") not in mine:
+            raise Failed(f"the audit trail misses the operator's restart or refusal: {mine}")
+        for person, role in (("ghrmop", "operator"), ("ghrmview", "viewer")):
+            self.run("access", "revoke", role, "--user", person, elevated=True)
+        code, _ = self.as_user("ghrmop", "runner", "restart", name)
+        if code == 0:
+            raise Failed("the operator kept control after the role was revoked")
+
+    def audit_tamper(self):
+        """audit verify passes, fails on an edited entry, and passes again once the entry is restored."""
+        log = "/opt/github-runner-manager/state/journal/audit/audit.log"
+        self.run("audit", "verify", elevated=True)
+        self.sudo("cp", "-p", log, log + ".orig")
+        self.sudo("sed", "-i", '1s/"result":"ok"/"result":"failed"/', log)
+        code, _ = self.run("audit", "verify", elevated=True, check=False)
+        self.sudo("mv", log + ".orig", log)
+        if code == 0:
+            raise Failed("audit verify accepted an edited entry")
+        self.run("audit", "verify", elevated=True)
+
+    def key_rotation(self):
+        self.run("backup", "rotate-key")
+        self.json("account", "verify", "--account", self.account)
+        self.run("database", "check")
+
+    def reconfigure_clone(self):
+        """Reconfigure grants a folder in place and takes it back exactly; a clone copies the settings."""
+        name, clone = self.prefix + "o", self.prefix + "c"
+        folder, secret = "/srv/ghrm-op-read", "/srv/ghrm-op-secret"
+        for f in (folder, secret):
+            self.sudo("install", "-d", "-m", "700", f)
+            self.sudo("sh", "-c", f"echo data > {f}/file")
+        before = self.sudo("getfacl", "-p", folder, secret)
+        self.run("runner", "reconfigure", name, "--read", folder, elevated=True)
+        user = self.local(name)["record"]["request"]["user"]
+        self.wait_online(name)
+        self.job(name, expect_user=user, read=folder, denied=secret)
+        self.created.append(clone)
+        self.run("runner", "clone", name, "--name", clone, "--yes", elevated=True)
+        cloned = self.local(clone)["record"]["request"]
+        if cloned["user"] == user or cloned.get("folders") != [{"path": folder, "access": "read"}]:
+            raise Failed(f"the clone did not get its own user and the source's folders: {cloned}")
+        self.wait_online(clone)
+        self.job(clone, expect_user=cloned["user"], read=folder, denied=secret)
+        self.ops_before = before
+
+    def bulk_and_monitor(self):
+        names = [self.prefix + "o", self.prefix + "c"]
+        self.run("runner", "bulk", "stop", *names, elevated=True)
+        if any(self.local(n)["service"]["running"] for n in names):
+            raise Failed("bulk stop left a runner running")
+        code, out = self.run("monitor", "--fail-on-alert", check=False)
+        alerts = json.loads(out[out.index("{"):])["alerts"]
+        if code == 0 or not all(any(n in a["name"] + a["detail"] for a in alerts) for n in names):
+            raise Failed(f"monitor did not alert on the stopped runners: {alerts}")
+        self.run("runner", "bulk", "start", "--all", elevated=True)
+        for n in names:
+            self.wait_online(n)
+        report = self.json("monitor", "--github", "--account", self.account)
+        stale = [a for a in report["alerts"] if any(n in a["name"] + a["detail"] for n in names)]
+        if stale:
+            raise Failed(f"monitor still alerts on started runners: {stale}")
+
+    def fleet(self):
+        """Export plans as unchanged; dropping the clone with prune plans and applies exactly its removal."""
+        name, clone = self.prefix + "o", self.prefix + "c"
+        folder = Path(tempfile.mkdtemp(prefix="fleet-"))
+        _, out = self.run("fleet", "export")
+        exported = json.loads(out[out.index("{"):])
+        (folder / "same.json").write_text(json.dumps(exported))
+        plan = self.json("fleet", "plan", str(folder / "same.json"))
+        if any(c["action"] != "unchanged" for c in plan if c["runner"] in (name, clone)):
+            raise Failed(f"an exported fleet does not plan as unchanged: {plan}")
+        exported["runners"] = [r for r in exported["runners"] if r["name"] != clone]
+        exported["prune"] = True
+        (folder / "pruned.json").write_text(json.dumps(exported))
+        plan = self.json("fleet", "plan", str(folder / "pruned.json"))
+        actions = {c["runner"]: c["action"] for c in plan if c["runner"] in (name, clone)}
+        if actions != {name: "unchanged", clone: "remove"}:
+            raise Failed(f"pruning plans {actions}")
+        self.run("fleet", "apply", str(folder / "pruned.json"), "--yes", elevated=True)
+        self.created.remove(clone)
+        if any(s["record"]["request"]["name"] == clone for s in self.json("runner", "list")):
+            raise Failed("fleet apply left the pruned runner")
+        if clone in self.github_runners():
+            raise Failed("fleet apply left the pruned runner registered on GitHub")
+
+    def ops_removal(self):
+        name = self.prefix + "o"
+        self.run("runner", "reconfigure", name, "--no-folders", elevated=True)
+        after = self.sudo("getfacl", "-p", "/srv/ghrm-op-read", "/srv/ghrm-op-secret")
+        if after != self.ops_before:
+            raise Failed("folder permissions differ after reconfigure --no-folders:\n" + self.ops_before + "\n---\n" + after)
+        self.remove(name)
+
     # Desktop click-through: the installed app, driven through the platform's accessibility API.
     # A throwaway folder pair proves the grant on every platform; both runners are removed in the app.
 
@@ -830,7 +975,8 @@ def main():
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
     parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
     parser.add_argument("--evidence", required=True)
-    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared", "desktop"], default="native")
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared", "desktop", "operations"],
+                        default="native")
     parser.add_argument("--desktop", help="the installed Desktop app's executable (desktop suite)")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,11}", args.prefix):
@@ -872,6 +1018,15 @@ def main():
             d.step("SSH and SFTP are denied to the runner user", d.ssh_denied)
             if d.step("An unreadable peer journal stops removal; the encrypted backup restores it", d.journal_fails_closed):
                 d.step("Removing one runner keeps what the other needs; the last restores everything", d.shared_removal)
+    elif ok and args.suite == "operations":
+        if d.step("A runner for the operations", d.ops_runner):
+            d.step("Roles: an operator controls, cannot grant itself more, a viewer changes nothing; all audited", d.roles)
+            d.step("The audit trail detects an edited entry", d.audit_tamper)
+            d.step("Rotating the account database key keeps the account working", d.key_rotation)
+            if d.step("Reconfigure grants a folder in place; clone copies the settings", d.reconfigure_clone):
+                d.step("Bulk stop and start; monitoring alerts on stopped runners only", d.bulk_and_monitor)
+                d.step("Fleet: export plans unchanged; prune removes exactly the dropped runner", d.fleet)
+                d.step("Reconfigure takes the folder back exactly; removal", d.ops_removal)
     elif ok:
         d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
     d.step("Cleanup", d.cleanup)
