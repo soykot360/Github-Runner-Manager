@@ -473,9 +473,10 @@ class Driver:
                 raise Failed(f"{cmd[0]} logged in as {user}")
             if "Server accepts key" in done.stderr:
                 raise Failed(f"sshd accepted {user}'s key; the denial came from somewhere else than the manager's policy")
-        effective = self.sudo("sshd", "-T", "-C", f"user={user},host=localhost,addr=127.0.0.1")
-        policy = [l for l in effective.splitlines() if l.startswith("denygroups")]
-        self.note("sshd -T: " + "; ".join(policy))
+        # The system daemon, as the product checks it. OpenSSH 10 (macOS 26 on Apple Silicon) prints keys capitalized.
+        effective = self.sudo("/usr/sbin/sshd", "-T", "-C", f"user={user},host=localhost,addr=127.0.0.1")
+        policy = [l for l in effective.splitlines() if l.lower().startswith("denygroups")]
+        self.note("/usr/sbin/sshd -T: " + ("; ".join(policy) or f"no denygroups in {len(effective.splitlines())} lines"))
         if not any("ghrm-nologin" in l for l in policy):
             raise Failed("sshd's effective configuration does not deny the manager's group")
         if sys.platform.startswith("linux"):
@@ -744,8 +745,20 @@ try {
         if sys.platform == "win32":
             os.makedirs(path, exist_ok=True)
             Path(path, "file").write_text("data")
-            subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F"],
-                           check=True, capture_output=True)
+            # A protected ACL with only Administrators and SYSTEM, read back: on Windows 11 `icacls /inheritance:r`
+            # left Authenticated Users with Modify, which made every folder test meaningless.
+            script = (
+                "$acl = New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true, $false); "
+                "foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') { $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("
+                "(New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))) }; "
+                "Set-Acl -LiteralPath $env:GHRM_PATH -AclObject $acl; "
+                "(Get-Acl -LiteralPath $env:GHRM_PATH).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }")
+            done = subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "GHRM_PATH": path},
+                                  capture_output=True, text=True, check=True)
+            sids = set(done.stdout.split())
+            self.note(f"# fixture: {path} allows only {sorted(sids)}")
+            if sids != {"S-1-5-32-544", "S-1-5-18"}:
+                raise Failed(f"fixture: {path} still allows {sorted(sids)}")
         else:
             self.sudo("install", "-d", "-m", "700", path)
             self.sudo("sh", "-c", f"echo data > {path}/file")
@@ -903,27 +916,27 @@ try {
         if not found:
             return False
         now = time.gmtime()
-        wait = ((int(found.group(1)) * 60 + int(found.group(2))) - (now.tm_hour * 60 + now.tm_min)) % 1440 * 60 + 60
+        minutes = ((int(found.group(1)) * 60 + int(found.group(2))) - (now.tm_hour * 60 + now.tm_min)) % 1440
+        if minutes > 90:  # GitHub resets hourly: a time this far off has passed, and the message is from the last try
+            minutes = 0
+        wait = minutes * 60 + 60
         if time.monotonic() + wait > deadline:
             raise Failed(f"GitHub's release lookup limit for this address resets in {wait // 60} minutes, after this job's time")
         self.note(f"GitHub's release lookup limit for this address is used up; waiting {wait // 60} minutes for it to reset")
         time.sleep(wait)
         return True
 
-    def press_until(self, button, done, deadline):
-        """Press a dialog's button until done() holds, waiting out GitHub's rate limit in between."""
+    def press_until(self, button, done, deadline, timeout=900):
+        """Press a dialog's button once and wait until done() holds. Press it again only after GitHub's named
+        rate limit has reset; anything else that keeps done() from holding fails with what the dialog shows."""
         self.ui.click("button", button, timeout=300)
-        presses = 1
+        give_up = min(deadline, time.monotonic() + timeout)
         while not done():
-            waited = self.rate_limited(deadline)
-            if time.monotonic() > deadline:
-                raise Failed(f"{button} did not finish: {self.ui.text()[-800:]}")
-            if self.ui.find("button", button):  # the dialog is back at its button: an error or a retry
-                if not waited and presses >= 3:
-                    raise Failed(f"{button} was pressed {presses} times without effect; the app shows: {self.ui.text()[-1200:]}")
-                self.note(f"# {button} again; the app shows: {redact(self.ui.text()[-600:])}")
+            if self.rate_limited(deadline):
                 self.ui.click("button", button, timeout=300)
-                presses += 1
+                give_up = min(deadline, time.monotonic() + timeout)
+            elif time.monotonic() > give_up:
+                raise Failed(f"{button} did not finish; the app shows: {self.ui.text()[-1200:]}")
             time.sleep(5)
 
     def desktop_versions(self):
@@ -1000,6 +1013,9 @@ try {
 
 
 def main():
+    # The app's text has arrows and quotes that Windows' default console code page cannot print.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--cli", required=True)
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
