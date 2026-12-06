@@ -265,8 +265,11 @@ class Windows(UI):
 
     def window(self):
         for control in self.auto.GetRootControl().GetChildren():
-            if control.ProcessId == self.pid and control.ControlTypeName == "WindowControl":
-                return control
+            try:
+                if control.ProcessId == self.pid and control.ControlTypeName == "WindowControl":
+                    return control
+            except Exception:  # a window closing while the desktop is read
+                continue
         raise NotFound(f"process {self.pid} has no window")
 
     def tree(self):
@@ -284,7 +287,7 @@ class Windows(UI):
         return build(self.window(), 0) or Node("window", "", None)
 
     def press(self, node):
-        control = node.ref
+        control, errors = node.ref, []
         for pattern, act in ((self.auto.PatternId.InvokePattern, lambda p: p.Invoke()),
                              (self.auto.PatternId.SelectionItemPattern, lambda p: p.Select()),
                              (self.auto.PatternId.TogglePattern, lambda p: p.Toggle()),
@@ -294,9 +297,13 @@ class Windows(UI):
                 if found:
                     act(found)
                     return
-            except Exception:  # Chromium can refuse one pattern (EVENT_E_ALL_SUBSCRIBERS_FAILED) and take the next
-                continue
-        control.Click(simulateMove=False)
+            except Exception as err:  # Chromium can refuse one pattern (EVENT_E_ALL_SUBSCRIBERS_FAILED) and take the next
+                errors.append(f"{pattern}: {err}")
+        try:
+            self.window().SetFocus()
+            control.Click(simulateMove=False)
+        except Exception as err:
+            raise NotFound(f"pressing {node.role} {node.name!r} failed: {errors + [f'click: {err}']}") from err
 
     def type_into(self, node, text):
         node.ref.SetFocus()

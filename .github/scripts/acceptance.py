@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 
@@ -105,6 +106,8 @@ class Driver:
         try:
             fn(*args)
         except Exception as err:  # every step reports, then the run fails as a whole
+            if not isinstance(err, Failed):  # an unexpected error: where it came from
+                self.note(redact(traceback.format_exc()))
             self.results.append((name, "FAIL", redact(str(err))))
             self.note(f"--- FAIL {name}: {redact(str(err))}")
             return False
