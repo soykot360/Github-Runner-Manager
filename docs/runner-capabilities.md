@@ -107,7 +107,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Workflow runs | List runs by status, dispatch a `workflow_dispatch` workflow with inputs, cancel, re-run (all or failed jobs) | Operations › Workflows | `ghrunner workflow runs\|dispatch\|cancel\|rerun` | Account with Actions read/write | Yes | Yes | Yes | Go (fake API; invalid names never reach GitHub); dispatch live on every acceptance host |
 | Toolchains | Node.js, Python (actions/python-versions), Go, Java (Temurin), .NET SDK from their publishers, verified against the publisher's SHA-256/SHA-512; one read-only shared copy, linked into each runner's tool cache (or a writable copy) as the runner user, with the `.complete` marker setup-* actions look for; proven by running the tool as the runner user; side-by-side versions, pins, update beside the current version, rollback, repair (re-download and verify), remove and purge; history | Operations › Toolchains | `ghrunner toolchain versions\|list\|install\|update\|pin\|remove\|rollback\|repair` | OS authorization (own runners; --all needs administrator or admin role) | Yes (Python: Ubuntu only) | Yes | Yes (junctions) | Go (engine, extraction safety, attach scripts), catalogs against the real publishers, a real Node.js download run; Live (`setup-node` used the installed Node on every acceptance host); Playwright with a mocked backend |
 | Audit | Hash-chained trail of every helper change and refusal (who, when, what, result); verify detects edited, missing or reordered entries; export as JSON Lines | Operations › Audit and roles | `ghrunner audit list\|verify\|export FILE` | OS authorization (administrators, admin or auditor role) | Yes | Yes | Yes | Go (chain, tamper detection, refusals recorded) |
-| State backup | Runner journals (settings, created resources, replaced folder access) and roles; checksummed; restore only fills in missing journals for runners still installed | — | `ghrunner backup runners FILE`, `ghrunner backup restore-runners FILE` | OS authorization (administrators, admin role) | Yes | Yes | Yes | Go (round trip, no overwrite, not-installed skip, tamper refusal) |
+| State backup | Runner journals (settings, created resources), roles, saved folder permissions and recorded OS rights; encrypted and authenticated (Argon2id, AES-256-GCM), at most 8 MiB; every entry validated before anything is applied; restore only fills in missing journals for runners still installed whose owner is here; version 1 (checksummed) files still read | Operations › Audit and roles › Back up / Restore runner state | `ghrunner backup runners FILE`, `ghrunner backup restore-runners FILE` | OS authorization (administrators, admin role) | Yes | Yes | Yes | Go (round trip, wrong passphrase, tampering, null and invalid entries, version 1 migration, interrupted restore, restore then exact ACL cleanup, helper transport limit); Playwright (Desktop dialog) |
 | Roles | admin, operator, auditor, viewer for OS users or groups, enforced by the helper; without a role people manage only their own runners; non-administrators get a sudo rule for the helper alone | Operations › Audit and roles | `ghrunner access list\|grant\|revoke ROLE --user U\|--group G` | OS authorization | sudoers.d rule checked by visudo | sudoers.d rule | Administrators only | Go (scoping, refusals), visudo syntax |
 | Jobs | Recent jobs a runner ran in a repository | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
 
@@ -126,9 +126,9 @@ rotate-key) show the request and send nothing. Shell completion
 (`ghrunner completion bash|zsh|fish|powershell`) completes commands, flags,
 managed runner names and toolchain names.
 
-Desktop and CLI differences: saving and restoring runner state
-(`ghrunner backup runners|restore-runners`), CSV output, `--watch` and
-`--fail-on-alert` for monitoring, `doctor` and completion are CLI only. The
+Desktop and CLI differences: CSV output, `--watch` and `--fail-on-alert` for
+monitoring, `doctor` and completion are CLI only, because they serve scripts
+and terminals. The
 Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
 
 ## Unsupported or limited

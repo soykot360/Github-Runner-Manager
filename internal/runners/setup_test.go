@@ -37,6 +37,8 @@ type fakeHost struct {
 	dockerAdds int
 	deleteErr  error
 	released   []string // ReleaseRights calls, by user
+	snapshot   func(path string) ACLSnapshot
+	restored   map[string]ACLSnapshot // RestoreACL calls: path: prior
 }
 
 func newFake() *fakeHost {
@@ -62,8 +64,11 @@ func (f *fakeHost) DeleteUser(a Account) error {
 	return nil
 }
 func (f *fakeHost) UserProblems(context.Context, Account) []string { return nil }
-func (f *fakeHost) SnapshotACL(string, Account, bool) (ACLSnapshot, error) {
+func (f *fakeHost) SnapshotACL(p string, _ Account, _ bool) (ACLSnapshot, error) {
 	f.snapshots++
+	if f.snapshot != nil {
+		return f.snapshot(p), nil
+	}
 	return ACLSnapshot{}, nil
 }
 func (f *fakeHost) Grant(p string, _ Account, access string, _ ACLSnapshot) error {
@@ -73,8 +78,12 @@ func (f *fakeHost) Grant(p string, _ Account, access string, _ ACLSnapshot) erro
 	f.grants[p] = access
 	return nil
 }
-func (f *fakeHost) RestoreACL(p string, _ Account, _ ACLSnapshot) error {
+func (f *fakeHost) RestoreACL(p string, _ Account, prior ACLSnapshot) error {
 	delete(f.grants, p)
+	if f.restored == nil {
+		f.restored = map[string]ACLSnapshot{}
+	}
+	f.restored[p] = prior
 	return nil
 }
 func (f *fakeHost) EnableRootless(_ context.Context, a Account) (RootlessState, error) {

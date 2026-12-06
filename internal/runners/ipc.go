@@ -47,8 +47,9 @@ type message struct {
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
 const helperProtocol = 5
 
-// maxRequest bounds a helper request; the largest real one is a few kilobytes.
-const maxRequest = 1 << 20
+// maxRequest bounds a helper request. Most are a few kilobytes; a runner
+// state restore carries the whole backup (at most MaxStateBackup).
+const maxRequest = 16 << 20
 
 // HelperCommand builds the command line that starts this binary as the helper.
 // The CLI and Desktop entry points each set it to their own hidden flag.

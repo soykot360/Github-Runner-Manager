@@ -17,8 +17,8 @@ rest, then set the runners up again:
 
 1. On the old computer: `ghrunner backup create profiles.grmbackup`
    (encrypted accounts) and `ghrunner fleet export > fleet.json` (runner
-   settings). `ghrunner backup runners state.json` keeps journals and roles
-   for reference.
+   settings). `ghrunner backup runners state.grmstate` keeps journals, roles
+   and saved permissions, encrypted, for reference.
 2. On the new computer: `ghrunner backup restore profiles.grmbackup`, then
    `ghrunner fleet plan fleet.json` and `ghrunner fleet apply fleet.json`.
    Review paths in the file first: workspaces and shared folders must exist.

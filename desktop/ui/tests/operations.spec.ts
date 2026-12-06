@@ -33,6 +33,36 @@ test('memory the system did not report is shown as not available, not as 0 bytes
   await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
 });
 
+test('runner state backup asks for a confirmed passphrase and restore shows each runner', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, {
+    RunnerState: (args) => {
+      calls.push(args);
+      return args[1] ? { path: '/tmp/s.grmstate', report: { format: 'ghrunner-state/2', restored: ['build-01'], skipped: { 'build-02': 'not installed on this computer; set it up again' }, access_policy: 'kept' } }
+        : { path: '/tmp/s.grmstate', runners: 2 };
+    },
+  });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await page.getByRole('tab', { name: 'Audit and roles' }).click();
+  await page.getByRole('button', { name: 'Back up runner state' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Back up runner state' });
+  await dialog.getByLabel('Backup passphrase', { exact: true }).fill('a long passphrase');
+  await dialog.getByLabel('Confirm passphrase').fill('a long passphrasX');
+  await expect(dialog.getByRole('button', { name: 'Choose file' })).toBeDisabled();
+  await dialog.getByLabel('Confirm passphrase').fill('a long passphrase');
+  await dialog.getByRole('button', { name: 'Choose file' }).click();
+  await expect(page.getByText('Saved an encrypted backup of 2 runners')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore runner state' }).click();
+  dialog = page.getByRole('dialog', { name: 'Restore runner state' });
+  await dialog.getByLabel('Backup passphrase', { exact: true }).fill('a long passphrase');
+  await dialog.getByRole('button', { name: 'Choose file' }).click();
+  const table = page.getByRole('table', { name: 'Restore result' });
+  await expect(table.getByRole('row', { name: /build-01/ })).toContainText('Restored');
+  await expect(table.getByRole('row', { name: /build-02/ })).toContainText('not installed');
+  expect(calls).toEqual([['a long passphrase', false], ['a long passphrase', true]]);
+});
+
 test('a fleet plan with a conflict cannot be applied', async ({ page }) => {
   await mockBackend(page, {
     PlanFleet: () => [{ runner: 'build-01', action: 'add', detail: 'set up on https://github.com/acme' }, { runner: 'linux-build-01', action: 'conflict', detail: 'the user differs' }],

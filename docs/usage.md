@@ -95,14 +95,23 @@ GitHub permissions each needs, and what Windows and macOS support.
   the local account database with a new random key and replace the key in the
   OS vault. Tokens and existing backups are unaffected. An interrupted rotation
   finishes the next time the database opens.
-- Use `ghrunner backup runners state.json` (administrator) to save what the
-  manager knows about the runners on this computer: each runner's journal
-  (settings, what setup created, the folder access it replaced) and the roles.
-  The file holds no secrets and carries a checksum. `ghrunner backup
-  restore-runners state.json` brings back only journals that are missing here
-  for runners still installed here, and the roles when none are set; it never
-  replaces live state. Runner registrations are not in the backup: a runner
-  lost with its computer is set up again.
+- Use `ghrunner backup runners state.grmstate` (administrator), or **Back up
+  runner state** under Operations › Audit and roles, to save what the manager
+  knows about the runners on this computer: each runner's journal (settings,
+  what setup created), the roles, the folder permissions setup replaced and
+  the OS rights it added. The file is encrypted and authenticated with a
+  passphrase (Argon2id and AES-256-GCM, as profile backups) and holds no
+  registration credentials. `ghrunner backup restore-runners state.grmstate`
+  checks every entry first and brings back only journals that are missing
+  here, for runners still installed here whose owner is an account here, with
+  the saved permissions they need, and the roles when none are set; it never
+  replaces live state. A restore that stops partway is finished by running it
+  again. Version 1 backups (`state.json`, checksummed, unencrypted) are still
+  read without a passphrase; a runner whose saved permissions are no longer on
+  this computer is skipped, because its removal could not undo its grants.
+  A backup is at most 8 MiB, so anything that can be saved can be restored
+  through the helper. Runner registrations are not in the backup: a runner lost
+  with its computer is set up again.
 - In the desktop app, **Operations** holds the same tools: health, alerts,
   bulk changes and preflight; reconfigure, clone, adopt and JIT runners;
   toolchains; fleet plan and apply; workflow runs; the audit trail and roles.

@@ -1,11 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Button, Checkbox, InlineLoading, InlineNotification, NumberInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
+  Button, Checkbox, InlineLoading, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
 } from '@carbon/react';
 import { api } from './backend';
 import type {
-  Account, AccessView, AdoptCandidate, Check, FleetChange, Health, LocalRunner, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
+  Account, AccessView, AdoptCandidate, Check, FleetChange, Health, LocalRunner, RestoreReport, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
 } from './backend';
 import { StepList, useProgress } from './Runners';
 import { Dialog, EmptyState, ErrorNotice, message } from './ui';
@@ -433,7 +433,59 @@ function AuditPanel() {
     <TextInput id="role-name" labelText="User or group name" value={who} onChange={(event) => setWho(event.target.value)} />
     <Button size="sm" disabled={!who.trim() || !!op.busy} onClick={() => change('grant')}>Grant role</Button>
     <Status {...op} />
+    <RunnerStateBackup />
   </section>;
+}
+
+// Saves or restores the runner journals, roles and saved folder permissions
+// as an encrypted file; restoring fills in only journals missing here.
+function RunnerStateBackup() {
+  const op = useOperation();
+  const [mode, setMode] = useState<'save' | 'restore'>();
+  const [passphrase, setPassphrase] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState('');
+  const [report, setReport] = useState<RestoreReport>();
+  const restore = mode === 'restore';
+  const bytes = new TextEncoder().encode(passphrase).length;
+  const valid = bytes >= 14 && bytes <= 1024;
+  const ready = restore ? bytes === 0 || valid : valid && passphrase === confirm;
+  const close = () => { setMode(undefined); setPassphrase(''); setConfirm(''); };
+  const submit = () => {
+    const secret = passphrase;
+    close();
+    setNotice('');
+    setReport(undefined);
+    void op.run(restore ? 'Restoring runner state…' : 'Saving runner state…', async () => {
+      const result = await api.runnerState(secret, restore);
+      if (!result.path) return;
+      if (restore) setReport(result.report);
+      else setNotice(`Saved an encrypted backup of ${result.runners ?? 0} runners to ${result.path}.`);
+    });
+  };
+  return <>
+    <h3 className="section-heading">Runner state backup</h3>
+    <p>Saves the runner journals, roles, the folder permissions setup replaced and the rights it added, encrypted with a passphrase. No registration credentials are included. Restoring brings back only journals that are missing here, for runners still installed, so removal can undo exactly what setup changed.</p>
+    <div className="button-row">
+      <Button size="sm" kind="secondary" disabled={!!op.busy} onClick={() => setMode('save')}>Back up runner state</Button>
+      <Button size="sm" kind="tertiary" disabled={!!op.busy} onClick={() => setMode('restore')}>Restore runner state</Button>
+    </div>
+    {notice && <p role="status" className="feedback">{notice}</p>}
+    {report && <SimpleTable title="Restore result" headers={['Runner', 'Result']} empty="The backup holds no runners."
+      rows={[...(report.restored ?? []).map((name) => [name, 'Restored']), ...Object.entries(report.skipped ?? {}).map(([name, why]) => [name, 'Skipped: ' + why])]} />}
+    {report && <p role="status" className="feedback">Roles: {report.access_policy}.{report.format === 'ghrunner-state/1' ? ' This was a version 1 backup; make a new one.' : ''}</p>}
+    {mode && <Dialog size="sm" modalHeading={restore ? 'Restore runner state' : 'Back up runner state'} primaryButtonText="Choose file"
+      secondaryButtonText="Cancel" primaryButtonDisabled={!ready} onRequestClose={close} onRequestSubmit={submit}>
+      <div className="stack">
+        <PasswordInput id="state-passphrase" labelText="Backup passphrase" data-modal-primary-focus
+          helperText={restore ? 'Leave empty only for a version 1 backup, which was not encrypted.' : 'Use 14 to 1,024 UTF-8 bytes.'}
+          autoComplete={restore ? 'current-password' : 'new-password'} value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+        {!restore && <PasswordInput id="state-confirm" labelText="Confirm passphrase" autoComplete="new-password" value={confirm}
+          invalid={confirm !== '' && confirm !== passphrase} invalidText="Passphrases don’t match." onChange={(event) => setConfirm(event.target.value)} />}
+      </div>
+    </Dialog>}
+    <Status {...op} />
+  </>;
 }
 
 export function Operations({ profiles, profile, setProfile }: Props & { setProfile: (id: string) => void }) {
