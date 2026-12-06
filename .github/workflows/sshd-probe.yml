@@ -5,56 +5,26 @@ on:
 permissions: {}
 jobs:
   win:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-11-arm, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    runs-on: windows-11-arm
+    timeout-minutes: 10
     steps:
       - shell: powershell
         run: |
-          $d = 'C:\ghrm-probe-denied'
-          New-Item -ItemType Directory $d | Out-Null; Set-Content "$d\file" data
-          try {
-            $acl = Get-Acl -LiteralPath $d
-            $acl.SetAccessRuleProtection($true, $false)
-            foreach ($r in @($acl.Access)) { [void]$acl.RemoveAccessRuleSpecific($r) }
-            foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') { $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))) }
-            Set-Acl -LiteralPath $d -AclObject $acl
-            "set-acl ok"
-          } catch { "set-acl failed: $_" }
-          (Get-Acl -LiteralPath $d).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value + ' ' + $_.FileSystemRights }
-          $pw = 'Pw-' + [guid]::NewGuid().ToString('N') + '!a'; $secure = ConvertTo-SecureString $pw -AsPlainText -Force
-          New-LocalUser -Name ghrmprobe -Password $secure | Out-Null
-          $cred = [pscredential]::new('ghrmprobe', $secure); $out = Join-Path $env:RUNNER_TEMP 'as-user.txt'
-          Start-Process powershell -Credential $cred -ArgumentList '-NoProfile','-Command',"try { Get-ChildItem -LiteralPath '$d' -ErrorAction Stop | Out-Null; 'denied-folder=READABLE' } catch { 'denied-folder=denied' } *> '$out'" -Wait -WorkingDirectory C:\ -LoadUserProfile
-          Get-Content $out
           Add-Type -AssemblyName UIAutomationClient
           $root = [System.Windows.Automation.AutomationElement]::RootElement
           foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
             $p = Get-Process -Id $w.Current.ProcessId -ErrorAction SilentlyContinue
             "window '$($w.Current.Name)' class=$($w.Current.ClassName) process=$($p.ProcessName) pid=$($w.Current.ProcessId)"
           }
+          $f = [System.Windows.Automation.AutomationElement]::FocusedElement
+          if ($f) { "focused '$($f.Current.Name)' process=$((Get-Process -Id $f.Current.ProcessId).ProcessName)" }
   mac:
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - run: |
-          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install --only-binary=:all: pyobjc-framework-ApplicationServices==13.1
-          ( osascript -e 'do shell script "id -u" with administrator privileges' > /tmp/elev.out 2>&1; echo "elevated exit=$?" >> /tmp/elev.out ) &
-          for i in $(seq 1 30); do pgrep -x SecurityAgent >/dev/null && break; sleep 1; done; sleep 3
-          /tmp/v/bin/python - <<'PY'
-          import subprocess, ApplicationServices as ax
-          pid = int(subprocess.check_output(["pgrep", "-x", "SecurityAgent"]).split()[0])
-          print("trusted", ax.AXIsProcessTrusted())
-          app = ax.AXUIElementCreateApplication(pid)
-          for attr in ("AXWindows", "AXChildren", "AXFocusedWindow"):
-              err, v = ax.AXUIElementCopyAttributeValue(app, attr, None)
-              print(attr, err, v if not isinstance(v, (list, tuple)) else len(v))
-          import Quartz
-          for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID):
-              if w.get("kCGWindowOwnerName") in ("SecurityAgent", "loginwindow", "osascript") or "uthor" in str(w.get("kCGWindowName")):
-                  print("cg", w.get("kCGWindowOwnerName"), w.get("kCGWindowOwnerPID"), w.get("kCGWindowName"), w.get("kCGWindowLayer"))
-          PY
-          pkill -x SecurityAgent || true; sleep 2; cat /tmp/elev.out
+          sudo security authorizationdb read system.privilege.admin > /tmp/right.plist 2>/dev/null; echo "read exit=$?"
+          sudo security authorizationdb write system.privilege.admin allow; echo "write exit=$?"
+          osascript -e 'do shell script "id -u" with administrator privileges'; echo "elevated exit=$?"
+          sudo security authorizationdb write system.privilege.admin < /tmp/right.plist; echo "restore exit=$?"
+          sudo security authorizationdb read system.privilege.admin 2>/dev/null | grep -A1 "<key>rule</key>\|<key>class</key>" | head -6
