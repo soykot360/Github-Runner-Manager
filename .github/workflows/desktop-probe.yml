@@ -1,0 +1,103 @@
+name: Desktop automation probe
+on:
+  push:
+    branches: ["probe/desktop"]
+permissions: {}
+env:
+  BUILD_RUN: "47583265638"
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions: {actions: read}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: preview-binaries-windows-2025, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
+      - name: WebView2 remote debugging on the installed app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "$env:RUNNER_TEMP/packages/ghrunner-desktop_*_windows_*.exe" | Select-Object -First 1
+          Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe"
+          Test-Path $exe
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          $app = Start-Process -FilePath $exe -PassThru
+          $ok = $false
+          foreach ($i in 1..60) { try { $j = Invoke-RestMethod http://127.0.0.1:9222/json/list; if ($j) { $ok = $true; break } } catch {}; Start-Sleep 1 }
+          "CDP=$ok"; $j | ConvertTo-Json -Depth 3
+          mkdir "$env:RUNNER_TEMP\pw" | Out-Null; cd "$env:RUNNER_TEMP\pw"
+          npm init -y | Out-Null; npm i --no-audit --no-fund playwright-core@1.65.2 | Out-Null
+          @'
+          const { chromium } = require('playwright-core');
+          (async () => {
+            const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
+            const page = b.contexts()[0].pages()[0];
+            await page.waitForSelector('main h1', { timeout: 30000 });
+            console.log('H1=' + await page.textContent('main h1'));
+            console.log('BUTTONS=' + (await page.getByRole('button').allTextContents()).slice(0, 12).join(' | '));
+            await page.screenshot({ path: process.env.RUNNER_TEMP + '/win.png' });
+            await b.close();
+          })().catch((e) => { console.error('PW_FAIL ' + e); process.exit(1); });
+          '@ | Set-Content probe.js
+          node probe.js
+          Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: {name: probe-windows, path: "${{ runner.temp }}/win.png", if-no-files-found: ignore}
+  linux:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions: {actions: read}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: preview-binaries-ubuntu-26.04, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
+      - name: AT-SPI tree of the installed app under Xvfb
+        run: |
+          set +e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb at-spi2-core python3-pyatspi gnome-keyring dbus-x11 "$RUNNER_TEMP"/packages/ghrunner-desktop_*.deb >/dev/null
+          cat > "$RUNNER_TEMP/tree.py" <<'PY'
+          import pyatspi, sys, time
+          def walk(node, depth, out):
+              if depth > 40 or len(out) > 400: return
+              try:
+                  name, role = node.name, node.getRoleName()
+              except Exception: return
+              if name: out.append("  " * min(depth, 20) + f"{role}: {name[:60]}")
+              for i in range(node.childCount):
+                  try: walk(node.getChildAtIndex(i), depth + 1, out)
+                  except Exception: pass
+          for _ in range(30):
+              apps = [a for a in pyatspi.Registry.getDesktop(0) if a and "ghrunner" in (a.name or "").lower() or (a and "runner" in (a.name or "").lower())]
+              out = []
+              for a in apps: walk(a, 0, out)
+              if any("Accounts" in l for l in out): break
+              time.sleep(2)
+          print("APPS=", [a.name for a in pyatspi.Registry.getDesktop(0) if a])
+          print("\n".join(out[:150]))
+          PY
+          export XDG_DATA_HOME="$RUNNER_TEMP/xdg"; mkdir -p "$XDG_DATA_HOME"
+          xvfb-run -a dbus-run-session -- bash -c '
+            printf acceptance | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            /usr/libexec/at-spi-bus-launcher --launch-immediately & sleep 2
+            GTK_A11Y=atspi ghrunner-desktop & sleep 12
+            python3 "$RUNNER_TEMP/tree.py"
+            import -window root "$RUNNER_TEMP/linux.png" 2>/dev/null || true
+          '
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions: {actions: read}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: preview-binaries-macos-26, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
+      - name: Accessibility tree of the installed app
+        run: |
+          set +e
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/packages/ghrunner-desktop_*.dmg >/dev/null
+          cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" "$RUNNER_TEMP/"
+          open "$RUNNER_TEMP/GitHub Runner Manager.app"; sleep 15
+          osascript -e 'tell application "System Events" to get name of every process whose background only is false'
+          osascript -e 'tell application "System Events" to tell process "ghrunner-desktop" to get name of every window'
+          osascript -e 'tell application "System Events" to tell process "ghrunner-desktop" to get {role, name, description} of every UI element of (entire contents of window 1) whose role is "AXButton" or role is "AXHeading"' 2>&1 | head -c 3000
+          screencapture -x "$RUNNER_TEMP/mac.png"
