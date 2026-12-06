@@ -1,5 +1,5 @@
-import re, subprocess, sys, time, traceback
-sys.path.insert(0, sys.path[0])
+import os, re, subprocess, sys, time, traceback
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop_ui
 
 app = subprocess.Popen(sys.argv[1:])

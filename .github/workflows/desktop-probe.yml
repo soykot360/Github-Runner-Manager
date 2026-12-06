@@ -56,10 +56,3 @@ jobs:
           cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" /Applications/
           python3 -m venv "$RUNNER_TEMP/venv"; "$RUNNER_TEMP/venv/bin/pip" -q install --only-binary=:all: pyobjc-framework-ApplicationServices==13.1 pyobjc-framework-Quartz==13.1
           "$RUNNER_TEMP/venv/bin/python" -I .github/scripts/desktop_probe.py "/Applications/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop"
-          echo "== administrator prompt answered by a throwaway admin"
-          pass="Acc-$(openssl rand -hex 12)"
-          sudo sysadminctl -addUser ghrmauth -password "$pass" -admin 2>&1 | tail -1
-          ( osascript -e 'do shell script "id -u" with administrator privileges' > "$RUNNER_TEMP/admin.txt" 2>&1 & )
-          for i in $(seq 1 20); do pgrep -x SecurityAgent >/dev/null && break; sleep 1; done; sleep 2
-          U=ghrmauth PASS="$pass" osascript -e 'tell application "System Events" to tell process "SecurityAgent"' -e 'set value of text field 1 of window 1 to (system attribute "U")' -e 'set value of text field 2 of window 1 to (system attribute "PASS")' -e 'click button "OK" of window 1' -e 'end tell' 2>&1
-          sleep 5; echo "ADMIN_RESULT=$(cat "$RUNNER_TEMP/admin.txt")"
