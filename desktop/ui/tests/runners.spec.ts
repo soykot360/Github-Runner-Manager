@@ -111,6 +111,18 @@ test('without an account, onboarding offers the token path', async ({ page }) =>
   await expect(dialog.getByRole('radio', { name: 'Use a saved account' })).toBeDisabled();
 });
 
+test('the onboarding request opens Add runner once, not on every later visit to Runners', async ({ page }) => {
+  await mockBackend(page, { Accounts: () => [], LocalRunners: () => [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner with a token' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openView(page, 'Accounts');
+  await openView(page, 'Runners');
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('a runner on GitHub can move groups and be deleted when its computer is gone', async ({ page }) => {
   const calls: string[] = [];
   await mockBackend(page, {
