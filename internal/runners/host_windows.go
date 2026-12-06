@@ -134,6 +134,41 @@ func (windowsHost) DeleteUser(a Account) error {
 	return errors.Join(netUserDel(a.Name), removeAllRights(sid))
 }
 
+// ensureRight gives a an LSA right, recording it first when a lacked it, so
+// ReleaseRights takes back only what the manager added.
+func ensureRight(a Account, right string) error {
+	sid, err := windows.StringToSid(a.SID)
+	if err != nil {
+		return err
+	}
+	have, err := accountRights(sid)
+	if err != nil {
+		return err
+	}
+	if have[right] {
+		return nil
+	}
+	if err := noteAddedRight(a.Name, right); err != nil {
+		return err
+	}
+	return setRights(sid, true, right)
+}
+
+func (windowsHost) ReleaseRights(a Account) error {
+	rights, err := loadAddedRights(a.Name)
+	if err != nil || len(rights) == 0 {
+		return err
+	}
+	sid, err := windows.StringToSid(a.SID)
+	if err != nil {
+		return err
+	}
+	if err := setRights(sid, false, rights...); err != nil {
+		return err
+	}
+	return saveAddedRights(a.Name, nil)
+}
+
 func (windowsHost) UserProblems(_ context.Context, a Account) []string {
 	var problems []string
 	if local, err := machineSID(); err != nil || !strings.HasPrefix(a.SID, local+"-") {
@@ -419,11 +454,7 @@ func newPassword(a Account) (string, error) {
 // RunAs runs a runner script as the runner account, never as administrator:
 // the install folder is the account's, so its files must not run elevated.
 func (windowsHost) RunAs(ctx context.Context, a Account, dir string, env []string, name string, args ...string) (string, error) {
-	sid, err := windows.StringToSid(a.SID)
-	if err != nil {
-		return "", err
-	}
-	if err := setRights(sid, true, serviceLogon); err != nil {
+	if err := ensureRight(a, serviceLogon); err != nil {
 		return "", err
 	}
 	pw, err := newPassword(a)
@@ -559,11 +590,7 @@ func pinToolCache(r *Record, a Account) error {
 }
 
 func (windowsHost) InstallService(r *Record, a Account) error {
-	sid, err := windows.StringToSid(a.SID)
-	if err != nil {
-		return err
-	}
-	if err := setRights(sid, true, serviceLogon); err != nil {
+	if err := ensureRight(a, serviceLogon); err != nil {
 		return err
 	}
 	pw, err := newPassword(a)

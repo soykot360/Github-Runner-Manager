@@ -90,6 +90,43 @@ func TestWindowsHostAccount(t *testing.T) {
 		t.Fatal("runner accounts must not write the manager's folder")
 	}
 
+	// The service sign-in right is recorded before it is added and taken back
+	// only when the manager added it.
+	sid, err := windows.StringToSid(a.SID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasLogon := func() bool { r, err := accountRights(sid); return err == nil && r[serviceLogon] }
+	if hasLogon() {
+		t.Fatal("a new runner account must not start with the service sign-in right")
+	}
+	for range 2 {
+		if err := ensureRight(a, serviceLogon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if added, err := loadAddedRights(name); err != nil || len(added) != 1 || added[0] != serviceLogon || !hasLogon() {
+		t.Fatalf("added right not recorded once: %v %v", added, err)
+	}
+	if err := h.ReleaseRights(a); err != nil || hasLogon() {
+		t.Fatalf("release left the right the manager added: %v", err)
+	}
+	if added, _ := loadAddedRights(name); added != nil {
+		t.Fatalf("release kept its record: %v", added)
+	}
+	if err := setRights(sid, true, serviceLogon); err != nil { // the user had it before setup
+		t.Fatal(err)
+	}
+	if err := ensureRight(a, serviceLogon); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ReleaseRights(a); err != nil || !hasLogon() {
+		t.Fatalf("a right that predates setup was revoked: %v", err)
+	}
+	if err := setRights(sid, false, serviceLogon); err != nil {
+		t.Fatal(err)
+	}
+
 	shared := filepath.Join(t.TempDir(), "shared")
 	if err := os.Mkdir(shared, 0o755); err != nil {
 		t.Fatal(err)

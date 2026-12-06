@@ -89,3 +89,48 @@ func TestDamagedPeerJournalFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+// OS rights the manager added (Windows: service sign-in) are taken back only
+// when the last runner of a kept user goes; a deleted user's record goes too.
+func TestRightsReleasedByLastRunner(t *testing.T) {
+	first := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, first, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Name, second.CreateUser = "build-02", false
+	if _, err := Install(context.Background(), h, second, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := noteAddedRight(first.User, "SeServiceLogonRight"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove(context.Background(), h, first.Name, RemoveOptions{}, 0, nil); err != nil || len(h.released) != 0 {
+		t.Fatalf("rights released while build-02 still runs as the user: %v %v", h.released, err)
+	}
+	// build-01's journal stays for its kept workspace; it is no longer a peer.
+	if _, err := LoadRecord(first.Name); err != nil {
+		t.Fatalf("journal of a kept workspace: %v", err)
+	}
+	if _, err := Remove(context.Background(), h, second.Name, RemoveOptions{}, 0, nil); err != nil || len(h.released) != 1 || h.released[0] != first.User {
+		t.Fatalf("the last runner of a kept user must release its rights once: %v %v", h.released, err)
+	}
+
+	// A user the manager deletes loses every right with the account.
+	third := first
+	third.Name, third.User = "build-03", "ghr-build-03"
+	if _, err := Install(context.Background(), h, third, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := noteAddedRight(third.User, "SeServiceLogonRight"); err != nil {
+		t.Fatal(err)
+	}
+	h.released = nil
+	if _, err := Remove(context.Background(), h, third.Name, RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, 0, nil); err != nil || len(h.released) != 0 {
+		t.Fatalf("delete user: %v %v", h.released, err)
+	}
+	if rights, err := loadAddedRights(third.User); err != nil || rights != nil {
+		t.Fatalf("rights record kept after the user was deleted: %v %v", rights, err)
+	}
+}

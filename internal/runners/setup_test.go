@@ -36,6 +36,7 @@ type fakeHost struct {
 	service    ServiceState
 	dockerAdds int
 	deleteErr  error
+	released   []string // ReleaseRights calls, by user
 }
 
 func newFake() *fakeHost {
@@ -149,6 +150,11 @@ func (f *fakeHost) ServiceState(string) (ServiceState, error) { return f.service
 func (f *fakeHost) Busy(*Record, Account) (bool, error)       { return f.busy, f.busyErr }
 func (f *fakeHost) Logs(*Record, int) (string, error) {
 	return "token AABBCCDDEEFFGGHHIIJJKKLLMMNNO in log", nil
+}
+
+func (f *fakeHost) ReleaseRights(a Account) error {
+	f.released = append(f.released, a.Name)
+	return nil
 }
 
 const token = "AAAAABBBBBCCCCCDDDDDEEEEEFFFF"

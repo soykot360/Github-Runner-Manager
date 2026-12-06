@@ -755,16 +755,24 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 			}
 			return "Kept " + req.User + ": other runners use it (" + names(others) + ")", errSkip
 		}
-		if !opts.DeleteUser {
-			return "Kept user " + req.User, errSkip
-		}
-		if !rec.UserCreated {
+		if !opts.DeleteUser || !rec.UserCreated {
+			if exists {
+				if err := h.ReleaseRights(acct); err != nil { // the last runner of a kept user
+					return "", err
+				}
+			}
+			if !opts.DeleteUser {
+				return "Kept user " + req.User, errSkip
+			}
 			return "Kept: " + req.User + " existed before setup", errSkip
 		}
 		if exists {
 			if err := h.DeleteUser(acct); err != nil {
 				return "", err
 			}
+		}
+		if err := saveAddedRights(req.User, nil); err != nil { // the account and its rights are gone
+			return "", err
 		}
 		rec.UserCreated = false
 		return "Deleted user " + req.User + " and its home folder", nil
