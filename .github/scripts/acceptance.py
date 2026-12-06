@@ -64,7 +64,7 @@ class Driver:
         """Run the CLI. Elevated commands get a terminal, so the CLI asks sudo as a person would.
         secret_input is typed at the terminal's prompts (a backup passphrase); it is never logged."""
         cmd = [self.cli, *args]
-        if self.account and args[0] in {"runner", "workflow", "toolchain"}:
+        if self.account and args[0] in {"runner", "workflow", "toolchain", "fleet"}:
             cmd += ["--account", self.account]
         shown = cmd
         if elevated and sys.platform == "darwin":
@@ -646,7 +646,13 @@ try {
 
     def key_rotation(self):
         self.run("backup", "rotate-key")
-        self.json("account", "verify", "--account", self.account)
+        for attempt in range(3):  # GitHub sometimes answers 5xx; the rotated key is what is being checked
+            code, _ = self.run("account", "verify", "--account", self.account, check=False)
+            if code == 0 or "GitHub API HTTP 5" not in self.last or attempt == 2:
+                break
+            time.sleep(15)
+        if code != 0:
+            raise Failed("the account does not work after the key rotation")
         self.run("database", "check")
 
     def reconfigure_clone(self):
@@ -669,7 +675,7 @@ try {
             raise Failed(f"the clone did not get its own user and the source's folders and labels: {cloned}")
         self.wait_online(clone)
         # The copied label would let jobs land on either runner; give the clone its own, on GitHub too.
-        self.run("runner", "reconfigure", clone, "--labels", clone, "--account", self.account, elevated=True)
+        self.run("runner", "reconfigure", clone, "--labels", clone, elevated=True)
         labels = [l["name"] for l in self.github_runners()[clone]["labels"]]
         if clone not in labels or name in labels:
             raise Failed(f"GitHub shows the clone's labels as {labels}")
@@ -712,8 +718,10 @@ try {
             raise Failed(f"pruning plans {actions}")
         self.run("fleet", "apply", str(folder / "pruned.json"), "--yes", elevated=True)
         self.created.remove(clone)
-        if any(s["record"]["request"]["name"] == clone for s in self.json("runner", "list")):
-            raise Failed("fleet apply left the pruned runner")
+        # The record stays while the user and workspace setup created remain (remove --delete-user takes them).
+        left = [s["record"] for s in self.json("runner", "list") if s["record"]["request"]["name"] == clone]
+        if any(r.get("installed") or r.get("registered") for r in left):
+            raise Failed(f"fleet apply left the pruned runner installed or registered: {left}")
         if clone in self.github_runners():
             raise Failed("fleet apply left the pruned runner registered on GitHub")
 
