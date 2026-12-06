@@ -80,7 +80,8 @@ jobs:
             if [ -z "$uid" ] || [ "$uid" = 0 ]; then echo "::error::container root is host root or Docker failed (uid_map '$uid')"; fail=1; else echo "container root maps to host uid $uid"; fi
           fi
           if [ "$OUTBOUND" = true ]; then
-            curl -fsS -o /dev/null https://api.github.com || { echo "::error::HTTPS out is blocked"; fail=1; }
+            # Any HTTP answer proves the connection; a shared hosted address can get 403 from GitHub's rate limit.
+            curl -sS -o /dev/null https://api.github.com || { echo "::error::HTTPS out is blocked"; fail=1; }
             if timeout 8 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then echo "::error::SSH out is allowed"; fail=1; else echo "job ssh-out=blocked"; fi
           fi
           if [ "$OUTBOUND" = true ] && [ "$DOCKER" = true ]; then
