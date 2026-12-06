@@ -755,8 +755,12 @@ try {
                 "(New-Object System.Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))) }; "
                 "Set-Acl -LiteralPath $env:GHRM_PATH -AclObject $acl; "
                 "(Get-Acl -LiteralPath $env:GHRM_PATH).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }")
-            done = subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "GHRM_PATH": path},
-                                  capture_output=True, text=True, check=True)
+            done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  # PowerShell 7's module path in the environment keeps Windows PowerShell from loading Get-Acl
+                                  env={**{k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}, "GHRM_PATH": path},
+                                  capture_output=True, text=True)
+            if done.returncode != 0:
+                raise Failed(f"fixture: could not protect {path}: {done.stderr.strip()[-1500:]}")
             sids = set(done.stdout.split())
             self.note(f"# fixture: {path} allows only {sorted(sids)}")
             if sids != {"S-1-5-32-544", "S-1-5-18"}:
