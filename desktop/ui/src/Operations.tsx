@@ -267,7 +267,7 @@ function LifecyclePanel({ profile }: { profile: string }) {
       {runner.record.request.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}
       <Checkbox id="life-boot" labelText="Start when the computer starts" checked={boot} disabled={runner.record.request.jit} onChange={(_, { checked }) => setBoot(checked)} />
       <Checkbox id="life-docker" labelText="Let jobs use Docker" checked={docker} onChange={(_, { checked }) => setDocker(checked)} />
-      <Checkbox id="life-web" labelText="Only allow DNS, HTTP and HTTPS out" checked={web} onChange={(_, { checked }) => setWeb(checked)} />
+      <Checkbox id="life-web" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={web} onChange={(_, { checked }) => setWeb(checked)} />
       <Button size="sm" disabled={!!op.busy} onClick={reconfigure}>Reconfigure</Button>
       <h3 className="section-heading">Clone</h3>
       <TextInput id="life-clone" labelText="New runner name" value={cloneName} onChange={(event) => setCloneName(event.target.value.trim())} />

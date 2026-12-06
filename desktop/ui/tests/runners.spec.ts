@@ -198,7 +198,7 @@ test('a new runner defaults to the restricted profile without rootful Docker', a
   const docker = dialog.getByLabel('Docker for jobs');
   await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
   await docker.selectOption('rootless');
-  await dialog.getByText('Only allow DNS, HTTP and HTTPS out').click();
+  await dialog.getByText('Only allow DNS, HTTP and HTTPS ports out (any host)').click();
   await axe(page, 'restricted access step');
   await dialog.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => previews.length).toBeGreaterThan(0);

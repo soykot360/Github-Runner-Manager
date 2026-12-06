@@ -26,9 +26,12 @@ run on Ubuntu 26.04 x64:
 | Job | What must hold |
 | --- | --- |
 | Recovery and upgrades | Update to another official runner version and roll back, GitHub reporting each version; `runner repair` restores a deleted service; a setup stopped after the package step finishes when the same command runs again; `runner adopt` takes over a runner configured by hand with `config.sh` |
-| Privilege and permissions | A job can read a `--read` folder but not write it, write a `--write` folder, cannot read an ungranted folder, runs rootless Docker with container root mapped to an unprivileged user, and reaches HTTPS but not SSH with `--outbound web`; after removal every folder's ACL is exactly as before (including an entry another tool set) and no firewall table is left |
+| Privilege and permissions | A job can read a `--read` folder but not write it, write a `--write` folder, cannot read an ungranted folder, runs rootless Docker with container root mapped to an unprivileged user, and reaches HTTPS but not SSH with `--outbound web`, from the job and from inside a rootless container; after removal every folder's ACL is exactly as before (including an entry another tool set) and no firewall table is left |
+| Shared restricted user | Two runners run as one restricted user, one with write and one with read access to the same folder, both with rootless Docker and `--outbound web`; each job runs as that user with only its own access, cannot read an ungranted folder and cannot use sudo; SSH and SFTP with a valid key for the user are refused and sshd logs the manager's `DenyGroups` policy as the reason; an encrypted `backup runners` file does not reveal runner, user or folder names; with the peer's journal made unreadable, removing the other runner is refused and changes nothing, and after the damaged journal is set aside `backup restore-runners` brings it back; removing one runner leaves the user, folder access, Docker and policies the other's next job needs; removing the last restores every ACL exactly, deletes the user and leaves no SSH policy or firewall table |
 
-The privilege job installs `docker-ce-rootless-extras` from Docker's signed
+The outbound limit filters ports (DNS, HTTP, HTTPS), not hosts: an
+unapproved HTTPS destination is reachable by design, so no destination
+allowlist is claimed or tested. The privilege and shared jobs install `docker-ce-rootless-extras` from Docker's signed
 apt repository, as [runner capabilities](runner-capabilities.md) asks of users.
 
 On macOS and Linux the CLI runs in a

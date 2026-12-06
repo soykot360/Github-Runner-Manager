@@ -291,7 +291,7 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
         </Select>
         {docker === 'rootful' && <InlineNotification kind="warning" lowContrast hideCloseButton title="Administrator-equivalent access"
           subtitle="Jobs that can use the root Docker socket can control this computer. This is outside the restricted profile; only use it for trusted workflows." />}
-        <Checkbox id="runner-outbound" labelText="Only allow DNS, HTTP and HTTPS out" checked={outbound} disabled={defaults?.os === 'darwin'}
+        <Checkbox id="runner-outbound" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={outbound} disabled={defaults?.os === 'darwin'}
           onChange={(_, { checked }) => setOutbound(checked)}
           helperText={defaults?.os === 'darwin' ? 'Available on Linux and Windows.' : 'Blocks SSH and every other port for the runner user. Hosts aren’t filtered.'} />
       </>}

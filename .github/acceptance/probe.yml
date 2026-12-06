@@ -81,7 +81,12 @@ jobs:
           fi
           if [ "$OUTBOUND" = true ]; then
             curl -fsS -o /dev/null https://api.github.com || { echo "::error::HTTPS out is blocked"; fail=1; }
-            if timeout 8 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then echo "::error::SSH out is allowed"; fail=1; fi
+            if timeout 8 bash -c 'exec 3<>/dev/tcp/github.com/22' 2>/dev/null; then echo "::error::SSH out is allowed"; fail=1; else echo "job ssh-out=blocked"; fi
+          fi
+          if [ "$OUTBOUND" = true ] && [ "$DOCKER" = true ]; then
+            # Rootless Docker's network runs as the runner user, so the same port limit applies inside containers.
+            docker run --rm busybox:1.37 nc -w 8 api.github.com 443 </dev/null || { echo "::error::HTTPS out of a container is blocked"; fail=1; }
+            if docker run --rm busybox:1.37 nc -w 8 github.com 22 </dev/null >/dev/null 2>&1; then echo "::error::SSH out of a container is allowed"; fail=1; else echo "container ssh-out=blocked"; fi
           fi
           exit "$fail"
       - name: Identity and isolation (Windows)

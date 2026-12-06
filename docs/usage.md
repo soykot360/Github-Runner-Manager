@@ -40,7 +40,7 @@ choose **Add runner with a token** under Accounts. The wizard asks for:
    access, and Docker access (off by default). The **restricted** profile is the
    default: the runner user cannot log in, use SSH or SFTP, or gain root
    through sudo; its service runs in a systemd sandbox; Docker is rootless.
-   Optionally allow only DNS, HTTP and HTTPS out. Choose **standard** only for
+   Optionally allow only the DNS, HTTP and HTTPS ports out (to any host: this is not a destination allowlist). Choose **standard** only for
    rootful Docker, which is administrator-equivalent.
 4. **Review**: every change, including dependencies to install. Then your
    computer asks for administrator authorization and the progress view shows

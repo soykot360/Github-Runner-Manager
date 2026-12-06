@@ -76,6 +76,7 @@ jobs:
           - {os: ubuntu-26.04-arm, id: fa, platform: fedora-45-arm64}
           - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
           - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
+          - {os: ubuntu-26.04, id: ls, suite: shared, name: Shared restricted user}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -106,7 +107,7 @@ jobs:
           sudo apt-get install -y gnome-keyring dbus "$RUNNER_TEMP"/packages/ghrunner-cli_*.deb
           echo "CLI=/usr/bin/ghrunner" >> "$GITHUB_ENV"
       - name: Install Docker's rootless tools as documented
-        if: matrix.suite == 'privilege'
+        if: matrix.suite == 'privilege' || matrix.suite == 'shared'
         run: |
           curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$RUNNER_TEMP/docker.asc"
           grep -q '^fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:' <<<"$(gpg --show-keys --with-colons "$RUNNER_TEMP/docker.asc")"
@@ -115,6 +116,12 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y "docker-ce-rootless-extras=$(dpkg-query -W -f='${Version}' docker-ce)"
+      - name: Start an SSH server, so login denial is tested against a real one
+        if: matrix.suite == 'shared'
+        run: |
+          sudo apt-get install -y openssh-server
+          sudo systemctl start ssh
+          systemctl is-active ssh
       - name: Install the macOS CLI as documented
         if: runner.os == 'macOS'
         run: |

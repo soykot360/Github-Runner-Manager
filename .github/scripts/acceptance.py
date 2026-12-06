@@ -55,8 +55,9 @@ class Driver:
         self.log.write(text + "\n")
         self.log.flush()
 
-    def run(self, *args, elevated=False, check=True, timeout=1500):
-        """Run the CLI. Elevated commands get a terminal, so the CLI asks sudo as a person would."""
+    def run(self, *args, elevated=False, check=True, timeout=1500, secret_input=None):
+        """Run the CLI. Elevated commands get a terminal, so the CLI asks sudo as a person would.
+        secret_input is typed at the terminal's prompts (a backup passphrase); it is never logged."""
         cmd = [self.cli, *args]
         if self.account and args[0] in {"runner", "workflow", "toolchain"}:
             cmd += ["--account", self.account]
@@ -67,10 +68,14 @@ class Driver:
             cmd = ["script", "-qec", shlex.join(cmd), "/dev/null"]
         self.note("$ " + shlex.join(["ghrunner", *shown[1:]]))
         try:
-            done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run(cmd, input=secret_input, stdin=None if secret_input else subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired as err:
             raise Failed(f"timed out: {' '.join(args)}") from err
         out = (done.stdout + done.stderr).replace("\r\n", "\n")
+        if secret_input:
+            for line in secret_input.splitlines():
+                out = out.replace(line, "[typed]")
         self.note(out.rstrip() + f"\n(exit {done.returncode})")
         self.last = out
         if check and done.returncode != 0:
@@ -402,6 +407,94 @@ class Driver:
         if "github" in tables or "runner" in tables:
             raise Failed("the outbound rules outlived the runner: " + tables)
 
+    # Shared restricted user (Linux)
+
+    def shared(self):
+        """Two runners share one restricted user and folder; removing one keeps everything the other needs."""
+        first, second = self.prefix + "s", self.prefix + "t"
+        repo = f"https://github.com/{self.repo}"
+        folder, secret = "/srv/ghrm-shared", "/srv/ghrm-private"
+        for f in (folder, secret):
+            self.sudo("install", "-d", "-m", "700", f)
+            self.sudo("sh", "-c", f"echo data > {f}/file")
+        self.sudo("setfacl", "-m", "u:nobody:r-x", folder)  # a prior entry that must survive
+        before = self.sudo("getfacl", "-p", folder, secret)
+        self.add(first, repo, "--write", folder, "--docker", "--outbound", "web")
+        user = self.local(first)["record"]["request"]["user"]
+        self.add(second, repo, "--existing-user", user, "--read", folder, "--docker", "--outbound", "web")
+        self.shared_user, self.shared_names, self.shared_before = user, (first, second), before
+        for name, access in ((first, {"write": folder}), (second, {"read": folder})):
+            self.wait_online(name)
+            self.job(name, expect_user=user, denied=secret, docker="true", outbound="true", **access)
+
+    def ssh_denied(self):
+        """SSH and SFTP refuse the runner user even with a valid key; sshd logs the manager's policy as the reason."""
+        user = self.shared_user
+        home = self.sudo("getent", "passwd", user).split(":")[5]
+        keys = Path(tempfile.mkdtemp(prefix="ssh-")) / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(keys)], check=True)
+        self.sudo("install", "-d", "-o", user, "-m", "700", f"{home}/.ssh")
+        self.sudo("install", "-o", user, "-m", "600", f"{keys}.pub", f"{home}/.ssh/authorized_keys")
+        since = time.strftime("%Y-%m-%d %H:%M:%S")
+        opts = ["-i", str(keys), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ConnectTimeout=20"]
+        for cmd in (["ssh", *opts, f"{user}@127.0.0.1", "true"], ["sftp", *opts, "-b", "-", f"{user}@127.0.0.1"]):
+            done = subprocess.run(cmd, input="ls\n", capture_output=True, text=True, timeout=60)
+            self.note(f"$ {cmd[0]} -i KEY -o BatchMode=yes {user}@127.0.0.1\n{done.stderr.strip()}\n(exit {done.returncode})")
+            if done.returncode == 0:
+                raise Failed(f"{cmd[0]} logged in as {user}")
+        log = "\n".join(l for l in self.sudo("journalctl", "--no-pager", "-o", "cat", "--since", since).splitlines() if user in l)
+        self.note(log.strip())
+        if "DenyGroups" not in log:
+            raise Failed("sshd did not name the manager's DenyGroups policy as the reason")
+        if subprocess.run(["sudo", "-n", "-u", user, "sudo", "-n", "true"], capture_output=True).returncode == 0:
+            raise Failed(f"{user} can use sudo")
+
+    def journal_fails_closed(self):
+        """An unreadable peer journal stops removal before anything shared changes; a backup restores it."""
+        first, second = self.shared_names
+        backup = Path(tempfile.mkdtemp(prefix="state-")) / "state.grmstate"
+        phrase = "acceptance " + hashlib.sha256(os.urandom(16)).hexdigest()[:16]
+        self.run("backup", "runners", str(backup), elevated=True, secret_input=f"{phrase}\n{phrase}\n")
+        if any(word.encode() in backup.read_bytes() for word in (first, second, self.shared_user, "/srv/ghrm-shared")):
+            raise Failed("the runner state backup is readable without the passphrase")
+        journal = f"/opt/github-runner-manager/state/journal/{second}.json"
+        self.sudo("sh", "-c", f"printf '{{' > {journal}")
+        code, _ = self.run("runner", "remove", first, "--unregister", "--delete-workspace", "--delete-user", "--yes",
+                           elevated=True, check=False)
+        if code == 0 or "cannot be read" not in self.last:
+            raise Failed("removal went ahead with an unreadable peer journal")
+        if not self.local(first)["service"]["running"]:
+            raise Failed("the refused removal stopped the runner")
+        self.wait_online(second)
+        self.job(second, expect_user=self.shared_user, read="/srv/ghrm-shared")
+        self.sudo("mv", journal, journal + ".damaged")  # the documented recovery: set the damaged journal aside
+        report = self.run("backup", "restore-runners", str(backup), elevated=True, secret_input=phrase + "\n")[1]
+        if second not in json.loads(report[report.index("{"):])["restored"]:
+            raise Failed("the backup did not restore the missing journal")
+        self.sudo("rm", "-f", journal + ".damaged")
+
+    def shared_removal(self):
+        """Removing one runner keeps the user, grant, Docker and policies the other needs; the last restores everything."""
+        first, second = self.shared_names
+        self.remove(first)
+        if not self.sudo("getent", "passwd", self.shared_user):
+            raise Failed("the shared user was deleted while another runner uses it")
+        self.wait_online(second)
+        self.job(second, expect_user=self.shared_user, read="/srv/ghrm-shared", denied="/srv/ghrm-private",
+                 docker="true", outbound="true")
+        self.remove(second)
+        after = self.sudo("getfacl", "-p", "/srv/ghrm-shared", "/srv/ghrm-private")
+        if after != self.shared_before:
+            raise Failed("folder permissions differ after the last runner:\n" + self.shared_before + "\n---\n" + after)
+        if subprocess.run(["getent", "passwd", self.shared_user], capture_output=True).returncode == 0:
+            raise Failed("the user outlived its last runner")
+        if Path("/etc/ssh/sshd_config.d/00-github-runner-manager.conf").exists():
+            raise Failed("the SSH policy outlived the last restricted runner")
+        tables = self.sudo("nft", "list", "tables")
+        if "github" in tables or "runner" in tables:
+            raise Failed("the outbound rules outlived the runner: " + tables)
+
     def cleanup(self):
         for name in list(self.created):
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
@@ -416,7 +509,7 @@ def main():
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
     parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
     parser.add_argument("--evidence", required=True)
-    parser.add_argument("--suite", choices=["native", "recovery", "privilege"], default="native")
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared"], default="native")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{2,11}", args.prefix):
         parser.error("--prefix: 3-12 lowercase letters, digits or dashes")
@@ -438,6 +531,11 @@ def main():
             d.step("Repair restores a deleted service", d.repair)
         d.step("An interrupted setup resumes", d.resume)
         d.step("Adopt a runner set up by hand", d.adopt)
+    elif ok and args.suite == "shared":
+        if d.step("Two runners share a restricted user, folder and rootless Docker", d.shared):
+            d.step("SSH and SFTP are denied to the runner user", d.ssh_denied)
+            if d.step("An unreadable peer journal stops removal; the encrypted backup restores it", d.journal_fails_closed):
+                d.step("Removing one runner keeps what the other needs; the last restores everything", d.shared_removal)
     elif ok:
         d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
     d.step("Cleanup", d.cleanup)
