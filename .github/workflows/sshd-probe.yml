@@ -4,20 +4,9 @@ on:
     branches: ["probe/desktop"]
 permissions: {}
 jobs:
-  mac:
-    strategy:
-      matrix:
-        os: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - run: |
-          which -a sshd || true
-          sudo sh -c 'echo "sudo PATH: $PATH"; command -v sshd'
-          echo "sudo sshd -T lines: $(sudo sshd -T -C user=nobody,host=localhost,addr=127.0.0.1 2>&1 | wc -l)"
-          sudo sshd -T -C user=nobody,host=localhost,addr=127.0.0.1 2>&1 | head -3
-          echo "system sshd -T lines: $(sudo /usr/sbin/sshd -T -C user=nobody,host=localhost,addr=127.0.0.1 2>&1 | wc -l)"
   win:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-11-arm, windows-2025]
     runs-on: ${{ matrix.os }}
@@ -31,8 +20,9 @@ jobs:
           icacls 'C:\'
           (Get-Volume -DriveLetter C | Format-List FileSystem, DriveType | Out-String).Trim()
           $pw = 'Pw-' + [guid]::NewGuid().ToString('N') + '!a'
-          net user ghrmprobe $pw /add | Out-Null
-          $cred = [pscredential]::new('ghrmprobe', (ConvertTo-SecureString $pw -AsPlainText -Force))
+          $secure = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser -Name ghrmprobe -Password $secure | Out-Null
+          $cred = [pscredential]::new('ghrmprobe', $secure)
           $script = "whoami; whoami /priv | Select-String 'Se(Backup|Restore|TakeOwnership)'; try { Get-ChildItem -LiteralPath '$d' -ErrorAction Stop | Out-Null; 'denied-folder=READABLE' } catch { 'denied-folder=denied' }; try { Set-Content -LiteralPath 'C:\ghrm-probe-root.txt' x -ErrorAction Stop; 'c-root-write=ALLOWED' } catch { 'c-root-write=denied' }; try { New-Item -ItemType Directory 'C:\ghrm-probe-newdir' -ErrorAction Stop | Out-Null; 'c-root-mkdir=ALLOWED' } catch { 'c-root-mkdir=denied' }"
           $out = Join-Path $env:RUNNER_TEMP 'as-user.txt'
           Start-Process pwsh -Credential $cred -ArgumentList '-NoProfile','-Command',"& { $script } *> '$out'" -Wait -WorkingDirectory C:\ -LoadUserProfile
