@@ -104,7 +104,9 @@ class UI:
         node = self.wait("entry", label, timeout=timeout)
         self.type_into(node, text)
         if not secret:  # a password field never reads back
-            shown = self.value(node)
+            end = time.monotonic() + 10  # a slow machine is still handling the last keystrokes
+            while (shown := self.value(node)) is not None and shown != text and time.monotonic() < end:
+                time.sleep(0.5)
             if shown is not None and shown != text:
                 raise NotFound(f"{label!r} shows {shown!r} after typing {text!r}")
 
