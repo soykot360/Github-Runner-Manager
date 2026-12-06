@@ -38,6 +38,10 @@ class UI:
 
     def __init__(self, pid):
         self.pid = pid
+        self.last_press = None  # Windows: the keyboard focus path to the last menu item pressed
+
+    def close_menus(self):
+        pass
 
     def find(self, role, name, within=None, root=None):
         scope = within or root or self.tree()
@@ -318,10 +322,19 @@ class Windows(UI):
                 current = ""
             if current == name:
                 self.auto.SendKeys("{Enter}", waitTime=0.3)
-                return
+                self.last_press = seen + [current]
+                for _ in range(20):  # a menu item that took the key closes its menu
+                    if not any(n.role == "menuitem" for n in self.tree().walk()):
+                        return
+                    time.sleep(0.25)
+                raise NotFound(f"menu item {name!r} took Enter but its menu stayed open; focus went through {seen}")
             seen.append(current)
             self.auto.SendKeys("{Down}", waitTime=0.2)
         raise NotFound(f"menu item {name!r} never took focus; focus went through {seen}")
+
+    def close_menus(self):
+        if any(n.role == "menuitem" for n in self.tree().walk()):
+            self.auto.SendKeys("{Esc}", waitTime=0.3)
 
     def type_into(self, node, text):
         node.ref.SetFocus()
