@@ -961,7 +961,7 @@ try {
 
     def desktop_versions(self):
         name = self.prefix + "t"
-        deadline = time.monotonic() + 3600
+        deadline = time.monotonic() + 4500  # room for one wait on GitHub's hourly release lookup limit
         version = lambda: self.local(name)["record"]["runner_version"]
         self.desktop_menu(name, "Change runner version…")
         self.ui.fill("Version", OLDER)

@@ -87,7 +87,7 @@ jobs:
           - {os: macos-26-intel, id: dn, suite: desktop, name: Desktop click-through (macos-26-intel)}
     runs-on: ${{ matrix.os }}
     # The Desktop job may wait out GitHub's hourly limit for release lookups from a shared hosted address.
-    timeout-minutes: ${{ matrix.suite == 'desktop' && 120 || 60 }}
+    timeout-minutes: ${{ matrix.suite == 'desktop' && 150 || 60 }}
     permissions:
       contents: read
       actions: read
