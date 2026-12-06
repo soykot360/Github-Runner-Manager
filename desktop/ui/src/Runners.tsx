@@ -69,7 +69,9 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
   const [page, setPage] = useState<Wizard>('target');
   const [defaults, setDefaults] = useState<RunnerDefaults>();
   const [credential, setCredential] = useState<'token' | 'account'>(profiles.length ? 'account' : 'token');
-  const [account, setAccount] = useState(profiles.find((item) => item.default)?.id ?? profiles[0]?.id ?? '');
+  const [chosen, setAccount] = useState('');
+  // Accounts can arrive after the dialog opens: until one is chosen, use the default.
+  const account = profiles.some((item) => item.id === chosen) ? chosen : profiles.find((item) => item.default)?.id ?? profiles[0]?.id ?? '';
   const initialURL = initial ? 'https://' + initial.target.host + (initial.target.scope === 'enterprise' ? '/enterprises/' : '/') + initial.target.name : '';
   const [url, setURL] = useState(initialURL);
   const [info, setInfo] = useState<TargetInfo>();

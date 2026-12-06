@@ -1,4 +1,4 @@
-import { axe, test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, fixtures, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 test('local runners show service, startup and GitHub state separately', async ({ app: page }) => {
   await page.goto('/');
@@ -65,6 +65,22 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(dialog.getByLabel('Registration token', { exact: true })).toHaveCount(0);
   });
 }
+
+test('an account that loads after Add runner opened is the one used, so Next works', async ({ page }) => {
+  let calls = 0;
+  await mockBackend(page, {
+    LocalRunners: () => [],
+    Accounts: async (args) => (calls++ === 0 ? (await new Promise((done) => setTimeout(done, 1500)), fixtures.Accounts(args)) : fixtures.Accounts(args)),
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Use a saved account', { exact: true }).click();
+  await dialog.getByLabel('Repository, organization or enterprise URL').fill('https://github.com/soykot360/Github-Runner-Manager');
+  await expect(dialog.getByLabel('Account', { exact: true })).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await expect(dialog.getByRole('button', { name: 'Next' })).toBeEnabled();
+});
 
 test('the account path preselects the default account and finds targets', async ({ app: page }) => {
   await page.goto('/');
