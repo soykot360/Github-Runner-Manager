@@ -13,33 +13,26 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {name: preview-binaries-windows-2025, run-id: "${{ env.BUILD_RUN }}", github-token: "${{ github.token }}", path: "${{ runner.temp }}/packages"}
-      - name: WebView2 remote debugging on the installed app
-        shell: pwsh
+      - name: UI Automation on the installed app
+        shell: powershell
         run: |
           $installer = Get-ChildItem "$env:RUNNER_TEMP/packages/ghrunner-desktop_*_windows_*.exe" | Select-Object -First 1
           Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
-          $exe = "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe"
-          Test-Path $exe
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          $app = Start-Process -FilePath $exe -PassThru
-          $ok = $false
-          foreach ($i in 1..60) { try { $j = Invoke-RestMethod http://127.0.0.1:9222/json/list; if ($j) { $ok = $true; break } } catch {}; Start-Sleep 1 }
-          "CDP=$ok"; $j | ConvertTo-Json -Depth 3
-          mkdir "$env:RUNNER_TEMP\pw" | Out-Null; cd "$env:RUNNER_TEMP\pw"
-          npm init -y | Out-Null; npm i --no-audit --no-fund playwright-core@1.65.2 | Out-Null
-          @'
-          const { chromium } = require('playwright-core');
-          (async () => {
-            const b = await chromium.connectOverCDP('http://127.0.0.1:9222');
-            const page = b.contexts()[0].pages()[0];
-            await page.waitForSelector('main h1', { timeout: 30000 });
-            console.log('H1=' + await page.textContent('main h1'));
-            console.log('BUTTONS=' + (await page.getByRole('button').allTextContents()).slice(0, 12).join(' | '));
-            await page.screenshot({ path: process.env.RUNNER_TEMP + '/win.png' });
-            await b.close();
-          })().catch((e) => { console.error('PW_FAIL ' + e); process.exit(1); });
-          '@ | Set-Content probe.js
-          node probe.js
+          $app = Start-Process -FilePath "$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe" -PassThru
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]
+          $root = $A::RootElement
+          $win = $null
+          foreach ($i in 1..40) { $win = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $app.Id))); if ($win) { break }; Start-Sleep 1 }
+          "WINDOW=$($win.Current.Name)"
+          foreach ($i in 1..30) { $all = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition); if (($all | ForEach-Object { $_.Current.Name }) -contains 'Accounts') { break }; Start-Sleep 1 }
+          $all | Where-Object { $_.Current.Name } | Select-Object -First 60 | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName): $($_.Current.Name)" }
+          $runners = $all | Where-Object { $_.Current.Name -eq 'Runners' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } | Select-Object -First 1
+          if ($runners) { $runners.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3
+            $after = $win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text -or $_.Current.ControlType.ProgrammaticName -like '*Header*' } | ForEach-Object { $_.Current.Name } | Select-Object -First 15
+            "AFTER_CLICK=" + ($after -join ' | ') }
+          $edits = $win.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
+          "EDITS=" + (($edits | ForEach-Object { $_.Current.Name }) -join ' | ')
           Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -74,7 +67,20 @@ jobs:
               if any("Accounts" in l for l in out): break
               time.sleep(2)
           print("APPS=", [a.name for a in pyatspi.Registry.getDesktop(0) if a])
-          print("\n".join(out[:150]))
+          print("\n".join(out[:80]))
+          def find(node, role, name, depth=0):
+              if depth > 60: return None
+              try:
+                  if node.getRoleName() == role and (node.name or "") == name: return node
+                  for i in range(node.childCount):
+                      r = find(node.getChildAtIndex(i), role, name, depth + 1)
+                      if r: return r
+              except Exception: return None
+          app = [a for a in pyatspi.Registry.getDesktop(0) if a and a.name == "ghrunner-desktop"][0]
+          b = find(app, "push button", "Runners") or find(app, "button", "Runners")
+          print("RUNNERS_BUTTON=", b, b and [b.queryAction().getName(i) for i in range(b.queryAction().nActions)])
+          if b: b.queryAction().doAction(0); time.sleep(3)
+          out = []; walk(app, 0, out); print("AFTER_CLICK:"); print("\n".join(l for l in out if "heading" in l or "entry" in l or "text" in l)[:3000])
           PY
           export XDG_DATA_HOME="$RUNNER_TEMP/xdg"; mkdir -p "$XDG_DATA_HOME"
           xvfb-run -a dbus-run-session -- bash -c '
@@ -98,6 +104,17 @@ jobs:
           cp -R "$RUNNER_TEMP/dmg/GitHub Runner Manager.app" "$RUNNER_TEMP/"
           open "$RUNNER_TEMP/GitHub Runner Manager.app"; sleep 15
           osascript -e 'tell application "System Events" to get name of every process whose background only is false'
-          osascript -e 'tell application "System Events" to tell process "ghrunner-desktop" to get name of every window'
-          osascript -e 'tell application "System Events" to tell process "ghrunner-desktop" to get {role, name, description} of every UI element of (entire contents of window 1) whose role is "AXButton" or role is "AXHeading"' 2>&1 | head -c 3000
+          cat > "$RUNNER_TEMP/ax.js" <<'JS'
+          const se = Application("System Events");
+          const p = se.processes.byName("ghrunner-desktop");
+          const w = p.windows[0];
+          console.log("WINDOW=" + w.name());
+          const all = w.entireContents();
+          const lines = [];
+          for (const e of all) { try { const r = e.role(); const d = (e.description() || e.name() || e.title() || ""); if (d && /Button|Heading|TextField|StaticText|Link/.test(r)) lines.push(r + ": " + d); } catch (x) {} }
+          console.log(lines.slice(0, 60).join("\n"));
+          const runners = all.find((e) => { try { return e.role() === "AXButton" && (e.description() === "Runners" || e.name() === "Runners" || e.title() === "Runners"); } catch (x) { return false; } });
+          if (runners) { runners.actions["AXPress"].perform(); delay(3); console.log("CLICKED Runners"); const after = w.entireContents().map((e) => { try { return e.role() + ": " + (e.description() || e.name() || e.value() || ""); } catch (x) { return ""; } }).filter((l) => /Heading|TextField/.test(l)); console.log(after.slice(0, 20).join("\n")); }
+          JS
+          osascript -l JavaScript "$RUNNER_TEMP/ax.js" 2>&1 | head -100
           screencapture -x "$RUNNER_TEMP/mac.png"
