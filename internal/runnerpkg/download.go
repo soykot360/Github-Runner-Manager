@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,9 +19,10 @@ import (
 const Version = "2.338.2"
 
 type Asset struct {
-	Name   string
-	Size   int64
-	SHA256 [sha256.Size]byte
+	Version string // empty means the pinned Version
+	Name    string
+	Size    int64
+	SHA256  [sha256.Size]byte
 }
 
 // These sizes and digests are from the official actions/runner v2.338.2 release.
@@ -57,6 +59,13 @@ func ForPlatform(goos, goarch string) (Asset, error) {
 	}, nil
 }
 
+func (a Asset) version() string {
+	if a.Version == "" {
+		return Version
+	}
+	return a.Version
+}
+
 // Download saves the pinned asset for the selected OS and architecture in a new
 // private directory under parent. A path is returned only after verification.
 func Download(ctx context.Context, parent, goos, goarch string) (string, error) {
@@ -74,6 +83,20 @@ func Download(ctx context.Context, parent, goos, goarch string) (string, error) 
 	return download(ctx, parent, asset, transport)
 }
 
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		DisableCompression:    true,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+}
+
+var (
+	errOffsite         = errors.New("runner download redirected outside the allowed GitHub release hosts")
+	downloadRetryDelay = 2 * time.Second
+)
+
 func download(ctx context.Context, parent string, asset Asset, transport http.RoundTripper) (string, error) {
 	client := &http.Client{
 		Transport: transport,
@@ -82,23 +105,46 @@ func download(ctx context.Context, parent string, asset Asset, transport http.Ro
 			host := req.URL.Host
 			if len(via) > 3 || req.URL.Scheme != "https" || req.URL.User != nil ||
 				(host != "release-assets.githubusercontent.com" && host != "objects.githubusercontent.com") {
-				return errors.New("runner download redirected outside the allowed GitHub release hosts")
+				return errOffsite
 			}
 			return nil
 		},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://github.com/actions/runner/releases/download/v"+Version+"/"+asset.Name, nil)
+		"https://github.com/actions/runner/releases/download/v"+asset.version()+"/"+asset.Name, nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
+	// A dropped connection or a GitHub server error is retried; a refused
+	// redirect or any other answer is final.
+	var resp *http.Response
+	for attempt := 1; ; attempt++ {
+		resp, err = client.Do(req)
+		if err == nil && resp.StatusCode < 500 {
+			break
+		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		// Redirect failures can include short-lived CDN URLs in the error.
-		return "", errors.New("runner download request failed")
+		if err == nil {
+			resp.Body.Close()
+		}
+		if attempt == 3 || errors.Is(err, errOffsite) {
+			if err == nil {
+				return "", fmt.Errorf("runner download returned HTTP %d", resp.StatusCode)
+			}
+			// The request's URL can be a short-lived signed CDN link: leave it out.
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			return "", fmt.Errorf("runner download request failed: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(time.Duration(attempt) * downloadRetryDelay):
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

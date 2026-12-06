@@ -7,8 +7,8 @@ import type { AccessReport } from './backend';
 
 const docs = 'https://docs.github.com/en/rest/actions/';
 const creation = {
-  fine: 'https://github.com/settings/personal-access-tokens/new',
-  classic: 'https://github.com/settings/tokens/new',
+  fine: '/settings/personal-access-tokens/new',
+  classic: '/settings/tokens/new',
 };
 
 const status: Record<string, string> = {
@@ -19,8 +19,8 @@ const status: Record<string, string> = {
 
 type Permission = {name: string; level: string; classification: string; feature: string; endpoint: string};
 
-export function TokenWizard({ token, onToken, account, onValidated }: {
-  token: string; onToken: (value: string) => void; account?: string; onValidated?: (valid: boolean) => void;
+export function TokenWizard({ token, onToken, account, onValidated, host = 'github.com' }: {
+  token: string; onToken: (value: string) => void; account?: string; onValidated?: (valid: boolean) => void; host?: string;
 }) {
   const [method, setMethod] = useState<'fine' | 'classic'>('fine');
   const [scope, setScope] = useState('identity');
@@ -58,7 +58,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
     setError('');
     try {
       const params = [effectiveScope, owner, repo] as const;
-      const report = account ? await api.probeAccount(account, ...params) : await api.probeCredential(token, ...params);
+      const report = account ? await api.probeAccount(account, ...params) : await api.probeCredential(token, host, ...params);
       if (!attached.current) return;
       setResult(report);
       onValidated?.(Boolean(report.user.login));
@@ -165,7 +165,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
           </div>
           {copyStatus && <p role="status">{copyStatus}</p>}
         </div></AccordionItem></Accordion>
-        <div><Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL(creation[method])}>Open GitHub token settings</Button></div>
+        <div><Button size="sm" kind="ghost" renderIcon={Launch} onClick={() => void Browser.OpenURL('https://' + host + creation[method])}>Open GitHub token settings</Button></div>
         <PasswordInput key={clears} value={token} id="token" labelText="Personal access token" showPasswordLabel="Reveal token" hidePasswordLabel="Hide token"
           autoComplete="off" spellCheck={false} disabled={checking} data-modal-primary-focus
           onChange={(event) => reset(() => {

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/argon2"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
 	cryptovault "github.com/soykot360/Github-Runner-Manager/internal/vault"
 )
@@ -156,8 +157,7 @@ func validateProfiles(profiles []state.Account) error {
 		if !NameValid(profile.DisplayName) {
 			return errors.New("backup contains an invalid local profile name")
 		}
-		if profile.Method == "gh" && !validCLISelection(profile.Host, profile.Login) ||
-			profile.Method != "gh" && (profile.Method != "" || profile.Host != "") {
+		if !validProvider(profile) {
 			return errors.New("backup contains an invalid account provider")
 		}
 		if _, exists := seen[profile.ID]; exists {
@@ -220,4 +220,21 @@ func readBackup(path string) ([]byte, error) {
 		return nil, errors.New("unable to read backup within the size limit")
 	}
 	return data, nil
+}
+
+// validProvider accepts the profile kinds this version can use: GitHub CLI
+// sessions, personal access tokens and GitHub App installations, on
+// github.com ("") or a valid Enterprise host.
+func validProvider(profile state.Account) bool {
+	switch profile.Method {
+	case "gh":
+		return validCLISelection(profile.Host, profile.Login)
+	case "", MethodApp:
+		if profile.Host == "" {
+			return true
+		}
+		_, err := githubapi.NewForHost("x", profile.Host)
+		return err == nil && profile.Host != "github.com"
+	}
+	return false
 }

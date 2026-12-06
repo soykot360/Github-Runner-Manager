@@ -101,6 +101,8 @@ func (c *Client) RemovalToken(ctx context.Context, scope, target string) (Runner
 	return c.tokenFor(ctx, scope, target, "remove-token")
 }
 
+var tokenRetryDelay = 2 * time.Second
+
 func (c *Client) tokenFor(ctx context.Context, scope, target, action string) (RunnerToken, error) {
 	base, err := RunnerEndpoint(scope, target)
 	if err != nil {
@@ -110,7 +112,20 @@ func (c *Client) tokenFor(ctx context.Context, scope, target, action string) (Ru
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := c.request(ctx, http.MethodPost, base+"/"+action, http.StatusCreated, &result); err != nil {
+	for attempt := 1; ; attempt++ {
+		err = c.request(ctx, http.MethodPost, base+"/"+action, http.StatusCreated, &result)
+		var access *AccessError
+		// A new token is harmless to ask for again, and GitHub sometimes answers 5xx.
+		if err == nil || !errors.As(err, &access) || access.HTTP < 500 || attempt == 3 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return RunnerToken{}, ctx.Err()
+		case <-time.After(time.Duration(attempt) * tokenRetryDelay):
+		}
+	}
+	if err != nil {
 		return RunnerToken{}, err
 	}
 	if !validToken(result.Token) || !result.ExpiresAt.After(time.Now()) {

@@ -161,3 +161,37 @@ func TestInspectRunner(t *testing.T) {
 		t.Fatal("accepted mismatched runner")
 	}
 }
+
+func TestRunnerTokenRetriesGitHubServerErrors(t *testing.T) {
+	old := tokenRetryDelay
+	tokenRetryDelay = 0
+	defer func() { tokenRetryDelay = old }()
+	for _, tc := range []struct {
+		statuses []int
+		calls    int32
+		ok       bool
+	}{
+		{[]int{502, 500, 201}, 3, true},
+		{[]int{500, 500, 500, 201}, 3, false},
+		{[]int{403, 201}, 1, false}, // a refusal is not retried
+	} {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			status := tc.statuses[calls.Add(1)-1]
+			w.WriteHeader(status)
+			if status == http.StatusCreated {
+				_, _ = w.Write([]byte(`{"token":"short-lived-fixture","expires_at":"2099-12-01T14:00:00Z"}`))
+			}
+		}))
+		c, err := New("test-only")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.base = server.URL
+		_, err = c.RemovalToken(context.Background(), "repo", "example/project")
+		server.Close()
+		if (err == nil) != tc.ok || calls.Load() != tc.calls {
+			t.Errorf("%v: err %v after %d calls, want ok=%v after %d", tc.statuses, err, calls.Load(), tc.ok, tc.calls)
+		}
+	}
+}

@@ -1,0 +1,207 @@
+name: Stable acceptance
+# Live acceptance on disposable GitHub-hosted machines: installs the packages CI built
+# for this exact commit, sets up real runners with them and proves them with real jobs
+# in the test repository named by ACCEPTANCE_REPOSITORY. See docs/acceptance.md.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: 'CI run whose packages to test; by default the successful CI run of this commit'
+        required: false
+        type: string
+  push:
+    branches: ["acceptance/**"]
+permissions: {}
+concurrency:
+  group: stable-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  ACCEPTANCE_REPOSITORY: Nexping/ghrm-acceptance
+jobs:
+  build:
+    name: Find the tested packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.build_run }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -n "$REQUESTED" ]; then
+            test "$(gh api "repos/$REPO/actions/runs/$REQUESTED" --jq '"\(.path) \(.head_sha) \(.conclusion) \(.event)"')" = ".github/workflows/ci.yml $SHA success push" \
+              || test "$(gh api "repos/$REPO/actions/runs/$REQUESTED" --jq '"\(.path) \(.head_sha) \(.conclusion) \(.event)"')" = ".github/workflows/ci.yml $SHA success workflow_dispatch"
+            echo "run=$REQUESTED" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Pull request runs build a merge commit, not this one; only push and dispatch runs count.
+          for _ in $(seq 1 85); do
+            runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=30" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]')
+            ok=$(jq -r '[.[] | select(.conclusion == "success")][0].id // empty' <<<"$runs")
+            if [ -n "$ok" ]; then
+              echo "run=$ok" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ "$(jq length <<<"$runs")" != 0 ] && [ "$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")" = 0 ]; then
+              echo "::error::CI did not pass for $SHA"
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "::error::no CI run for $SHA finished in time"
+          exit 1
+  native:
+    name: ${{ matrix.name || format('Native lifecycle ({0})', matrix.platform || matrix.os) }}
+    needs: build
+    environment: acceptance
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-26.04, id: lx}
+          - {os: ubuntu-26.04-arm, id: la}
+          - {os: windows-2025, id: wx}
+          - {os: windows-11-arm, id: wa}
+          - {os: macos-26, id: ma}
+          - {os: macos-26-intel, id: mx}
+          # GitHub has no Fedora machines: a Fedora 45 systemd container on Ubuntu is the host.
+          - {os: ubuntu-26.04, id: fx, platform: fedora-45-amd64}
+          - {os: ubuntu-26.04-arm, id: fa, platform: fedora-45-arm64}
+          - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
+          - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-binaries-${{ matrix.platform || matrix.os }}
+          run-id: ${{ needs.build.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/packages
+      - name: Verify the packages belong to this commit
+        shell: bash
+        working-directory: ${{ runner.temp }}/packages
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if command -v sha256sum >/dev/null; then sha256sum --check --quiet SHA256SUMS; else shasum -a 256 --check --quiet SHA256SUMS; fi
+          test "$(head -1 BUILDINFO.txt)" = "Commit $SHA"
+      - name: Install the Ubuntu package
+        if: runner.os == 'Linux' && !matrix.platform
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring dbus "$RUNNER_TEMP"/packages/ghrunner-cli_*.deb
+          echo "CLI=/usr/bin/ghrunner" >> "$GITHUB_ENV"
+      - name: Install Docker's rootless tools as documented
+        if: matrix.suite == 'privilege'
+        run: |
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$RUNNER_TEMP/docker.asc"
+          grep -q '^fpr:::::::::9DC858229FC7DD38854AE2D88D81803C0EBFCD88:' <<<"$(gpg --show-keys --with-colons "$RUNNER_TEMP/docker.asc")"
+          sudo install -D -m 644 "$RUNNER_TEMP/docker.asc" /etc/apt/keyrings/docker.asc
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+            | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y "docker-ce-rootless-extras=$(dpkg-query -W -f='${Version}' docker-ce)"
+      - name: Install the macOS CLI as documented
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/cli"
+          tar -xzf "$RUNNER_TEMP"/packages/ghrunner-cli_*.tar.gz -C "$RUNNER_TEMP/cli"
+          codesign --verify --strict "$RUNNER_TEMP/cli/ghrunner-cli/ghrunner"
+          install -d -m 755 "$HOME/bin"
+          install -m 755 "$RUNNER_TEMP/cli/ghrunner-cli/ghrunner" "$HOME/bin/ghrunner"
+          echo "CLI=$HOME/bin/ghrunner" >> "$GITHUB_ENV"
+      - name: Install the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "$env:RUNNER_TEMP/packages/ghrunner-desktop_*_windows_*.exe" | Select-Object -First 1
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "installer exit $($process.ExitCode)" }
+          "CLI=$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner.exe" >> $env:GITHUB_ENV
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # GitHub accepts the App ID wherever it asks for the client ID ('app-id' is deprecated).
+          client-id: ${{ secrets.ACCEPTANCE_APP_ID }}
+          private-key: ${{ secrets.ACCEPTANCE_APP_KEY }}
+          owner: Nexping
+          repositories: ghrm-acceptance
+          # Independent checks: read runners and cancel a run that hangs; write
+          # only for the registration token the "set up by hand" adopt test uses.
+          permission-administration: write
+          permission-organization-self-hosted-runners: read
+          permission-actions: write
+      - name: Set up runners and prove them with jobs (Linux)
+        if: runner.os == 'Linux' && !matrix.platform
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+          ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
+          ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
+          PREFIX: ${{ matrix.id }}${{ github.run_number }}
+          SUITE: ${{ matrix.suite || 'native' }}
+        run: |
+          dbus-run-session -- bash -e -s <<'SCRIPT'
+            export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
+            mkdir -m 700 "$XDG_DATA_HOME"
+            printf "%s" acceptance-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
+              --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence" --suite "$SUITE"
+          SCRIPT
+      - name: Set up runners and prove them with jobs (Fedora)
+        if: startsWith(matrix.platform, 'fedora-')
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+          ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
+          ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
+          PREFIX: ${{ matrix.id }}${{ github.run_number }}
+        run: bash .github/acceptance/fedora-host.sh "$RUNNER_TEMP/packages" "$ACCEPTANCE_REPOSITORY" "$PREFIX"
+      - name: Set up runners and prove them with jobs (macOS)
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+          ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
+          ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
+          PREFIX: ${{ matrix.id }}${{ github.run_number }}
+        run: |
+          # macOS makes home folders private (750); GitHub's Intel image leaves this one open to every user.
+          chmod o-rx "$HOME"
+          keychain="$RUNNER_TEMP/acceptance.keychain"
+          security create-keychain -p acceptance-keychain "$keychain"
+          trap 'security delete-keychain "$keychain"' EXIT
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          security unlock-keychain -p acceptance-keychain "$keychain"
+          # A new keychain locks after 5 idle minutes; locked, the CLI waits for a password prompt nobody sees.
+          security set-keychain-settings "$keychain"
+          python3 -I .github/scripts/acceptance.py --cli "$CLI" --repo "$ACCEPTANCE_REPOSITORY" \
+            --prefix "$PREFIX" --evidence "$RUNNER_TEMP/evidence"
+      - name: Set up runners and prove them with jobs (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ACCEPTANCE_APP_ID: ${{ secrets.ACCEPTANCE_APP_ID }}
+          ACCEPTANCE_APP_KEY: ${{ secrets.ACCEPTANCE_APP_KEY }}
+          ACCEPTANCE_INSTALLATION_ID: ${{ secrets.ACCEPTANCE_INSTALLATION_ID }}
+          PREFIX: ${{ matrix.id }}${{ github.run_number }}
+        run: |
+          python -I .github/scripts/acceptance.py --cli $env:CLI --repo $env:ACCEPTANCE_REPOSITORY `
+            --prefix $env:PREFIX --evidence "$env:RUNNER_TEMP/evidence"
+          exit $LASTEXITCODE

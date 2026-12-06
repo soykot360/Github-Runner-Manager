@@ -26,12 +26,13 @@ $objdump = if ($Arch -eq 'amd64') {
 } else {
     Join-Path $native 'bin/llvm-objdump.exe'
 }
-if ($Arch -eq 'amd64') {
-    $makensis = Join-Path $native 'bin/makensis.exe'
-    $nsisPackage = & $pacman -Q mingw-w64-ucrt-x86_64-nsis
-    if ($LASTEXITCODE -ne 0 -or $nsisPackage -ne 'mingw-w64-ucrt-x86_64-nsis 3.13-2') {
-        throw "Unexpected NSIS package: $nsisPackage"
-    }
+# MSYS2 has no ARM64 NSIS; the x64 one runs under emulation on Windows on ARM,
+# and its x86 installer stub installs the ARM64 payload.
+$nsis = Join-Path $MSYS2 'ucrt64'
+$makensis = Join-Path $nsis 'bin/makensis.exe'
+$nsisPackage = & $pacman -Q mingw-w64-ucrt-x86_64-nsis
+if ($LASTEXITCODE -ne 0 -or $nsisPackage -ne 'mingw-w64-ucrt-x86_64-nsis 3.13-2') {
+    throw "Unexpected NSIS package: $nsisPackage"
 }
 
 $components = [ordered]@{}
@@ -101,8 +102,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $payload $sbomName) -Destination $Dist
     Compress-Archive -LiteralPath $payload -DestinationPath (Join-Path $Dist "ghrunner-portable_${version}_windows_${Arch}.zip")
 
-    if ($Arch -ne 'amd64') { return }
-    Copy-Item -LiteralPath (Join-Path $native 'share/licenses/nsis') -Destination (Join-Path $payload 'licenses') -Recurse
+    Copy-Item -LiteralPath (Join-Path $nsis 'share/licenses/nsis') -Destination (Join-Path $payload 'licenses') -Recurse
     $deletions = foreach ($file in (Get-ChildItem -LiteralPath $payload -Recurse -File)) {
         $relative = [IO.Path]::GetRelativePath($payload, $file.FullName)
         if ($relative -notmatch '^[a-zA-Z0-9_. \\-]+$') { throw "Unsupported payload file name: $relative" }
@@ -112,7 +112,7 @@ try {
         Sort-Object { $_.FullName.Length } -Descending |
         ForEach-Object { 'RMDir "$INSTDIR\' + [IO.Path]::GetRelativePath($payload, $_.FullName) + '"' }
     $deletions | Set-Content -Encoding utf8 $deletionScript
-    $installer = Join-Path $Dist "ghrunner-desktop_${version}_windows_amd64.exe"
+    $installer = Join-Path $Dist "ghrunner-desktop_${version}_windows_${Arch}.exe"
     & $makensis /V2 /WX "/DOUTPUT=$installer" "/DNUMERIC_VERSION=$numericVersion" "/DVERSION=$version" `
         "/DICON=$(Join-Path $repository 'desktop/branding/icon.ico')" "/DLICENSE=$(Join-Path $repository 'LICENSE')" "/DPAYLOAD=$payload" "/DDELETE_PAYLOAD=$deletionScript" `
         (Join-Path $PSScriptRoot 'installer.nsi')

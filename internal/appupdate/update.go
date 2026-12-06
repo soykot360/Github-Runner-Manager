@@ -125,7 +125,7 @@ func packageFor(goos, arch, product, version string) string {
 		}
 		return name + "macos_" + arch + ext
 	case "windows":
-		if product == "portable" || product == "desktop" && arch == "arm64" {
+		if product == "portable" {
 			return "ghrunner-portable_" + version + "_windows_" + arch + ".zip"
 		}
 		ext := ".zip"

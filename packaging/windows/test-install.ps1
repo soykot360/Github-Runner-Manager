@@ -4,7 +4,7 @@ param(
     [ValidateSet("amd64", "arm64")][string]$Arch = "amd64"
 )
 $ErrorActionPreference = 'Stop'
-$installer = Join-Path $Dist "ghrunner-desktop_${Version}_windows_amd64.exe"
+$installer = Join-Path $Dist "ghrunner-desktop_${Version}_windows_${Arch}.exe"
 $archive = Join-Path $Dist "ghrunner-portable_${Version}_windows_${Arch}.zip"
 $installed = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/GitHub Runner Manager'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitHubRunnerManager'
@@ -70,8 +70,6 @@ try {
     $env:LOCALAPPDATA = $savedLocalAppData
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
-if ($Arch -ne 'amd64') { return }
-
 if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $archive -PathType Leaf)) {
     throw 'Expected Windows preview installer and archive'
 }

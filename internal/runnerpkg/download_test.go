@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)
@@ -61,6 +62,46 @@ func TestVerifiedDownload(t *testing.T) {
 				}
 			} else if entries, err := os.ReadDir(parent); err != nil || len(entries) != 0 {
 				t.Fatalf("failed download left files: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestDownloadRetriesTransientFailures(t *testing.T) {
+	defer func(d time.Duration) { downloadRetryDelay = d }(downloadRetryDelay)
+	downloadRetryDelay = time.Millisecond
+	const payload = "synthetic release bytes"
+	asset := Asset{Name: "test.tar.gz", SHA256: sha256.Sum256([]byte(payload)), Size: int64(len(payload))}
+	ok := func() (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload)), ContentLength: -1}, nil
+	}
+	for _, tc := range []struct {
+		name   string
+		answer []func() (*http.Response, error)
+		calls  int
+		fail   string
+	}{
+		{name: "dropped connection", calls: 2, answer: []func() (*http.Response, error){
+			func() (*http.Response, error) { return nil, errors.New("connection reset by peer") }, ok}},
+		{name: "server errors", calls: 3, fail: "HTTP 502", answer: []func() (*http.Response, error){
+			func() (*http.Response, error) { return &http.Response{StatusCode: 502, Body: http.NoBody}, nil }}},
+		{name: "off-site redirect", calls: 1, fail: "outside the allowed", answer: []func() (*http.Response, error){
+			func() (*http.Response, error) {
+				return &http.Response{StatusCode: 302, Header: http.Header{"Location": {"https://untrusted.example/x?sig=secret"}}, Body: http.NoBody}, nil
+			}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			do := roundTrip(func(r *http.Request) (*http.Response, error) {
+				calls++
+				return tc.answer[min(calls, len(tc.answer))-1]()
+			})
+			_, err := download(context.Background(), t.TempDir(), asset, do)
+			if calls != tc.calls || (err == nil) != (tc.fail == "") || (err != nil && !strings.Contains(err.Error(), tc.fail)) {
+				t.Fatalf("calls %d, err %v", calls, err)
+			}
+			if err != nil && (strings.Contains(err.Error(), "https://") || strings.Contains(err.Error(), "sig=")) {
+				t.Fatalf("the error shows a URL: %v", err)
 			}
 		})
 	}

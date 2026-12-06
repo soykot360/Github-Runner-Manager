@@ -1,0 +1,247 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
+
+const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function axe(page: Page, label: string) {
+  const result = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+  expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), label).toEqual([]);
+}
+
+test('local runners show service, startup and GitHub state separately', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const table = page.getByRole('table', { name: 'Runners on this computer' });
+  const busy = table.getByRole('row', { name: /linux-build-01/ });
+  await expect(busy.getByRole('cell', { name: 'Running a job' })).toBeVisible();
+  await expect(busy.getByRole('cell', { name: 'Starts automatically' })).toBeVisible();
+  await expect(busy.getByRole('cell', { name: 'Busy' })).toBeVisible();
+  const unfinished = table.getByRole('row', { name: /shared-runner/ });
+  await expect(unfinished.getByRole('cell', { name: 'Not installed' })).toBeVisible();
+  await expect(unfinished.getByRole('cell', { name: 'Doesn’t start' })).toBeVisible();
+  await expect(unfinished.getByText('Setup did not finish')).toBeVisible();
+});
+
+test('stopping a busy runner asks before cancelling its job', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { ControlRunner: (args) => { calls.push(args); return null; } });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Stop' }).click();
+  const dialog = page.getByRole('dialog', { name: /A job is running/ });
+  await expect(dialog).toBeVisible();
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Stop anyway' }).click();
+  await expect.poll(() => calls).toEqual([['linux-build-01', 'stop', true]]);
+});
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the token path of Add runner fits the minimum window in the ${scheme} theme`, async ({ page }) => {
+    const added: unknown[][] = [];
+    await mockBackend(page, { LocalRunners: () => [], AddRunner: (args) => { added.push(args); return { steps: [] }; } });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize(viewports.minimum);
+    await page.goto('/');
+    await openView(page, 'Runners');
+    await expect(page.getByText('No runners on this computer yet')).toBeVisible();
+    await page.getByRole('button', { name: 'Add runner' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Paste a registration token from GitHub').click();
+    await dialog.getByLabel('Repository, organization or enterprise URL').fill('https://github.com/octo/app');
+    await axe(page, 'target step');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog.getByLabel('Runner name')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog.getByText('A new dedicated user (recommended)')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add folder' }).click();
+    await expect(dialog.getByLabel('Folder 1')).toBeVisible();
+    await axe(page, 'access step');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog.getByText('Create ghr-build-host: not an administrator')).toBeVisible();
+    const apply = dialog.getByRole('button', { name: 'Set up runner' });
+    await expect(apply).toBeDisabled();
+    await dialog.getByLabel('Registration token', { exact: true }).fill('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
+    await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
+    expect(await layoutProblems(page, scheme)).toEqual([]);
+    await axe(page, 'review step');
+    await apply.click();
+    await expect(dialog.getByText('The runner is set up and connected to GitHub.')).toBeVisible();
+    const [request, account, token] = added[0] as [{ name: string; user: string; create_user: boolean; folders: unknown[] }, string, string];
+    expect([request.name, request.user, request.create_user, request.folders, account, token])
+      .toEqual(['build-host', 'ghr-build-host', true, [], '', 'AAAAABBBBBCCCCCDDDDDEEEEEFFFF']);
+    await expect(dialog.getByLabel('Registration token', { exact: true })).toHaveCount(0);
+  });
+}
+
+test('the account path preselects the default account and finds targets', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Account', { exact: true })).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await dialog.getByRole('combobox', { name: 'Choose a repository or organization' }).fill('Github-Runner');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByLabel('Repository, organization or enterprise URL')).toHaveValue('https://github.com/soykot360/Github-Runner-Manager');
+  await expect(dialog.getByText('Saved account', { exact: false }).first()).toBeVisible();
+});
+
+test('removal keeps users and folders setup did not create, and explains each choice', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Remove shared-runner' })).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Delete the user builder/ })).toBeDisabled();
+  await expect(dialog.getByText('It existed before setup, so it’s kept.').first()).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: 'Also remove it from GitHub' })).toBeDisabled();
+  await axe(page, 'remove dialog');
+});
+
+test('without an account, onboarding offers the token path', async ({ page }) => {
+  await mockBackend(page, { Accounts: () => [], LocalRunners: () => [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner with a token' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('radio', { name: /Paste a registration token/ })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: 'Use a saved account' })).toBeDisabled();
+});
+
+test('a runner on GitHub can move groups and be deleted when its computer is gone', async ({ page }) => {
+  const calls: string[] = [];
+  await mockBackend(page, {
+    SetRunnerGroup: (args) => { calls.push('group ' + args.join(' ')); return null; },
+    DeleteRemoteRunner: (args) => { calls.push('delete ' + args.join(' ')); return null; },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
+  await page.getByLabel('Scope').selectOption('org');
+  await page.getByRole('combobox', { name: 'Organization' }).fill('organization-29');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runners' }).click();
+  await page.getByRole('button', { name: /macos-arm64-build-runner/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Move to runner group').selectOption({ label: 'Production deployment runners' });
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(dialog.getByText('Moved to Production deployment runners')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete on GitHub…' }).click();
+  await axe(page, 'remote runner dialog');
+  await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
+  await dialog.getByRole('button', { name: 'Delete runner' }).click();
+  await expect(dialog).toBeHidden();
+  expect(calls).toEqual([
+    'group 0a1b2c3d-0000-4000-8000-000000000001 github.com org organization-29 2 100 true',
+    'delete 0a1b2c3d-0000-4000-8000-000000000001 github.com org organization-29 100',
+  ]);
+});
+
+test('runner groups limited to selected repositories can grant repository access', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { SetGroupRepository: (args) => { calls.push(args); return null; } });
+  await page.goto('/');
+  await openView(page, 'Runner groups');
+  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
+  await page.getByRole('combobox', { name: 'Organization' }).fill('organization-29');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runner groups' }).click();
+  await page.getByRole('button', { name: 'Production deployment runners' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Repository (owner/name)').fill('octo/app');
+  await dialog.getByRole('button', { name: 'Allow repository' }).click();
+  await expect(dialog.getByText('octo/app can now use Production deployment runners.')).toBeVisible();
+  expect(calls).toEqual([['0a1b2c3d-0000-4000-8000-000000000001', 'github.com', 'organization-29', 2, 'octo/app', true]]);
+  await axe(page, 'group dialog');
+});
+
+test('repairing a busy runner asks first, and security controls show what is in force', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { RepairRunner: (args) => { calls.push(args); return { steps: [] }; } });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const actions = page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Repair' }).click();
+  const confirm = page.getByRole('dialog', { name: /A job is running/ });
+  await expect(confirm.getByText(/Repairing now cancels a running job/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await confirm.getByRole('button', { name: 'Repair anyway' }).click();
+  await expect.poll(() => calls).toEqual([['linux-build-01', true]]);
+
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Security controls' }).click();
+  const controls = page.getByRole('dialog').filter({ hasText: 'Security controls of linux-build-01' });
+  await expect(controls.getByText('In force', { exact: true })).toBeVisible();
+  await expect(controls.getByText('Not in force', { exact: true })).toBeVisible();
+  await axe(page, 'security controls');
+});
+
+test('a new runner defaults to the restricted profile without rootful Docker', async ({ page }) => {
+  const previews: unknown[][] = [];
+  await mockBackend(page, { PreviewRunner: (args) => { previews.push(args); return { supported: true, dependencies: [], docker: { rootless: true }, review: [{ title: 'Runner', detail: 'ok' }] }; } });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository, organization or enterprise URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('radio', { name: /Restricted service user/ })).toBeChecked();
+  const docker = dialog.getByLabel('Docker for jobs');
+  await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
+  await docker.selectOption('rootless');
+  await dialog.getByText('Only allow DNS, HTTP and HTTPS out').click();
+  await axe(page, 'restricted access step');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => previews.length).toBeGreaterThan(0);
+  expect(previews[0][0]).toMatchObject({ profile: 'restricted', docker: true, docker_rootful: false, outbound: 'web' });
+});
+
+test('removal shows what it changes and keeps a shared user', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const plan = page.getByRole('dialog').getByRole('definition').filter({ hasText: 'other runners use it (linux-build-02)' });
+  await expect(plan).toBeVisible();
+});
+
+test('changing the runner version reviews the release, needs consent on a busy runner, and offers rollback', async ({ page }) => {
+  const plans: unknown[][] = [];
+  const updates: unknown[][] = [];
+  await mockBackend(page, {
+    PlanRunnerUpdate: (args) => { plans.push(args); return [{ title: 'Runner version', detail: '2.338.2 → 2.340.0' }, { title: 'Service', detail: 'Stopped, switched and started again', risk: 'Forcing cancels a running job' }]; },
+    UpdateRunner: (args) => { updates.push(args); return { steps: [] }; },
+    LocalRunners: () => localRunners.map((r, i) => i === 0 ? { ...r, record: { ...r.record, runner_version: '2.338.2', previous_runner_version: '2.337.0' } } : r),
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const actions = page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' });
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Change runner version…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change the runner version of linux-build-01' });
+  const apply = dialog.getByRole('button', { name: 'Switch version' });
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByText('2.338.2 → 2.340.0')).toBeVisible();
+  expect(plans).toEqual([['linux-build-01', 'latest', false]]);
+  await expect(apply).toBeDisabled(); // the runner is busy
+  await dialog.getByText(/Cancel it and switch now/).click();
+  await axe(page, 'version dialog');
+  await apply.click();
+  await expect.poll(() => updates).toEqual([['linux-build-01', 'latest', false, true]]);
+
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Roll back to 2.337.0…' }).click();
+  const back = page.getByRole('dialog', { name: 'Roll back linux-build-01' });
+  await expect(back.getByText('2.338.2 → 2.340.0')).toBeVisible();
+  expect(plans.at(-1)).toEqual(['linux-build-01', 'latest', true]);
+});

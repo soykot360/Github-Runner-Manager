@@ -1,0 +1,452 @@
+"""Live acceptance: set up real runners with the ghrunner CLI and prove them with real jobs.
+
+Runs on a disposable host. Every change goes through the CLI under test, with a
+GitHub App account it saves itself; GitHub's view is checked independently with
+the installation token in GH_TOKEN. Jobs run in a test repository whose probe
+workflow fails when the runner account can reach anything it must not.
+Secrets never reach the transcript: it is filtered before anything is written.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+SECRET = re.compile(
+    r"gh[opsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|\b[A-Z0-9]{29}\b"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+    re.S,
+)
+NODE = "24.23.0"
+PINNED, OLDER = "2.338.2", "2.338.0"
+
+
+def redact(text):
+    return SECRET.sub("[redacted]", text)
+
+
+class Failed(Exception):
+    pass
+
+
+class Driver:
+    def __init__(self, args):
+        self.cli = str(Path(args.cli).resolve())
+        self.repo = args.repo
+        self.org = args.repo.split("/")[0]
+        self.prefix = args.prefix
+        self.log = open(Path(args.evidence) / "transcript.txt", "a", encoding="utf-8")
+        self.results = []
+        self.account = ""
+        self.created = []
+
+    def note(self, text):
+        text = redact(text)
+        print(text, flush=True)
+        self.log.write(text + "\n")
+        self.log.flush()
+
+    def run(self, *args, elevated=False, check=True, timeout=1500):
+        """Run the CLI. Elevated commands get a terminal, so the CLI asks sudo as a person would."""
+        cmd = [self.cli, *args]
+        if self.account and args[0] in {"runner", "workflow", "toolchain"}:
+            cmd += ["--account", self.account]
+        shown = cmd
+        if elevated and sys.platform == "darwin":
+            cmd = ["script", "-q", "/dev/null", *cmd]
+        elif elevated and sys.platform.startswith("linux"):
+            cmd = ["script", "-qec", shlex.join(cmd), "/dev/null"]
+        self.note("$ " + shlex.join(["ghrunner", *shown[1:]]))
+        try:
+            done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as err:
+            raise Failed(f"timed out: {' '.join(args)}") from err
+        out = (done.stdout + done.stderr).replace("\r\n", "\n")
+        self.note(out.rstrip() + f"\n(exit {done.returncode})")
+        self.last = out
+        if check and done.returncode != 0:
+            raise Failed(f"exit {done.returncode}: {' '.join(args)}")
+        return done.returncode, done.stdout.replace("\r\n", "\n")
+
+    def json(self, *args):
+        _, out = self.run(*args)
+        return json.loads(out[out.index(next(c for c in out if c in "[{")):])
+
+    def api(self, path, method="GET"):
+        request = urllib.request.Request(
+            "https://api.github.com/" + path, method=method,
+            headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                     "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            body = response.read()
+            return json.loads(body) if body else None
+
+    def step(self, name, fn, *args):
+        self.note(f"\n=== {name}")
+        start = time.monotonic()
+        try:
+            fn(*args)
+        except Exception as err:  # every step reports, then the run fails as a whole
+            self.results.append((name, "FAIL", redact(str(err))))
+            self.note(f"--- FAIL {name}: {redact(str(err))}")
+            return False
+        self.results.append((name, "PASS", f"{time.monotonic() - start:.0f}s"))
+        self.note(f"--- PASS {name}")
+        return True
+
+    # GitHub's view, independent of the CLI
+
+    def github_runners(self):
+        repo = self.api(f"repos/{self.repo}/actions/runners?per_page=100")["runners"]
+        org = self.api(f"orgs/{self.org}/actions/runners?per_page=100")["runners"]
+        return {r["name"]: r for r in repo + org}
+
+    def wait_online(self, name, busy=None, timeout=300):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            runner = self.github_runners().get(name)
+            if runner and runner["status"] == "online" and (busy is None or runner["busy"] == busy):
+                return runner
+            time.sleep(5)
+        raise Failed(f"{name} was not online{'' if busy is None else ' and busy' if busy else ' and idle'} on GitHub")
+
+    def local(self, name):
+        for status in self.json("runner", "list"):
+            if status["record"]["request"]["name"] == name:
+                return status
+        raise Failed(f"{name} is not in runner list")
+
+    # Jobs
+
+    def dispatch(self, label, **inputs):
+        tag = hashlib.sha256(f"{label}{time.time()}".encode()).hexdigest()[:8]
+        args = ["workflow", "dispatch", self.repo, "probe.yml", "--input", f"label={label}", "--input", f"tag={tag}"]
+        for key, value in inputs.items():
+            args += ["--input", f"{key}={value}"]
+        for attempt in range(3):
+            code, out = self.run(*args, check=False)
+            # GitHub sometimes answers 5xx; the unique tag keeps a retry from being confused with another run.
+            if code == 0 or "GitHub API HTTP 5" not in self.last or attempt == 2:
+                break
+            time.sleep(15)
+        if code != 0:
+            raise Failed(f"exit {code}: {' '.join(args)}")
+        run_id = json.loads(out[out.index("{"):]).get("run_id")
+        if run_id:
+            return run_id
+        title = f"probe {label} {tag}"
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            for run in self.json("workflow", "runs", self.repo, "--limit", "30"):
+                if run.get("display_title") == title:
+                    return run["id"]
+            time.sleep(4)
+        raise Failed(f"the dispatched run '{title}' did not appear")
+
+    def finish(self, run_id, timeout=900):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                run = self.api(f"repos/{self.repo}/actions/runs/{run_id}")
+            except urllib.error.HTTPError as err:
+                if err.code != 404 and err.code < 500:  # a new run can be unreadable for a moment
+                    raise
+                time.sleep(6)
+                continue
+            if run["status"] == "completed":
+                self.note(f"run {run['html_url']} conclusion={run['conclusion']}")
+                return run["conclusion"]
+            time.sleep(6)
+        self.api(f"repos/{self.repo}/actions/runs/{run_id}/cancel", "POST")
+        raise Failed(f"run {run_id} did not finish")
+
+    def job(self, label, **inputs):
+        conclusion = self.finish(self.dispatch(label, **inputs))
+        if conclusion != "success":
+            raise Failed(f"the probe job on {label} ended {conclusion}")
+
+    # Scenario
+
+    def add_account(self):
+        key = os.environ.pop("ACCEPTANCE_APP_KEY")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "app.pem"
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                handle.write(key)
+            del key
+            profile = self.json("account", "add-app", "--app-id", os.environ["ACCEPTANCE_APP_ID"],
+                                "--installation", os.environ["ACCEPTANCE_INSTALLATION_ID"], "--key-file", str(path))
+        self.account = profile["id"]
+        self.json("account", "verify", "--account", self.account)
+
+    def add(self, name, url, *extra):
+        self.created.append(name)
+        self.run("runner", "add", "--url", url, "--name", name, "--labels", name, "--yes", *extra, elevated=True)
+
+    def repo_runner(self):
+        name = self.prefix + "r"
+        self.run("preflight", "--url", f"https://github.com/{self.repo}")
+        self.add(name, f"https://github.com/{self.repo}")
+        status = self.local(name)
+        if not status["service"]["running"] or not status["service"]["start_at_boot"]:
+            raise Failed(f"service state after setup: {status['service']}")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+
+    def busy_guard(self):
+        name = self.prefix + "r"
+        run_id = self.dispatch(name, sleep="90")
+        self.wait_online(name, busy=True, timeout=240)
+        code, _ = self.run("runner", "stop", name, elevated=True, check=False)
+        if code == 0:
+            raise Failed("stop went ahead while a job was running")
+        if not self.local(name)["service"]["running"]:
+            raise Failed("the refused stop stopped the service")
+        if self.finish(run_id) != "success":
+            raise Failed("the busy job did not finish successfully")
+
+    def lifecycle(self):
+        name = self.prefix + "r"
+        for action, running, boot in (("stop", False, True), ("start", True, True), ("restart", True, True),
+                                      ("disable", True, False), ("enable", True, True)):
+            self.run("runner", action, name, elevated=True)
+            service = self.local(name)["service"]
+            if service["running"] != running or service["start_at_boot"] != boot:
+                raise Failed(f"after {action}: {service}")
+        self.wait_online(name)
+        self.job(name)
+
+    def toolchain(self):
+        name = self.prefix + "r"
+        self.run("toolchain", "install", "node", NODE, "--runner", name, elevated=True)
+        self.job(name, node=NODE)
+
+    def org_runner(self):
+        name = self.prefix + "o"
+        self.add(name, f"https://github.com/{self.org}")
+        status = self.local(name)
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+        self.remove(name)
+
+    def jit(self):
+        name = self.prefix + "j"
+        self.add(name, f"https://github.com/{self.repo}", "--jit")
+        cmd = [self.cli, "runner", "jit", name, "--jobs", "1", "--account", self.account]
+        if sys.platform == "darwin":
+            cmd = ["script", "-q", "/dev/null", *cmd]
+        elif sys.platform.startswith("linux"):
+            cmd = ["script", "-qec", shlex.join(cmd), "/dev/null"]
+        self.note("$ ghrunner runner jit " + name + " --jobs 1")
+        supervisor = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            self.job(name)
+            supervisor.wait(timeout=300)
+        finally:  # the supervisor's output explains a job that never ran, too
+            if supervisor.poll() is None:
+                supervisor.kill()
+            out, _ = supervisor.communicate()
+            self.note(out.replace("\r\n", "\n").rstrip() + f"\n(exit {supervisor.returncode})")
+        if supervisor.returncode != 0:
+            raise Failed("the JIT supervisor did not finish cleanly after one job")
+        if name in self.github_runners():
+            raise Failed("the single-use JIT registration is still on GitHub")
+        self.remove(name)
+
+    def remove(self, name):
+        self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--yes", elevated=True)
+        self.created.remove(name)
+        if any(s["record"]["request"]["name"] == name for s in self.json("runner", "list")):
+            raise Failed(f"{name} is still listed after removal")
+        if name in self.github_runners():
+            raise Failed(f"{name} is still registered on GitHub after removal")
+
+    def remove_repo_runner(self):
+        self.remove(self.prefix + "r")
+
+    def popen(self, *args):
+        cmd = [self.cli, *args, "--account", self.account]
+        if sys.platform == "darwin":
+            cmd = ["script", "-q", "/dev/null", *cmd]
+        elif sys.platform.startswith("linux"):
+            cmd = ["script", "-qec", shlex.join(cmd), "/dev/null"]
+        self.note("$ " + shlex.join(["ghrunner", *args]))
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def sudo(self, *cmd):
+        """Test fixtures and damage only; never part of what the product does."""
+        self.note("# fixture: sudo " + shlex.join(cmd))
+        done = subprocess.run(["sudo", "-n", *cmd], capture_output=True, text=True, timeout=120)
+        if done.returncode != 0:
+            raise Failed(f"fixture failed: {shlex.join(cmd)}: {done.stderr.strip()}")
+        return done.stdout
+
+    def github_version(self, name, want):
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            runner = self.github_runners().get(name)
+            if runner and runner["status"] == "online" and runner.get("version") == want:
+                return
+            time.sleep(5)
+        raise Failed(f"GitHub did not report {name} online at version {want}")
+
+    # Recovery and upgrades (Linux)
+
+    def upgrades(self):
+        name = self.prefix + "u"
+        self.add(name, f"https://github.com/{self.repo}", "--disable-update")
+        self.wait_online(name)
+        for action, version in ((("update", name, "--version", OLDER), OLDER), (("rollback", name), PINNED)):
+            self.run("runner", *action, elevated=True)
+            record = self.local(name)["record"]
+            if record["runner_version"] != version:
+                raise Failed(f"after {action[0]} the record says {record['runner_version']}, not {version}")
+            self.github_version(name, version)
+            self.job(name)
+
+    def repair(self):
+        name = self.prefix + "u"
+        unit = f"/etc/systemd/system/io.github.soykot360.runner.{name}.service"
+        self.sudo("systemctl", "disable", "--now", f"io.github.soykot360.runner.{name}.service")
+        self.sudo("rm", "-f", unit)
+        self.sudo("systemctl", "daemon-reload")
+        if self.local(name)["service"]["installed"]:
+            raise Failed("the damage did not take")
+        self.run("runner", "repair", name, elevated=True)
+        service = self.local(name)["service"]
+        if not (service["installed"] and service["running"] and service["start_at_boot"]):
+            raise Failed(f"after repair: {service}")
+        self.wait_online(name)
+        self.job(name)
+        self.remove(name)
+
+    def resume(self):
+        name = self.prefix + "i"
+        args = ("runner", "add", "--url", f"https://github.com/{self.repo}", "--name", name, "--labels", name, "--yes")
+        self.created.append(name)
+        first = self.popen(*args)
+        seen = []
+        for line in first.stdout:
+            seen.append(line.rstrip())
+            if line.startswith("[done] package"):
+                first.terminate()  # like closing the terminal mid-setup
+                break
+        first.wait(timeout=60)
+        self.note("\n".join(seen) + f"\n(interrupted, exit {first.returncode})")
+        if not any(l.startswith("[done] package") for l in seen):
+            raise Failed("setup did not reach the package step")
+        status = self.local(name)
+        if not status.get("problem"):
+            raise Failed("an interrupted setup was reported complete")
+        _, out = self.run(*args, elevated=True)
+        if "[done] register" not in out or "[done] verify" not in out:
+            raise Failed("the second run did not finish the remaining steps")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+        self.remove(name)
+
+    def adopt(self):
+        name = self.prefix + "a"
+        folder = Path(tempfile.mkdtemp(prefix="hand-made-runner-"))
+        (folder / "runner").mkdir(mode=0o700)
+        _, out = self.run("runner", "package", "stage", str(folder / "runner"))
+        runner = Path(json.loads(out[out.index("{"):])["path"])
+        token = self.api(f"repos/{self.repo}/actions/runners/registration-token", "POST")["token"]
+        self.note(f"# by hand: ./config.sh --unattended --url https://github.com/{self.repo} --name {name} --labels {name} --token [redacted]")
+        done = subprocess.run(["./config.sh", "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
+                               "--labels", name, "--disableupdate", "--token", token],
+                              cwd=runner, capture_output=True, text=True, timeout=300)
+        del token
+        self.note(redact(done.stdout + done.stderr).rstrip())
+        if done.returncode != 0:
+            raise Failed("config.sh failed")
+        self.created.append(name)
+        self.run("runner", "adopt", str(runner), "--yes", elevated=True)
+        status = self.local(name)
+        if status["record"]["request"].get("adopt_from") != str(runner):
+            raise Failed("the record does not show the adopted folder")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+        self.remove(name)
+
+    # Privilege and permissions (Linux)
+
+    def privileges(self):
+        name = self.prefix + "p"
+        ro, rw, secret = "/srv/ghrm-ro", "/srv/ghrm-rw", "/srv/ghrm-secret"
+        for folder in (ro, rw, secret):
+            self.sudo("install", "-d", "-m", "700", folder)
+            self.sudo("sh", "-c", f"echo data > {folder}/file")
+        self.sudo("setfacl", "-m", "u:nobody:r-x", rw)  # a prior entry that must survive
+        before = self.sudo("getfacl", "-p", ro, rw, secret)
+        self.add(name, f"https://github.com/{self.repo}", "--read", ro, "--write", rw, "--docker", "--outbound", "web")
+        status = self.local(name)
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"], read=ro, write=rw, denied=secret,
+                 docker="true", outbound="true")
+        self.remove(name)
+        after = self.sudo("getfacl", "-p", ro, rw, secret)
+        if after != before:
+            raise Failed("folder permissions differ after removal:\n" + before + "\n---\n" + after)
+        tables = self.sudo("nft", "list", "tables") if Path("/usr/sbin/nft").exists() else ""
+        if "github" in tables or "runner" in tables:
+            raise Failed("the outbound rules outlived the runner: " + tables)
+
+    def cleanup(self):
+        for name in list(self.created):
+            self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
+                     elevated=True, check=False)
+        if self.account:
+            self.run("account", "remove", self.account, check=False)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cli", required=True)
+    parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
+    parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
+    parser.add_argument("--evidence", required=True)
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege"], default="native")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z][a-z0-9-]{2,11}", args.prefix):
+        parser.error("--prefix: 3-12 lowercase letters, digits or dashes")
+    Path(args.evidence).mkdir(parents=True, exist_ok=True)
+    d = Driver(args)
+    d.note(f"acceptance {args.prefix} on {sys.platform} with {d.run('version')[1].strip()}")
+    ok = d.step("GitHub App account", d.add_account)
+    if ok and args.suite == "native":
+        ok = d.step("Repository runner: setup and isolated job", d.repo_runner)
+        if ok:
+            d.step("Busy guard refuses to stop a running job", d.busy_guard)
+            d.step("Service lifecycle", d.lifecycle)
+            d.step("Toolchain served from the runner's tool cache", d.toolchain)
+            d.step("Removal unregisters and restores", d.remove_repo_runner)
+        d.step("Organization runner", d.org_runner)
+        d.step("JIT runner serves one job", d.jit)
+    elif ok and args.suite == "recovery":
+        if d.step("Update to another version and roll back", d.upgrades):
+            d.step("Repair restores a deleted service", d.repair)
+        d.step("An interrupted setup resumes", d.resume)
+        d.step("Adopt a runner set up by hand", d.adopt)
+    elif ok:
+        d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
+    d.step("Cleanup", d.cleanup)
+    summary = "\n".join(f"{status} {name} ({detail})" for name, status, detail in d.results)
+    d.note("\n== Summary\n" + summary)
+    (Path(args.evidence) / "summary.json").write_text(json.dumps(
+        [{"step": n, "status": s, "detail": x} for n, s, x in d.results], indent=2) + "\n")
+    sys.exit(0 if all(s == "PASS" for _, s, _ in d.results) else 1)
+
+
+if __name__ == "__main__":
+    main()
