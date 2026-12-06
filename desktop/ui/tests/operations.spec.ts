@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import { test, expect, localRunners, mockBackend, openView } from './fixtures';
+import { axe, test, expect, localRunners, mockBackend, openView } from './fixtures';
 
 const health = {
   time: '2026-12-05T10:00:00Z', memory: { total_bytes: 16 * 2 ** 30, available_bytes: 4 * 2 ** 30 }, load_1m: 1.5, cpus: 8,
@@ -96,8 +95,7 @@ test('operations tabs have no accessibility violations', async ({ page }) => {
   await openView(page, 'Operations');
   for (const tab of ['Health', 'Runners', 'Toolchains', 'Fleet', 'Workflows', 'Audit and roles']) {
     await page.getByRole('tab', { name: tab }).click();
-    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-    expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), tab).toEqual([]);
+    await axe(page, tab);
   }
 });
 

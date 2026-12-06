@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 
 // Deterministic answers for the Wails binding calls the UI makes. Long names and a large
@@ -159,4 +160,11 @@ export async function withinViewport(page: Page, selector: string) {
   expect(box.y, `${selector} top edge`).toBeGreaterThanOrEqual(-1);
   expect(box.x + box.width, `${selector} right edge`).toBeLessThanOrEqual(size.width + 1);
   expect(box.y + box.height, `${selector} bottom edge`).toBeLessThanOrEqual(size.height + 1);
+}
+
+// Axe measures colours as drawn: wait until Carbon's transitions (a button turning enabled) have finished.
+export async function axe(page: Page, label: string) {
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), label).toEqual([]);
 }

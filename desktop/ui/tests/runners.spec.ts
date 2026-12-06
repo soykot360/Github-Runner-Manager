@@ -1,13 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
-import { test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
-
-const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-
-async function axe(page: Page, label: string) {
-  const result = await new AxeBuilder({ page }).withTags(axeTags).analyze();
-  expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), label).toEqual([]);
-}
+import { axe, test, expect, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 test('local runners show service, startup and GitHub state separately', async ({ app: page }) => {
   await page.goto('/');

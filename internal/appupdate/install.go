@@ -142,7 +142,7 @@ func replaceFiles(dir string, names []string, install func() error) (err error) 
 		}
 	}()
 	for _, name := range names {
-		err := os.Rename(filepath.Join(dir, name), filepath.Join(previous, name))
+		err := moveAside(filepath.Join(dir, name), filepath.Join(previous, name))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -150,4 +150,15 @@ func replaceFiles(dir string, names []string, install func() error) (err error) 
 		attempted++
 	}
 	return install()
+}
+
+// moveAside renames, waiting up to two seconds while another process (on
+// Windows typically an antivirus scan) holds the file open without sharing.
+func moveAside(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; i < 20 && err != nil && heldOpen(err); i++ {
+		time.Sleep(100 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	return err
 }
