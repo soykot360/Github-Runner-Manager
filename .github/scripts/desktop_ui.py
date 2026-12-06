@@ -85,7 +85,14 @@ class UI:
             time.sleep(2)
 
     def click(self, role, name, within=None, timeout=60):
+        """Press it once it is shown and enabled (a dialog's main button waits for its review)."""
+        deadline = time.monotonic() + timeout
         node = self.wait(role, name, within, timeout)
+        while not self.enabled(node):
+            if time.monotonic() > deadline:
+                raise NotFound(f"{role} {name!r} stayed disabled for {timeout}s; on screen: {self.text()[-1500:]}")
+            time.sleep(1)
+            node = self.wait(role, name, within, max(1, deadline - time.monotonic()))
         self.press(node)
         return node
 
@@ -128,11 +135,13 @@ class Linux(UI):
             try:
                 role = self.ROLES.get(acc.getRoleName(), acc.getRoleName())
                 name = acc.name
-                if not name and role == "text":
-                    text = acc.queryText()
-                    name = text.getText(0, -1)
             except Exception:
                 return None
+            if not name and role not in ("entry", "application", "frame"):
+                try:  # WebKitGTK keeps paragraph text in the Text interface, children as U+FFFC
+                    name = acc.queryText().getText(0, -1).replace("\ufffc", " ")
+                except Exception:
+                    name = ""
             node = Node(role, name.strip(), acc)
             if depth < 80:
                 for i in range(acc.childCount):
@@ -157,6 +166,9 @@ class Linux(UI):
         # From stdin: a token never shows in the process list.
         subprocess.run(["xdotool", "type", "--delay", "15", "--file", "-"], input=text, text=True, check=True)
         time.sleep(0.3)
+
+    def enabled(self, node):
+        return node.ref.getState().contains(self.atspi.STATE_ENABLED)
 
     def value(self, node):
         try:
@@ -230,6 +242,9 @@ class Mac(UI):
             self.key(chars=ch)
         time.sleep(0.3)
 
+    def enabled(self, node):
+        return self.attr(node.ref, "AXEnabled") is not False
+
     def value(self, node):
         value = self.attr(node.ref, "AXValue")
         return value if isinstance(value, str) else None
@@ -281,6 +296,9 @@ class Windows(UI):
         node.ref.SetFocus()
         node.ref.GetValuePattern().SetValue(text)
         time.sleep(0.3)
+
+    def enabled(self, node):
+        return bool(node.ref.IsEnabled)
 
     def value(self, node):
         pattern = node.ref.GetPattern(self.auto.PatternId.ValuePattern)
