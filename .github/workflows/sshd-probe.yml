@@ -1,7 +1,7 @@
 name: platform probe
 on:
   push:
-    branches: ["probe/desktop"]
+    branches: ["probe/service-update"]
 permissions:
   contents: read
 jobs:
