@@ -646,7 +646,13 @@ try {
 
     def key_rotation(self):
         self.run("backup", "rotate-key")
-        self.json("account", "verify", "--account", self.account)
+        for attempt in range(3):  # GitHub sometimes answers 5xx; the rotated key is what is being checked
+            code, _ = self.run("account", "verify", "--account", self.account, check=False)
+            if code == 0 or "GitHub API HTTP 5" not in self.last or attempt == 2:
+                break
+            time.sleep(15)
+        if code != 0:
+            raise Failed("the account does not work after the key rotation")
         self.run("database", "check")
 
     def reconfigure_clone(self):
@@ -712,8 +718,10 @@ try {
             raise Failed(f"pruning plans {actions}")
         self.run("fleet", "apply", str(folder / "pruned.json"), "--yes", elevated=True)
         self.created.remove(clone)
-        if any(s["record"]["request"]["name"] == clone for s in self.json("runner", "list")):
-            raise Failed("fleet apply left the pruned runner")
+        # The record stays while the user and workspace setup created remain (remove --delete-user takes them).
+        left = [s["record"] for s in self.json("runner", "list") if s["record"]["request"]["name"] == clone]
+        if any(r.get("installed") or r.get("registered") for r in left):
+            raise Failed(f"fleet apply left the pruned runner installed or registered: {left}")
         if clone in self.github_runners():
             raise Failed("fleet apply left the pruned runner registered on GitHub")
 
