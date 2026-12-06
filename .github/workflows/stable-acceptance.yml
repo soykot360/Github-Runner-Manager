@@ -75,6 +75,8 @@ jobs:
           - {os: ubuntu-26.04, id: fx, platform: fedora-45-amd64}
           - {os: ubuntu-26.04-arm, id: fa, platform: fedora-45-arm64}
           - {os: ubuntu-26.04, id: lr, suite: recovery, name: Recovery and upgrades}
+          - {os: macos-26, id: mr, suite: recovery, name: Recovery and upgrades (macos-26)}
+          - {os: windows-2025, id: wr, suite: recovery, name: Recovery and upgrades (windows-2025)}
           - {os: ubuntu-26.04, id: lp, suite: privilege, name: Privilege and permissions}
           - {os: ubuntu-26.04, id: ls, suite: shared, name: Shared restricted user}
           - {os: ubuntu-26.04, id: lo, suite: operations, name: "Roles, audit and fleet operations"}
@@ -267,3 +269,30 @@ jobs:
           path: ${{ runner.temp }}/evidence
           if-no-files-found: ignore
           retention-days: 30
+  enterprise:
+    # Required by release.py for stable. No enterprise or GHES test environment exists yet, so this job
+    # names what is missing and fails; continue-on-error keeps the other results readable, and the
+    # release gate, which needs this job to succeed, stays closed.
+    name: Enterprise acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - name: Name the missing access
+        run: |
+          {
+            echo "## Enterprise acceptance: blocked, no test environment"
+            echo
+            echo "Enterprise runners and GitHub Enterprise Server cannot be tested until these exist:"
+            echo
+            echo "1. A GitHub Enterprise Cloud enterprise with an organization and a private test repository in it."
+            echo "   The acceptance account belongs to no enterprise."
+            echo "2. An enterprise-scoped credential: a classic personal access token of an enterprise owner"
+            echo "   with \`manage_runners:enterprise\`, stored as an \`acceptance\` environment secret."
+            echo "3. A GitHub Enterprise Server instance (supported version, licensed, Actions enabled) reachable"
+            echo "   from GitHub-hosted runners, with an organization, a test repository and a token there."
+            echo
+            echo "Until then the stable release gate stays closed (\`release.py stable_jobs\`)."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

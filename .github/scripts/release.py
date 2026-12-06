@@ -96,9 +96,10 @@ def build_jobs():
 
 
 def stable_jobs():
-    """Every live acceptance job a stable release needs; Enterprise acceptance has no job yet, so the gate stays closed."""
+    """Every live acceptance job a stable release needs; Enterprise acceptance fails until an enterprise exists, so the gate stays closed."""
     desktops = [host for host in PLATFORMS if not host.startswith("fedora-")]
     return ({f"Native lifecycle ({host})" for host in PLATFORMS} | {f"Desktop click-through ({host})" for host in desktops}
+            | {"Recovery and upgrades (macos-26)", "Recovery and upgrades (windows-2025)"}
             | {"Privilege and permissions", "Recovery and upgrades", "Shared restricted user",
                "Roles, audit and fleet operations", "Enterprise acceptance"})
 

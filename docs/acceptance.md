@@ -23,11 +23,12 @@ macOS 26 (Apple Silicon, Intel) and Fedora 45 (x64, ARM64). GitHub has no
 Fedora machines, so `.github/acceptance/fedora-host.sh` boots a disposable
 Fedora 45 container running systemd on Ubuntu, installs the CLI RPM with `dnf`
 and runs the same steps in it as an unprivileged user with sudo. Four more jobs
-run on Ubuntu 26.04 x64:
+run on Ubuntu 26.04 x64; *Recovery and upgrades* also runs on macOS 26 (Apple
+Silicon) and Windows Server 2025:
 
 | Job | What must hold |
 | --- | --- |
-| Recovery and upgrades | Update to another official runner version and roll back, GitHub reporting each version; `runner repair` restores a deleted service; a setup stopped after the package step finishes when the same command runs again; `runner adopt` takes over a runner configured by hand with `config.sh` |
+| Recovery and upgrades | Update to another official runner version and roll back, GitHub reporting each version; `runner repair` restores a deleted service; a setup stopped after the package step finishes when the same command runs again; `runner adopt` takes over a runner configured by hand with `config.sh` (`config.cmd` on Windows) by the signed-in administrator, and runs it as a service under its own dedicated account: on Windows this proves the registration (its DPAPI machine-scope key) survives the change of service identity |
 | Privilege and permissions | A job can read a `--read` folder but not write it, write a `--write` folder, cannot read an ungranted folder, runs rootless Docker with container root mapped to an unprivileged user, and reaches HTTPS but not SSH with `--outbound web`, from the job and from inside a rootless container; after removal every folder's ACL is exactly as before (including an entry another tool set) and no firewall table is left |
 | Shared restricted user | Two runners run as one restricted user, one with write and one with read access to the same folder, both with rootless Docker and `--outbound web`; each job runs as that user with only its own access, cannot read an ungranted folder and cannot use sudo; SSH and SFTP with a valid key for the user are refused and sshd logs the manager's `DenyGroups` policy as the reason; an encrypted `backup runners` file does not reveal runner, user or folder names; with the peer's journal made unreadable, removing the other runner is refused and changes nothing, and after the damaged journal is set aside `backup restore-runners` brings it back; removing one runner leaves the user, folder access, Docker and policies the other's next job needs; removing the last restores every ACL exactly, deletes the user and leaves no SSH policy or firewall table |
 | Roles, audit and fleet operations | `access grant` writes a sudoers rule that `visudo` accepts, for the operator and not the viewer; a second person with the operator role restarts a runner they did not set up (typing their own password at sudo's prompt) but cannot grant themselves a role; a viewer cannot stop it; the audit trail names both, `audit verify` passes, fails after one entry is edited and passes once it is restored; after `access revoke` the operator is refused; `backup rotate-key` keeps the account working; `runner reconfigure --read` grants a folder in place (proved by a job) and `--no-folders` restores its ACL exactly; `runner clone` gets its own user and the source's folders and runs a job; `runner bulk stop` stops both and `monitor --fail-on-alert` fails naming them, `bulk start --all` brings them back online with no alert; `fleet export` plans as unchanged, and dropping the clone with `prune` plans and applies exactly its removal: the service is gone and GitHub no longer lists it, while its user and workspace stay as with a plain `runner remove` |
@@ -69,7 +70,14 @@ native build are separate evidence and are not counted here.
 
 The outbound limit filters ports (DNS, HTTP, HTTPS), not hosts: an
 unapproved HTTPS destination is reachable by design, so no destination
-allowlist is claimed or tested. The privilege and shared jobs install `docker-ce-rootless-extras` from Docker's signed
+allowlist is claimed or tested. A firewall cannot enforce one reliably: the
+hosts a runner needs are names (`*.actions.githubusercontent.com`,
+`*.blob.core.windows.net` for caches and artifacts, package registries) behind
+CDNs whose addresses change between lookups, and some are wildcards that
+resolve to nothing a rule could list. Addresses resolved at setup would block
+the runner itself when they rotate. Allowlisting destinations needs a filtering
+proxy in front of the runner, which the manager does not provide (see
+[limit 8](runner-capabilities.md)). The privilege and shared jobs install `docker-ce-rootless-extras` from Docker's signed
 apt repository, as [runner capabilities](runner-capabilities.md) asks of users.
 
 On macOS and Linux the CLI runs in a terminal and authorizes with `sudo`, as a
@@ -101,13 +109,20 @@ contains a token or key (the transcript is filtered and Actions masks secrets).
 ## Not yet covered
 
 A stable release also requires *Enterprise acceptance* (`release.py`):
-enterprise runners and GitHub Enterprise Server, which need an enterprise
-account. That job does not exist yet, so stable releases stay blocked.
+enterprise runners and GitHub Enterprise Server. The job exists but only names
+the missing access and fails, so stable releases stay blocked. It needs a
+GitHub Enterprise Cloud enterprise with an organization and a private test
+repository, an enterprise owner's classic token with `manage_runners:enterprise`,
+and a GitHub Enterprise Server instance reachable from GitHub-hosted runners
+with an organization, a repository and a token there.
 
-- The OAuth device flow needs a person to enter the code in a browser and a
-  registered OAuth App; it is tested against a fake GitHub only.
+- The OAuth device flow needs a registered OAuth App with device flow enabled
+  (its client ID built in or in `GHRUNNER_OAUTH_CLIENT_ID`) and a person to
+  enter the code in a browser. Completion, cancellation, an expired code, the
+  account saved and the credential cleanup are tested against a fake GitHub
+  only.
 - An approved UAC prompt from a standard Windows account (see above).
-- Repair, resume and adopt run live on Linux only; on macOS and Windows they
-  have unit and host tests. Version change and rollback, folder grants and
-  their exact restore run live on every desktop platform through the Desktop
-  click-through.
+- Repair, resume and adopt run live on Ubuntu, macOS (Apple Silicon) and
+  Windows Server 2025, not on Intel macOS, Windows ARM64 or Fedora. Version
+  change and rollback, folder grants and their exact restore run live on every
+  desktop platform through the Desktop click-through.

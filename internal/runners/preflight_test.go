@@ -37,10 +37,9 @@ func TestPreflightAndHealth(t *testing.T) {
 		t.Fatalf("GHES runners talk to the server only: %v", hosts)
 	}
 
-	total, avail, err := memory()
-	if err != nil || total == 0 || avail == 0 || avail > total {
-		t.Fatalf("memory: %d of %d: %v", avail, total, err)
-	}
+	oldMemory := hostMemory
+	t.Cleanup(func() { hostMemory = oldMemory })
+	hostMemory = func() (uint64, uint64, error) { return 8 << 30, 4 << 30, nil }
 	rec := &Record{Request: req, Installed: true}
 	h := HostHealth([]Status{{Record: rec, Service: ServiceState{Running: false}}, {Record: &Record{Request: req, Installed: true}, Service: ServiceState{Running: true}, GitHub: &githubapi.Runner{Status: "offline"}}})
 	var alerts []string
@@ -49,5 +48,18 @@ func TestPreflightAndHealth(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(alerts, ","), "Service stopped") || !strings.Contains(strings.Join(alerts, ","), "Offline on GitHub") || len(h.Disks) == 0 {
 		t.Fatalf("alerts: %v disks: %v", alerts, h.Disks)
+	}
+}
+
+// The host's own memory figures need /proc/meminfo or sysctl; -short skips
+// this where a sandbox denies them. Unavailable values are covered by
+// TestHostHealthMemoryUnavailable.
+func TestHostMemorySmoke(t *testing.T) {
+	if testing.Short() {
+		t.Skip("reads the host's memory statistics")
+	}
+	total, avail, err := memory()
+	if err != nil || total == 0 || avail == 0 || avail > total {
+		t.Fatalf("memory: %d of %d: %v", avail, total, err)
 	}
 }

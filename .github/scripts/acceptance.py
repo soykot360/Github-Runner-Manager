@@ -344,12 +344,29 @@ class Driver:
             self.github_version(name, version)
             self.job(name)
 
+    def delete_service(self, name):
+        """Damage for repair: the service goes away the way a person or a cleanup tool would remove it."""
+        service = f"io.github.soykot360.runner.{name}"
+        if sys.platform == "win32":
+            for cmd in (["sc.exe", "stop", service], ["sc.exe", "delete", service]):
+                self.note("# fixture: " + " ".join(cmd))
+                self.note(subprocess.run(cmd, capture_output=True, text=True).stdout.strip())
+            for _ in range(30):  # SCM deletes it once nothing holds a handle
+                if subprocess.run(["sc.exe", "query", service], capture_output=True).returncode != 0:
+                    return
+                time.sleep(2)
+            raise Failed(f"fixture: the service {service} did not go away")
+        if sys.platform == "darwin":
+            self.sudo("launchctl", "bootout", f"system/{service}")
+            self.sudo("rm", "-f", f"/Library/LaunchDaemons/{service}.plist", f"/opt/github-runner-manager/services/{service}.plist")
+            return
+        self.sudo("systemctl", "disable", "--now", f"{service}.service")
+        self.sudo("rm", "-f", f"/etc/systemd/system/{service}.service")
+        self.sudo("systemctl", "daemon-reload")
+
     def repair(self):
         name = self.prefix + "u"
-        unit = f"/etc/systemd/system/io.github.soykot360.runner.{name}.service"
-        self.sudo("systemctl", "disable", "--now", f"io.github.soykot360.runner.{name}.service")
-        self.sudo("rm", "-f", unit)
-        self.sudo("systemctl", "daemon-reload")
+        self.delete_service(name)
         if self.local(name)["service"]["installed"]:
             raise Failed("the damage did not take")
         self.run("runner", "repair", name, elevated=True)
@@ -393,7 +410,8 @@ class Driver:
         runner = Path(json.loads(out[out.index("{"):])["path"])
         token = self.api(f"repos/{self.repo}/actions/runners/registration-token", "POST")["token"]
         self.note(f"# by hand: ./config.sh --unattended --url https://github.com/{self.repo} --name {name} --labels {name} --token [redacted]")
-        done = subprocess.run(["./config.sh", "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
+        config = [str(runner / "config.cmd")] if sys.platform == "win32" else ["./config.sh"]
+        done = subprocess.run([*config, "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
                                "--labels", name, "--disableupdate", "--token", token],
                               cwd=runner, capture_output=True, text=True, timeout=300)
         del token
