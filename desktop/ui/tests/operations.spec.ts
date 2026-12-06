@@ -24,6 +24,15 @@ test('health shows alerts and bulk changes ask first, then run once', async ({ p
   await expect(page.getByRole('table', { name: 'Results' }).getByRole('row', { name: /shared-runner/ })).toContainText('another user');
 });
 
+test('memory the system did not report is shown as not available, not as 0 bytes', async ({ page }) => {
+  const denied = { ...health, memory: { total_bytes: 0, available_bytes: 0, unavailable: 'the system did not report memory: access denied' }, alerts: [] };
+  await mockBackend(page, { HostHealth: () => denied });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await expect(page.getByText('Not available: the system did not report memory: access denied')).toBeVisible();
+  await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
+});
+
 test('a fleet plan with a conflict cannot be applied', async ({ page }) => {
   await mockBackend(page, {
     PlanFleet: () => [{ runner: 'build-01', action: 'add', detail: 'set up on https://github.com/acme' }, { runner: 'linux-build-01', action: 'conflict', detail: 'the user differs' }],

@@ -79,7 +79,7 @@ export type Job = {id: number; name: string; status: string; conclusion?: string
 
 export type Check = {name: string; ok: boolean; detail: string};
 export type Health = {
-  time: string; memory: {total_bytes: number; available_bytes: number}; load_1m: number; cpus: number;
+  time: string; memory: {total_bytes: number; available_bytes: number; unavailable?: string}; load_1m: number; cpus: number;
   disks: {path: string; free_bytes: number; total_bytes: number}[]; runners: LocalRunner[]; alerts: Check[];
 };
 export type HelperResult = {error?: string; text?: string};

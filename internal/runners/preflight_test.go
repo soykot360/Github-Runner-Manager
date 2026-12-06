@@ -37,9 +37,9 @@ func TestPreflightAndHealth(t *testing.T) {
 		t.Fatalf("GHES runners talk to the server only: %v", hosts)
 	}
 
-	total, avail := memory()
-	if total == 0 || avail == 0 || avail > total {
-		t.Fatalf("memory: %d of %d", avail, total)
+	total, avail, err := memory()
+	if err != nil || total == 0 || avail == 0 || avail > total {
+		t.Fatalf("memory: %d of %d: %v", avail, total, err)
 	}
 	rec := &Record{Request: req, Installed: true}
 	h := HostHealth([]Status{{Record: rec, Service: ServiceState{Running: false}}, {Record: &Record{Request: req, Installed: true}, Service: ServiceState{Running: true}, GitHub: &githubapi.Runner{Status: "offline"}}})

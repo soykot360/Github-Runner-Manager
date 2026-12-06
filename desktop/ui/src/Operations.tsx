@@ -109,7 +109,7 @@ function HealthPanel({ profile }: { profile: string }) {
     <Status {...op} />
     {health && <>
       <dl className="facts">
-        <dt>Memory available</dt><dd>{gib(health.memory.available_bytes)} of {gib(health.memory.total_bytes)}</dd>
+        <dt>Memory available</dt><dd>{health.memory.unavailable ? 'Not available: ' + health.memory.unavailable : gib(health.memory.available_bytes) + ' of ' + gib(health.memory.total_bytes)}</dd>
         <dt>Load (1 minute)</dt><dd>{health.load_1m < 0 ? 'Not reported on this system' : health.load_1m.toFixed(2) + ' on ' + health.cpus + ' CPUs'}</dd>
         {health.disks.map((disk) => <Fragment key={disk.path}><dt>Free at {disk.path}</dt><dd>{gib(disk.free_bytes)} of {gib(disk.total_bytes)}</dd></Fragment>)}
       </dl>
