@@ -226,6 +226,26 @@ test('removal shows what it changes and keeps a shared user', async ({ app: page
   await expect(plan).toBeVisible();
 });
 
+test('removing with a pasted removal token can be finished with Done', async ({ page }) => {
+  const removals: unknown[][] = [];
+  await mockBackend(page, {
+    Accounts: () => [],
+    LocalRunners: () => [{ ...localRunners[0], service: { ...localRunners[0].service, busy: false } }],
+    RemoveRunner: (args) => { removals.push(args); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Removal token', { exact: true }).fill('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
+  await dialog.getByRole('button', { name: 'Remove runner' }).click();
+  await expect(dialog.getByText('Removed.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(removals[0][3]).toBe('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
+});
+
 test('changing the runner version reviews the release, needs consent on a busy runner, and offers rollback', async ({ page }) => {
   const plans: unknown[][] = [];
   const updates: unknown[][] = [];

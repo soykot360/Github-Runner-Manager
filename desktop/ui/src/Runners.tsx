@@ -355,7 +355,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
   }
   const ready = !options.unregister || Boolean(account) || Boolean(token.trim());
   return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name} modalLabel={record.request.target.host + '/' + record.request.target.name}
-    primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || !ready}
+    primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
     onRequestClose={() => !working && onClose(done || steps.length > 0)}
     onRequestSubmit={() => done ? onClose(true) : void remove()}>
