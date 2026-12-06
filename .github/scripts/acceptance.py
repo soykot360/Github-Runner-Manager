@@ -641,7 +641,8 @@ try {
             self.facts["version"] = version.group(0)
 
     def desktop_menu(self, name, item):
-        self.ui.click("button", "Actions", within=("group", "Actions for " + name))
+        # A menu button: AX calls it a pop-up button, AT-SPI a push button or combo box; the name is the same.
+        self.ui.click(None, "Actions", within=("group", "Actions for " + name))
         self.ui.click("menuitem", item)
 
     def until(self, what, check, timeout=240):

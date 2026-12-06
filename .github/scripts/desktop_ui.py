@@ -286,10 +286,13 @@ class Windows(UI):
                              (self.auto.PatternId.SelectionItemPattern, lambda p: p.Select()),
                              (self.auto.PatternId.TogglePattern, lambda p: p.Toggle()),
                              (self.auto.PatternId.ExpandCollapsePattern, lambda p: p.Expand())):
-            found = control.GetPattern(pattern)
-            if found:
-                act(found)
-                return
+            try:
+                found = control.GetPattern(pattern)
+                if found:
+                    act(found)
+                    return
+            except Exception:  # Chromium can refuse one pattern (EVENT_E_ALL_SUBSCRIBERS_FAILED) and take the next
+                continue
         control.Click(simulateMove=False)
 
     def type_into(self, node, text):
