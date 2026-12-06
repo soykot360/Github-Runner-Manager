@@ -173,8 +173,21 @@ jobs:
           "CLI=$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner.exe" >> $env:GITHUB_ENV
           "DESKTOP=$env:LOCALAPPDATA\Programs\GitHub Runner Manager\ghrunner-desktop.exe" >> $env:GITHUB_ENV
       - name: Install the UI Automation bindings
-        if: runner.os == 'Windows' && matrix.suite == 'desktop'
+        if: runner.os == 'Windows' && (matrix.suite == 'desktop' || !matrix.suite)
         run: python -m pip install --quiet uiautomation==2.0.29 comtypes==1.5.0
+      - name: Fetch Sysinternals PsExec for the UAC operator
+        # The approver of the standard-account UAC prompt must run as SYSTEM on the secure desktop (PsExec -s -x).
+        if: runner.os == 'Windows' && !matrix.suite
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://download.sysinternals.com/files/PSTools.zip -OutFile "$env:RUNNER_TEMP\pstools.zip"
+          Expand-Archive "$env:RUNNER_TEMP\pstools.zip" "$env:RUNNER_TEMP\pstools"
+          $psexec = "$env:RUNNER_TEMP\pstools\PsExec64.exe"
+          if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -and (Test-Path "$env:RUNNER_TEMP\pstools\PsExec64a.exe")) { $psexec = "$env:RUNNER_TEMP\pstools\PsExec64a.exe" }
+          $sig = Get-AuthenticodeSignature $psexec
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,') { throw "PsExec is not signed by Microsoft: $($sig.Status)" }
+          "$psexec signed by $($sig.SignerCertificate.Subject)"
+          "PSEXEC=$psexec" >> $env:GITHUB_ENV
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:

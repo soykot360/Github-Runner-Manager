@@ -11,7 +11,8 @@ uses only the CLI to set up runners, and real jobs to check them:
 | Repository runner | Setup through the privileged helper; the service runs and starts at boot; GitHub shows it online; a job runs as the dedicated account, which is not an administrator, cannot use sudo, list the manager's state or write system folders |
 | Busy guard | `runner stop` is refused while a job runs, the service keeps running and the job succeeds |
 | SSH denial (macOS) | SSH and SFTP with a valid key for the runner user are refused before a session starts, and `sshd -T` shows the manager's `DenyGroups` policy for that user |
-| Standard account (Windows) | A new standard local account (Medium integrity) asks to stop the runner: Windows raises the real UAC credential prompt on the secure desktop, nobody can answer it on a hosted machine, the CLI reports that authorization was cancelled and the runner keeps running |
+| Standard account (Windows) | A new standard local account (Medium integrity) asks to stop the runner: Windows raises the real UAC credential prompt on the secure desktop; unanswered, it is cancelled, the CLI reports that authorization was cancelled and the runner keeps running |
+| Approved UAC prompt (Windows) | A standard account asks to stop the runner and a throwaway administrator approves the real prompt (see below). The helper started through UAC serves that account over the named pipe, not the approver: without a role it refuses a runner the account does not own and the runner keeps running; with the operator role it stops it. The audit trail names the standard account for both; afterwards both accounts, their profiles, the password files and any helper or PsExec service are gone |
 | Service lifecycle | stop, start, restart, disable and enable change exactly what they say; a job runs afterwards |
 | Toolchain | `toolchain install node` puts Node in the runner's tool cache before the job starts, and `setup-node` uses it |
 | Removal | The runner is gone locally and from GitHub |
@@ -83,10 +84,16 @@ apt repository, as [runner capabilities](runner-capabilities.md) asks of users.
 On macOS and Linux the CLI runs in a terminal and authorizes with `sudo`, as a
 person would. GitHub-hosted Windows sessions are elevated administrators
 (`ConsentPromptBehaviorAdmin` 0), so their own requests never prompt; from a
-standard account UAC asks for credentials on the secure desktop, which no
-automation can reach, so the approved path (UAC → helper over the named pipe →
-caller and role checks) is covered by unit and host tests, and live only up to
-the refusal.
+standard account UAC asks for credentials on the secure desktop. Only a program
+running as SYSTEM on that desktop can reach the prompt, so the operator who
+approves it is automated: `.github/scripts/uac_approver.py`, started with
+Sysinternals PsExec (`-s -x`, Authenticode signature checked as Microsoft's),
+finds the prompt through UI Automation, checks that it offers the throwaway
+administrator the test created, enters that account's random password from a
+file only SYSTEM and Administrators can read, and presses Yes. Nothing else
+about the path is changed: the prompt, the credential check, the elevated
+helper, the pipe and the role checks are Windows' and the product's own. It
+runs on Windows Server 2025 and Windows 11 ARM64.
 
 ## Setup
 
@@ -121,7 +128,6 @@ with an organization, a repository and a token there.
   enter the code in a browser. Completion, cancellation, an expired code, the
   account saved and the credential cleanup are tested against a fake GitHub
   only.
-- An approved UAC prompt from a standard Windows account (see above).
 - Repair, resume and adopt run live on Ubuntu, macOS (Apple Silicon) and
   Windows Server 2025, not on Intel macOS, Windows ARM64 or Fedora. Version
   change and rollback, folder grants and their exact restore run live on every

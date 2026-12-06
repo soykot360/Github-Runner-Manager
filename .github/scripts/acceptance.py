@@ -543,6 +543,97 @@ try {
             raise Failed("the runner stopped although nobody approved the UAC prompt")
         self.wait_online(name)
 
+    def windows_standard_account_approved(self):
+        """A throwaway administrator approves a standard account's real UAC prompt from the secure desktop.
+        The helper must act for the standard account, not the approver: refused without a role, allowed with one."""
+        name, base = self.prefix + "r", r"C:\ProgramData\ghrm-uac"
+        env = {**os.environ, "GHRM_CLI": self.cli, "GHRM_NAME": name, "GHRM_BASE": base, "PYTHON": sys.executable,
+               "GHRM_APPROVER": str(Path(__file__).with_name("uac_approver.py"))}
+
+        def pwsh(script, timeout=900):
+            done = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'\n" + script],
+                                  capture_output=True, text=True, timeout=timeout, env=env)
+            out = redact(done.stdout + done.stderr)
+            self.note(out.rstrip() + f"\n(exit {done.returncode})")
+            if done.returncode != 0:
+                raise Failed("fixture failed: " + out.strip().splitlines()[-1] if out.strip() else "fixture failed")
+            return out
+
+        def request():
+            self.note(f"# standard account ghrmreq runs: ghrunner runner stop {name}; administrator ghrmapr approves the prompt")
+            out = pwsh(r"""
+$base = $env:GHRM_BASE; $dir = Join-Path $env:ProgramFiles 'GHRM standard account test'
+$out = 'C:\Users\Public\ghrmreq-out.txt'
+Remove-Item $out, "$base\approver.txt" -ErrorAction SilentlyContinue
+$secret = ConvertTo-SecureString ([IO.File]::ReadAllText("$base\ghrmreq")) -AsPlainText -Force
+$credential = New-Object System.Management.Automation.PSCredential('ghrmreq', $secret)
+$command = "whoami > '$out'; whoami /groups | Select-String 'Mandatory Label' >> '$out'; & '$dir\ghrunner.exe' runner stop $env:GHRM_NAME *>> '$out'; 'exit=' + `$LASTEXITCODE >> '$out'"
+$request = Start-Process -FilePath pwsh -Credential $credential -LoadUserProfile -PassThru -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-Command', $command
+$session = (Get-Process -Id $PID).SessionId
+& $env:PSEXEC -accepteula -nobanner -s -i $session -x $env:PYTHON -I $env:GHRM_APPROVER "$base\ghrmapr" ghrmapr "$base\approver.txt" 2>&1 | Out-Null
+'approver exit ' + $LASTEXITCODE
+$request | Wait-Process -Timeout 600
+Get-Content "$base\approver.txt"
+Get-Content $out
+""")
+            if "\\ghrmreq" not in out.lower() or "Medium Mandatory Level" not in out:
+                raise Failed("the request did not run as a standard account")
+            if "approver exit 0" not in out or "pressed Yes" not in out:
+                raise Failed("the operator did not approve the UAC prompt")
+            return out
+
+        def audited():
+            entries = self.admin_json("audit", "list")
+            entries = entries.get("entries", entries) if isinstance(entries, dict) else entries
+            return [(e["op"], e["result"]) for e in entries if e.get("actor", "").lower().rsplit("\\", 1)[-1] == "ghrmreq"]
+
+        pwsh(r"""
+$base = $env:GHRM_BASE
+New-Item -ItemType Directory -Force $base | Out-Null
+icacls $base /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+Copy-Item -Recurse -Force (Split-Path $env:GHRM_CLI) (Join-Path $env:ProgramFiles 'GHRM standard account test')
+foreach ($u in 'ghrmreq', 'ghrmapr') {
+  $pw = 'Uac-' + [guid]::NewGuid().ToString('N') + 'aA1!'
+  New-LocalUser -Name $u -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+  [IO.File]::WriteAllText("$base\$u", $pw)
+}
+Add-LocalGroupMember -Group Administrators -Member ghrmapr
+'created standard account ghrmreq and administrator ghrmapr; their passwords are readable by SYSTEM and Administrators only'
+""")
+        granted = False
+        try:
+            out = request()
+            if "belongs to another user of this computer" not in out or "exit=0" in out:
+                raise Failed("approved without a role, the helper did not refuse a runner the account does not own")
+            if not self.local(name)["service"]["running"]:
+                raise Failed("the runner stopped for an account without a role")
+            self.run("access", "grant", "operator", "--user", "ghrmreq", elevated=True)
+            granted = True
+            out = request()
+            if "exit=0" not in out:
+                raise Failed("approved with the operator role, the stop failed")
+            if self.local(name)["service"]["running"]:
+                raise Failed("the CLI reported success but the runner still runs")
+            mine = audited()
+            self.note(f"audit entries for ghrmreq: {mine}")
+            if ("control", "ok") not in mine or not any(op == "control" and r != "ok" for op, r in mine):
+                raise Failed(f"the audit trail misses the standard account's refusal or stop: {mine}")
+        finally:
+            if granted:
+                self.run("access", "revoke", "operator", "--user", "ghrmreq", elevated=True, check=False)
+            left = pwsh(r"""
+foreach ($u in 'ghrmreq', 'ghrmapr') {
+  Get-CimInstance Win32_UserProfile | Where-Object { (Split-Path $_.LocalPath -Leaf) -like "$u*" } | Remove-CimInstance -ErrorAction SilentlyContinue
+  Remove-LocalUser $u -ErrorAction SilentlyContinue
+}
+Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM standard account test'), 'C:\Users\Public\ghrmreq-out.txt' -ErrorAction SilentlyContinue
+'left: users ' + @(Get-LocalUser | Where-Object Name -in 'ghrmreq', 'ghrmapr').Count + ', files ' + @(Test-Path $env:GHRM_BASE).Where({ $_ }).Count + ', helpers ' + @(Get-Process ghrunner -ErrorAction SilentlyContinue | Where-Object Path -like '*GHRM standard account test*').Count + ', psexec services ' + @(Get-Service PSEXESVC -ErrorAction SilentlyContinue).Count
+""")
+        if "left: users 0, files 0, helpers 0, psexec services 0" not in left:
+            raise Failed("cleanup left something behind: " + left.strip().splitlines()[-1])
+        self.run("runner", "start", name, elevated=True)
+        self.wait_online(name)
+
     def ssh_denied_repo_runner(self):
         self.ssh_denied(self.local(self.prefix + "r")["record"]["request"]["user"])
 
@@ -1092,6 +1183,8 @@ def main():
                 d.step("SSH and SFTP are denied to the runner user", d.ssh_denied_repo_runner)
             if sys.platform == "win32":
                 d.step("A standard account's unapproved UAC prompt changes nothing", d.windows_standard_account)
+                d.step("An administrator approves a standard account's UAC prompt; the helper acts for that account's role",
+                       d.windows_standard_account_approved)
             d.step("Service lifecycle", d.lifecycle)
             d.step("Toolchain served from the runner's tool cache", d.toolchain)
             d.step("Removal unregisters and restores", d.remove_repo_runner)
