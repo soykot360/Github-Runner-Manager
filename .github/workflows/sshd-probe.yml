@@ -1,0 +1,26 @@
+name: platform probe
+on:
+  push:
+    branches: ["probe/desktop"]
+permissions: {}
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - run: |
+          pw="Acc-$(openssl rand -hex 12)"
+          sudo sysadminctl -addUser ghrmauth -password "$pw" -admin 2>/dev/null
+          sw_vers
+          ( osascript -e 'do shell script "id -u" with administrator privileges' > /tmp/elev.out 2>&1; echo "elevated exit=$?" >> /tmp/elev.out ) &
+          for i in $(seq 1 30); do pgrep -x SecurityAgent >/dev/null && break; sleep 1; done
+          echo "SecurityAgent after ${i}s: $(pgrep -x SecurityAgent || echo none)"
+          sleep 2
+          osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get {name, role description} of every UI element of window 1' 2>&1 | head -c 1500; echo
+          osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get value of every text field of window 1' 2>&1 | head -c 400; echo
+          GHRM_U=ghrmauth GHRM_P="$pw" osascript -e 'tell application "System Events" to tell process "SecurityAgent"' -e 'set value of text field 1 of window 1 to (system attribute "GHRM_U")' -e 'set value of text field 2 of window 1 to (system attribute "GHRM_P")' -e 'click button "OK" of window 1' -e 'end tell' 2>&1; echo "answer exit=$?"
+          sleep 5; cat /tmp/elev.out
