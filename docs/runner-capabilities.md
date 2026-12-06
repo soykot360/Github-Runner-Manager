@@ -18,6 +18,19 @@ Evidence keys:
   controls, busy guard, interrupted setup, removing one then the last runner.
 - **Pending**: implemented, native acceptance not yet run.
 
+## Required and optional
+
+Required by the project plan and still open, so the stable release stays
+gated: enterprise runners and GitHub Enterprise Server have fixture tests only
+(no enterprise or GHES test environment; the *Enterprise acceptance* job names
+what is missing), and the OAuth device sign-in is tested against a fake GitHub
+only (no registered OAuth App with device flow and nobody to enter the code).
+
+Optional, and not counted as missing: destination allowlists for outbound
+traffic (not offered; the port filter is, see limit 8), hosted orchestration of
+runners on cloud machines (not built), and paid code signing or notarization
+(the [installation](installation.md) guide states the trust limits).
+
 ## Credentials and what they can do
 
 | Credential | Registers | Removes | Lists repos and orgs | Reads runners | Labels, groups, delete on GitHub |
