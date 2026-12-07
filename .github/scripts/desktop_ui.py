@@ -119,7 +119,7 @@ class UI:
 class Linux(UI):
     ROLES = {"push button": "button", "button": "button", "toggle button": "button", "heading": "heading",
              "entry": "entry", "password text": "entry", "radio button": "radio", "check box": "checkbox",
-             "menu item": "menuitem", "dialog": "dialog", "panel": "group", "grouping": "group", "section": "group",
+             "menu item": "menuitem", "page tab": "tab", "dialog": "dialog", "panel": "group", "grouping": "group", "section": "group",
              "table cell": "cell", "table row": "row", "label": "text", "static": "text", "paragraph": "text"}
 
     def __init__(self, pid):
@@ -261,7 +261,7 @@ class Mac(UI):
 
 class Windows(UI):
     ROLES = {"ButtonControl": "button", "TextControl": "text", "EditControl": "entry", "RadioButtonControl": "radio",
-             "CheckBoxControl": "checkbox", "MenuItemControl": "menuitem", "GroupControl": "group",
+             "CheckBoxControl": "checkbox", "MenuItemControl": "menuitem", "TabItemControl": "tab", "GroupControl": "group",
              "DataItemControl": "cell", "HeaderItemControl": "cell", "ComboBoxControl": "select"}
 
     def __init__(self, pid):

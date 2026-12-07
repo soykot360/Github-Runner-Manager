@@ -969,20 +969,22 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
     def desktop_setup(self, name, token=False, folder=None):
         """The Add runner wizard, from the target to the finished setup."""
         ui = self.ui
-        if token:
+        if token:  # the first screen, with no runner and no account, offers both ways in
             ui.click("button", "Add runner with a token")
             ui.wait("radio", re.compile("^Paste a registration token"))
         else:
             ui.click("button", "Runners")
             ui.click("button", "Add runner")
             ui.click("radio", "Use a saved account")
-        ui.fill("Repository, organization or enterprise URL", f"https://github.com/{self.repo}")
+        ui.fill("Repository or organization URL", f"https://github.com/{self.repo}")
         ui.click("button", "Next")
         ui.fill("Runner name", name)
         ui.fill("Extra labels (optional)", name)
         ui.click("checkbox", "Turn off the runner’s automatic updates")
         ui.click("button", "Next")
         ui.wait_text("A new dedicated user")
+        ui.click("button", "Next")  # folders, Docker and network
+        ui.wait("button", "Add folder")
         if folder:
             ui.click("button", "Add folder")
             ui.fill("Folder 1", folder)  # access defaults to read
@@ -1012,10 +1014,14 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
 
     def desktop_controls(self):
         name = self.prefix + "t"
-        for item, running, boot, shown in (("Stop", False, True, "Stopped"), ("Start", True, True, "Running"),
-                                           ("Restart", True, True, "Running"), ("Don’t start at boot", True, False, "Doesn’t start"),
-                                           ("Start at boot", True, True, "Starts automatically")):
+        # Each change shows what it does first, then runs from the dialog's button.
+        for item, button, running, boot, shown in (
+                ("Stop…", "Stop service", False, True, "Stopped"), ("Start…", "Start service", True, True, "Running"),
+                ("Restart…", "Restart service", True, True, "Running"),
+                ("Don’t start at boot…", "Don’t start at boot", True, False, "Doesn’t start at boot"),
+                ("Start at boot…", "Start at boot", True, True, "Starts at boot")):
             self.desktop_menu(name, item)
+            self.ui.click("button", button, timeout=120)
             try:
                 self.until(f"after {item} the service is not running={running} start_at_boot={boot}", lambda: (
                     lambda s: s["running"] == running and s["start_at_boot"] == boot)(self.local(name)["service"]))
@@ -1036,9 +1042,15 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
             raise Failed("the Logs dialog shows something shaped like a token")
         self.note("Logs dialog (excerpt):\n" + redact(body[:1200]))
         self.ui.click("button", "Close")
-        self.desktop_menu(name, "Security controls")
-        text = self.ui.wait_text("Security controls of " + re.escape(name))
-        self.note("Security controls dialog:\n" + redact(text[text.index("Security controls of"):][:2000]))
+        # Security controls are in the runner's details, under Access and security.
+        self.ui.click("button", name)
+        self.ui.wait(None, "Access and security")
+        tab = self.ui.find("tab", "Access and security") or self.ui.find("radio", "Access and security")
+        if tab is None:
+            raise Failed("the details view has no Access and security tab; on screen: " + self.ui.text()[-1200:])
+        self.ui.press(tab)
+        text = self.ui.wait_text("Operating-system user")
+        self.note("Access and security of " + name + ":\n" + redact(text[text.index("Operating-system user"):][:2000]))
         self.ui.click("button", "Close")
 
     def rate_limited(self, deadline, text=None):
