@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
@@ -109,6 +110,20 @@ func note(progress Progress, name, detail string) {
 // and puts in either a staged copy or the kept <dir>.<target>. Renames never
 // follow links, and the install folder's parent is root's, so a job cannot
 // redirect them. A failure puts the current version back.
+// renameSettled retries a denied move for a while on Windows, where the
+// processes of a service that just stopped can keep its files open for some
+// seconds, and moving their folder is then denied.
+func renameSettled(from, to string) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		err := os.Rename(from, to)
+		if err == nil || runtime.GOOS != "windows" || !errors.Is(err, fs.ErrPermission) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func swapVersions(h Host, rec *Record, acct Account, staged, target string, progress Progress) error {
 	install := InstallDir(rec.Request.Name)
 	current := rec.Version
@@ -141,10 +156,10 @@ func swapVersions(h Host, rec *Record, acct Account, staged, target string, prog
 		if err := os.RemoveAll(aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return undo(err)
 		}
-		if err := os.Rename(filepath.Join(install, d), aside); err != nil {
+		if err := renameSettled(filepath.Join(install, d), aside); err != nil {
 			return undo(err)
 		}
-		if err := os.Rename(source(d), filepath.Join(install, d)); err != nil {
+		if err := renameSettled(source(d), filepath.Join(install, d)); err != nil {
 			_ = os.Rename(aside, filepath.Join(install, d))
 			return undo(err)
 		}

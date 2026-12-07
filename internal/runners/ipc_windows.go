@@ -169,10 +169,15 @@ func Serve(ctx context.Context, name string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() { // the requester closing the pipe cancels the operation
-		_, _ = reader.ReadByte()
-		cancel()
-	}()
+	// The requester ending cancels the operation. This watches its process,
+	// not the pipe: on this synchronous handle a pending read would hold back
+	// every write, and the reply could never be sent.
+	if requester, err := windows.OpenProcess(windows.SYNCHRONIZE, false, server); err == nil {
+		go func() {
+			_, _ = windows.WaitForSingleObject(requester, windows.INFINITE)
+			cancel()
+		}()
+	}
 	encoder := json.NewEncoder(conn)
 	result := Dispatch(ctx, NativeHost(), req, currentOwner(), func(s Step) { _ = encoder.Encode(message{Step: &s}) })
 	return encoder.Encode(message{Result: &result})

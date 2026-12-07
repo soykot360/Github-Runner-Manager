@@ -336,8 +336,11 @@ class Driver:
         name = self.prefix + "u"
         self.add(name, f"https://github.com/{self.repo}", "--disable-update")
         self.wait_online(name)
+        deadline = time.monotonic() + 4500  # room for one wait on GitHub's hourly release lookup limit
         for action, version in ((("update", name, "--version", OLDER), OLDER), (("rollback", name), PINNED)):
-            self.run("runner", *action, elevated=True)
+            while (code := self.run("runner", *action, elevated=True, check=False)[0]) != 0:
+                if not self.rate_limited(deadline, self.last):
+                    raise Failed(f"exit {code}: runner {' '.join(action)}")
             record = self.local(name)["record"]
             if record["runner_version"] != version:
                 raise Failed(f"after {action[0]} the record says {record['runner_version']}, not {version}")
@@ -395,8 +398,8 @@ class Driver:
         status = self.local(name)
         if not status.get("problem"):
             raise Failed("an interrupted setup was reported complete")
-        _, out = self.run(*args, elevated=True)
-        if "[done] register" not in out or "[done] verify" not in out:
+        self.run(*args, elevated=True)
+        if "[done] register" not in self.last or "[done] verify" not in self.last:
             raise Failed("the second run did not finish the remaining steps")
         self.wait_online(name)
         self.job(name, expect_user=status["record"]["request"]["user"])
@@ -1038,10 +1041,10 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         self.note("Security controls dialog:\n" + redact(text[text.index("Security controls of"):][:2000]))
         self.ui.click("button", "Close")
 
-    def rate_limited(self, deadline):
+    def rate_limited(self, deadline, text=None):
         """Release lookups carry no account, and shared hosted addresses use up GitHub's hourly limit for them.
-        The app names the reset time; wait for it once it is within the job's time, then the caller retries."""
-        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text())
+        The app or CLI names the reset time; wait for it once it is within the job's time, then the caller retries."""
+        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text() if text is None else text)
         if not found:
             return False
         now = time.gmtime()
