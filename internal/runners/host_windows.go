@@ -71,7 +71,11 @@ func (windowsHost) LookupUser(name string) (Account, bool, error) {
 	if err != nil {
 		return Account{}, false, err
 	}
-	sid, _, kind, err := windows.LookupSID("", machine+`\`+name)
+	qualified := name // os/user names accounts MACHINE\name or DOMAIN\name already
+	if !strings.Contains(name, `\`) {
+		qualified = machine + `\` + name
+	}
+	sid, _, kind, err := windows.LookupSID("", qualified)
 	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
 		return Account{Name: name}, false, nil
 	}
