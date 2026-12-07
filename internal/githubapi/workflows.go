@@ -67,7 +67,7 @@ func (c *Client) WorkflowRuns(ctx context.Context, repository, status string, co
 
 // DispatchWorkflow starts a workflow that has a workflow_dispatch trigger and
 // returns the new run's ID. GitHub reports it from API version 2026-03-10 on;
-// GitHub Enterprise Server answers 204 without one, and the ID is then 0.
+// a 204 without one leaves the ID 0.
 func (c *Client) DispatchWorkflow(ctx context.Context, repository, workflow, ref string, inputs map[string]string) (int64, error) {
 	base, err := repoPath(repository)
 	if err != nil {

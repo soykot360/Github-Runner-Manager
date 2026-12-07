@@ -12,12 +12,12 @@ where applicable and exit with code 0. An error is reported on standard error
 with exit code 1. Run `ghrunner --help` or `ghrunner completion --help` for
 command details and completion setup.
 
-Select a runner by name in **Runners** to open its GitHub details. The CLI
+Select a runner by name in **Runners on GitHub** to open its GitHub details. The CLI
 equivalent is `ghrunner --account ID runner inspect repo OWNER/REPO RUNNER_ID`.
 Use the numeric ID from the runner list. The details show GitHub status,
 activity, and label types. GitHub also supplies the runner version and whether
-it is ephemeral when those fields are available. Organization and enterprise
-scopes require a token with access to the selected target.
+it is ephemeral when those fields are available. Organization scopes require a
+token with access to the selected organization.
 
 Use **Runner packages** to download or prepare the verified upstream archive.
 The CLI equivalents are `ghrunner runner package download DIRECTORY` and
@@ -25,26 +25,39 @@ The CLI equivalents are `ghrunner runner package download DIRECTORY` and
 
 ## Set up a runner on this computer
 
-In **Runners → On this computer**, choose **Add runner**. Without an account,
-choose **Add runner with a token** under Accounts. The wizard asks for:
+The Desktop opens on **This computer → Runners**. Choose **Add runner**; with
+no runners yet the page also offers **Add runner with a token** and **Connect
+GitHub account**. The account every GitHub action uses is shown, and changed,
+in the bar at the top of the window. The wizard asks for:
 
-1. **Where it registers**: a saved account (the default account is
+1. **Target and credential**: a saved account (the current account is
    preselected and its repositories and organizations are searchable), or a
    registration token you copy from the target's *New self-hosted runner* page.
-   Enter any repository, organization, enterprise or GitHub Enterprise Server
-   URL by hand.
+   Enter a github.com repository or organization URL by hand. The page says
+   which permission the account needs.
 2. **Runner settings**: name, extra labels, runner group, ephemeral, automatic
    updates and start at boot.
-3. **User and permissions**: a new dedicated user (default) or an existing
-   non-admin user, the work folder, extra folders with read or read/write
-   access, and Docker access (off by default). The **restricted** profile is the
-   default: the runner user cannot log in, use SSH or SFTP, or gain root
-   through sudo; its service runs in a systemd sandbox; Docker is rootless.
-   Optionally allow only the DNS, HTTP and HTTPS ports out (to any host: this is not a destination allowlist). Choose **standard** only for
-   rootful Docker, which is administrator-equivalent.
-4. **Review**: every change, including dependencies to install. Then your
+3. **Operating-system user and work folder**: the profile, a new dedicated user
+   (default) or an existing non-admin user, and the work folder. The
+   **restricted** profile is the default: the runner user cannot log in, use
+   SSH or SFTP (inbound), or gain root through sudo; its service runs in a
+   systemd sandbox; Docker is rootless. Runners that share a user share its
+   access; removing one keeps the user until the last of them is removed.
+4. **Folders, Docker and network**: extra folders with read or read/write
+   access, Docker (off by default; rootful only with the **standard** profile,
+   and administrator-equivalent), and the optional outbound port limit: only
+   DNS, HTTP and HTTPS ports out, to any host. It is a port filter, not a
+   destination allowlist, and it is separate from the inbound login denial.
+5. **Review**: every change, including dependencies to install. Then your
    computer asks for administrator authorization and the progress view shows
    each step. Stop after any step and choose Retry later to continue.
+
+Select a runner's name for its details: overview, access and security controls,
+toolchains and lifecycle. Stop, Restart, Don't start at boot and Repair each
+show what they change before they run, and need consent to cancel a running
+job. Remove deletes the runner from this computer and, optionally, unregisters
+it; **Delete on GitHub** (in **Runners on GitHub**) only unregisters a runner
+whose computer is gone.
 
 The CLI does the same:
 

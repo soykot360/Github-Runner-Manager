@@ -35,7 +35,7 @@ func preflightCommand() *cobra.Command {
 			}
 			return nil
 		}}
-	cmd.Flags().StringVar(&target, "url", "", "Repository, organization or enterprise URL (decides which GitHub hosts are checked)")
+	cmd.Flags().StringVar(&target, "url", "", "Repository or organization URL on github.com")
 	cmd.Flags().StringVar(&workspace, "workspace", "", "Planned work folder")
 	return cmd
 }
@@ -115,11 +115,9 @@ problems. --format csv writes one row per runner for spreadsheets.
 
 func workflowCommand(profile *string) *cobra.Command {
 	cmd := &cobra.Command{Use: "workflow", Short: "List, dispatch, cancel and re-run workflow runs"}
-	var host string
 	client := func(ctx context.Context) (*githubapi.Client, error) {
-		return accountClient(ctx, *profile, firstNonEmpty(host, "github.com"))
+		return accountClient(ctx, *profile, "github.com")
 	}
-	cmd.PersistentFlags().StringVar(&host, "host", "github.com", "GitHub host (GitHub Enterprise Server hostname)")
 	var status string
 	var count int
 	runs := &cobra.Command{Use: "runs OWNER/REPO", Short: "List recent workflow runs", Args: cobra.ExactArgs(1),

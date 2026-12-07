@@ -51,6 +51,14 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
     { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
     { title: 'User', detail: name === 'shared-runner' ? 'Keep builder: other runners use it (linux-build-02)' : 'Keep the user' },
   ],
+  PlanRunnerControl: ([name, action]) => [
+    ...(['stop', 'restart', 'repair'].includes(String(action)) ? [{ title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' }] : []),
+    { title: 'Action', detail: { start: 'Start the service now; start-at-boot stays as it is', stop: 'Stop the service now; start-at-boot stays as it is',
+      restart: 'Stop and start the service', enable: 'Start at boot; the service keeps its current running state',
+      disable: 'Do not start at boot; the service keeps running until stopped', repair: 'Reapply user, folders, access and the service' }[String(action)] ?? String(action) },
+  ],
+  ToolchainState: () => ({ store: [], attached: [{ runner: 'linux-build-01', tool: 'node', version: '22.11.0', arch: 'x64', mode: 'link', verified: '2026-12-04T10:00:00Z' }],
+    pins: [{ runner: 'linux-build-01', tool: 'node', spec: '22' }], history: [] }),
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {
     const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));
@@ -168,3 +176,14 @@ export async function axe(page: Page, label: string) {
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), label).toEqual([]);
 }
+
+// Records saved by an older version for a GitHub Enterprise host: kept, flagged, never contacted.
+export const legacyAccount = { id: '9f8e7d6c-0000-4000-8000-000000000009', login: 'carol', github_id: 9, host: 'ghe.example.com', method: 'pat' };
+export const legacyRunner = {
+  record: {
+    request: { target: { host: 'ghe.example.com', scope: 'repo', name: 'octo/legacy-app' }, name: 'ghes-runner', user: 'ghr-ghes-runner', create_user: true, start_at_boot: true },
+    owner_uid: 501, user_created: true, workspace_created: true, registered: true, installed: true, steps: [], updated: '2026-12-04T10:00:00Z',
+  },
+  service: { installed: true, running: true, start_at_boot: true, busy: false },
+  problem: 'https://ghe.example.com/octo/legacy-app: ghe.example.com is a GitHub Enterprise host; GitHub Runner Manager now manages github.com only and never contacts that host (see docs/migration.md)',
+};

@@ -130,16 +130,12 @@ func (c *Client) ValidateAccess(ctx context.Context, scope, owner, repository st
 			probe("View organizations", "/user/orgs?per_page=1")
 		}
 		report.Capabilities = append(report.Capabilities,
-			Capability{Feature: "View runners and groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
-			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unverified", Detail: "Check access to a specific repository, organization or enterprise"},
+			Capability{Feature: "View runners and groups", Status: "unverified", Detail: "Check access to a specific repository or organization"},
+			Capability{Feature: "Register or remove runners, change labels or groups", Status: "unverified", Detail: "Check access to a specific repository or organization"},
 			Capability{Feature: "Runner job activity", Status: "unverified", Detail: "Check access to a specific repository"})
 		return report, nil
 	}
-	if scope != "enterprise" {
-		probe("Resource visibility", prefix)
-	} else {
-		report.Capabilities = append(report.Capabilities, Capability{Feature: "Enterprise visibility", Status: "unverified", Detail: "Runner inventory is the applicable enterprise access probe"})
-	}
+	probe("Resource visibility", prefix)
 	probe("Runner inventory", prefix+"/actions/runners?per_page=1")
 	report.Capabilities = append(report.Capabilities, Capability{Feature: "Write access", Status: "unverified", Detail: "Read-only probes cannot prove permission to mutate resources"})
 	if scope != "repo" {

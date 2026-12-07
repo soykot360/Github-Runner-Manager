@@ -1,9 +1,9 @@
-import { axe, test, expect, fixtures, layoutProblems, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, fixtures, layoutProblems, legacyAccount, legacyRunner, localRunners, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
-const views = ['Accounts', 'Repositories', 'Organizations', 'Runners', 'Runner groups', 'Runner packages', 'Application updates'];
+const views = ['Runners', 'Operations', 'Runners on GitHub', 'Repositories', 'Organizations', 'Runner groups', 'Accounts', 'Runner packages', 'Application updates'];
 
 async function chooseAccount(page: import('@playwright/test').Page) {
-  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator · github.com · 0a1b2c3d' });
+  await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator' });
 }
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -14,7 +14,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto('/');
       for (const view of views) {
         await openView(page, view);
-        if (view !== 'Accounts' && view !== 'Runner packages' && view !== 'Application updates') await chooseAccount(page);
+        await chooseAccount(page);
         expect(await layoutProblems(page, scheme), view).toEqual([]);
         await withinViewport(page, 'main');
         await withinViewport(page, 'nav');
@@ -28,7 +28,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/');
     for (const view of views) {
       await openView(page, view);
-      if (view === 'Repositories' || view === 'Runners') await chooseAccount(page);
+      await chooseAccount(page);
       if (view === 'Repositories') await expect(page.getByRole('table')).toBeVisible();
       await axe(page, view);
     }
@@ -61,7 +61,7 @@ test.describe('repository picker', () => {
     test(`stays inside the ${size} window, filters and renders a bounded list`, async ({ app: page }) => {
       await page.setViewportSize(viewport);
       await page.goto('/');
-      await openView(page, 'Runners');
+      await openView(page, 'Runners on GitHub');
       await chooseAccount(page);
       const picker = page.getByRole('combobox', { name: 'Repository' });
       await expect(page.getByText('Showing 100 of 1,500 matches')).toBeVisible();
@@ -97,7 +97,7 @@ test.describe('repository picker', () => {
   test('opens upward when there is no room below and closes with Escape', async ({ app: page }) => {
     await page.setViewportSize(viewports.minimum);
     await page.goto('/');
-    await openView(page, 'Runners');
+    await openView(page, 'Runners on GitHub');
     await chooseAccount(page);
     // Push the form towards the bottom edge of the window, as on a scrolled page.
     await page.locator('main').evaluate((main) => main.prepend(Object.assign(document.createElement('div'), { style: 'block-size: 240px; flex-shrink: 0' })));
@@ -117,7 +117,7 @@ test.describe('repository picker', () => {
   test('explains failed discovery and allows manual entry', async ({ page }) => {
     await mockBackend(page, { Inventory: ([, kind]) => { if (kind === 'repositories') throw new Error('Resource not accessible'); return []; } });
     await page.goto('/');
-    await openView(page, 'Runners');
+    await openView(page, 'Runners on GitHub');
     await chooseAccount(page);
     await expect(page.getByText('Your resources couldn’t be listed')).toBeVisible();
     await page.getByRole('button', { name: 'Enter target manually' }).click();
@@ -147,7 +147,7 @@ test('large tables paginate, filter and keep long names inside the window', asyn
 test('runner details open in a dialog that fits the window and returns focus', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
-  await openView(page, 'Runners');
+  await openView(page, 'Runners on GitHub');
   await chooseAccount(page);
   await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
   await page.keyboard.press('ArrowDown');
@@ -166,7 +166,8 @@ test('runner details open in a dialog that fits the window and returns focus', a
 test('account dialogs fit the smallest window, trap focus and restore it', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
-  const connect = page.getByRole('button', { name: 'Connect account' });
+  await openView(page, 'Accounts');
+  const connect = page.getByRole('button', { name: 'Connect GitHub account' });
   await connect.click();
   await page.getByRole('button', { name: 'Use a personal access token' }).click();
   await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
@@ -199,6 +200,7 @@ test('removing an account moves focus to the page heading, not the document', as
     RemoveAccount: () => { removed = true; },
   });
   await page.goto('/');
+  await openView(page, 'Accounts');
   await page.getByRole('group', { name: 'Actions for platform-automation-service-account' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Remove' }).click();
   await page.getByRole('dialog', { name: 'Remove account' }).getByRole('button', { name: 'Remove account' }).click();
@@ -208,7 +210,8 @@ test('removing an account moves focus to the page heading, not the document', as
 
 test('clearing a revealed token hides the next one', async ({ app: page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Connect account' }).click();
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
   await page.getByRole('button', { name: 'Use a personal access token' }).click();
   const token = page.getByLabel('Personal access token', { exact: true });
   await token.fill('github_pat_example');
@@ -219,14 +222,15 @@ test('clearing a revealed token hides the next one', async ({ app: page }) => {
 });
 
 test('loading, empty and error states explain what to do', async ({ page }) => {
-  await mockBackend(page, { Accounts: () => [], CLISessions: () => [] });
+  await mockBackend(page, { Accounts: () => [], CLISessions: () => [], LocalRunners: () => [] });
   await page.goto('/');
-  await expect(page.getByText('No GitHub accounts are connected.')).toBeVisible();
-  await openView(page, 'Runners');
+  await expect(page.getByText('No runners on this computer yet')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add runner with a token' })).toBeVisible();
+  await openView(page, 'Runners on GitHub');
   await expect(page.getByText('Connect a GitHub account in Accounts')).toBeVisible();
-  await openView(page, 'Accounts');
-  await page.getByRole('button', { name: 'Connect account' }).click();
-  await page.getByRole('button', { name: 'Find GitHub CLI sessions' }).click();
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use a GitHub CLI session' }).click();
   await expect(page.getByText('gh auth login')).toBeVisible();
 });
 
@@ -235,6 +239,7 @@ test('a slow account load shows progress, not an empty table', async ({ page }) 
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await mockBackend(page, { Accounts: async () => { await pending; return []; } });
   await page.goto('/');
+  await openView(page, 'Accounts');
   await expect(page.getByText('Updating account information…')).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
   release();
@@ -245,13 +250,31 @@ test('a storage failure is explained instead of a blank screen', async ({ page }
   await mockBackend(page, { Accounts: () => { throw new Error('vault locked'); } });
   await page.goto('/');
   await expect(page.getByText('Local storage unavailable')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connect account' })).toBeDisabled();
+  await openView(page, 'Accounts');
+  await expect(page.getByRole('button', { name: 'Connect GitHub account' })).toBeDisabled();
 });
 
 test('runner inventory starts with the saved default profile', async ({ app: page }) => {
   await page.goto('/');
-  await expect(page.getByRole('table', { name: 'Connected GitHub accounts' })).toBeVisible();
-  await openView(page, 'Runners');
   await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001', { timeout: 1500 });
+  await openView(page, 'Runners on GitHub');
   await expect(page.getByRole('combobox', { name: 'Repository' })).toBeVisible();
+});
+
+test('row actions stay inside the smallest window, with long names and legacy rows', async ({ page }) => {
+  await mockBackend(page, {
+    LocalRunners: () => [...localRunners, legacyRunner],
+    Accounts: (args) => [...(fixtures.Accounts(args) as object[]), legacyAccount],
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  for (const view of ['Runners', 'Accounts']) {
+    await openView(page, view);
+    for (const actions of await page.getByRole('main').getByRole('button', { name: 'Actions' }).all()) {
+      await actions.scrollIntoViewIfNeeded();
+      const box = await actions.boundingBox();
+      expect(box!.x + box!.width, view).toBeLessThanOrEqual(viewports.minimum.width);
+    }
+    expect(await layoutProblems(page, 'light')).toEqual([]);
+  }
 });

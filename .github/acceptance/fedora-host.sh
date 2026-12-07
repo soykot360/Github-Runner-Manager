@@ -3,11 +3,11 @@
 # Fedora container running systemd stands in for the host: the CLI RPM is
 # installed with dnf and the same driver as on the other systems sets up and
 # checks real runners from an unprivileged user with sudo.
-# Usage: fedora-host.sh PACKAGE_DIR REPOSITORY PREFIX
+# Usage: fedora-host.sh PACKAGE_DIR REPOSITORY PREFIX [SUITE]
 # Reads GH_TOKEN and ACCEPTANCE_APP_ID, ACCEPTANCE_APP_KEY, ACCEPTANCE_INSTALLATION_ID.
 set -euo pipefail
 
-packages=$(realpath "$1") repository=$2 prefix=$3
+packages=$(realpath "$1") repository=$2 prefix=$3 suite=${4:-native}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 host=ghrm-fedora-host
 
@@ -46,5 +46,5 @@ docker exec -u manager -w /home/manager -e HOME=/home/manager \
         export XDG_DATA_HOME=$HOME/.local/share
         mkdir -p -m 700 "$XDG_DATA_HOME"
         printf %s acceptance-keyring | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-        python3 -I /opt/acceptance.py --cli /usr/bin/ghrunner --repo "$1" --prefix "$2" --evidence "$HOME/evidence"' \
-    _ "$repository" "$prefix"
+        python3 -I /opt/acceptance.py --cli /usr/bin/ghrunner --repo "$1" --prefix "$2" --evidence "$HOME/evidence" --suite "$3"' \
+    _ "$repository" "$prefix" "$suite"

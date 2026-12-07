@@ -13,27 +13,23 @@ import (
 )
 
 func addTokenCommand() *cobra.Command {
-	var host string
 	cmd := tokenCommand("add", cobra.NoArgs, func(cmd *cobra.Command, p *accounts.Profiles, token string, _ []string) error {
-		profile, err := p.AddForHost(cmd.Context(), host, token)
+		profile, err := p.Add(cmd.Context(), token)
 		if err != nil {
 			return err
 		}
 		return output(cmd, profile)
 	})
-	cmd.Short = "Save a personal access token for github.com or a GitHub Enterprise host"
-	cmd.Flags().StringVar(&host, "host", "github.com", "GitHub host: github.com, a GitHub Enterprise Server hostname, or SUBDOMAIN.ghe.com")
+	cmd.Short = "Save a personal access token for github.com"
 	return cmd
 }
 
 type appFlags struct {
-	host    string
 	appID   int64
 	keyFile string
 }
 
 func (f *appFlags) bind(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.host, "host", "github.com", "GitHub host the App belongs to")
 	cmd.Flags().Int64Var(&f.appID, "app-id", 0, "GitHub App ID, from the App's settings page")
 	cmd.Flags().StringVar(&f.keyFile, "key-file", "", "Path to the App's private key (.pem); its contents go to the OS vault, the file is not kept")
 	_ = cmd.MarkFlagRequired("app-id")
@@ -67,7 +63,7 @@ func appInstallationsCommand() *cobra.Command {
 				return err
 			}
 			defer clear(key)
-			info, installs, err := accounts.AppInstallations(cmd.Context(), f.host, f.appID, key)
+			info, installs, err := accounts.AppInstallations(cmd.Context(), f.appID, key)
 			if err != nil {
 				return err
 			}
@@ -92,7 +88,7 @@ func addAppCommand() *cobra.Command {
 			}
 			defer clear(key)
 			if installation == 0 {
-				_, installs, err := accounts.AppInstallations(cmd.Context(), f.host, f.appID, key)
+				_, installs, err := accounts.AppInstallations(cmd.Context(), f.appID, key)
 				if err != nil {
 					return err
 				}
@@ -106,7 +102,7 @@ func addAppCommand() *cobra.Command {
 				installation = installs[0].ID
 			}
 			return withProfiles(cmd.Context(), func(p *accounts.Profiles) error {
-				profile, err := p.AddApp(cmd.Context(), f.host, f.appID, key, installation)
+				profile, err := p.AddApp(cmd.Context(), f.appID, key, installation)
 				if err != nil {
 					return err
 				}

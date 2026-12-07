@@ -12,12 +12,9 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
 )
 
-// ProbeCredential checks a token before it is saved; host "" means github.com.
-func (c *Console) ProbeCredential(ctx context.Context, token, host, scope, owner, repo string) (githubapi.AccessReport, error) {
-	if host == "" {
-		host = "github.com"
-	}
-	client, err := githubapi.NewForHost(token, host)
+// ProbeCredential checks a github.com token before it is saved.
+func (c *Console) ProbeCredential(ctx context.Context, token, scope, owner, repo string) (githubapi.AccessReport, error) {
+	client, err := githubapi.New(token)
 	if err != nil {
 		return githubapi.AccessReport{}, err
 	}
@@ -115,5 +112,5 @@ func (c *Console) FinishBrowserAuthorization(ctx context.Context, id string) (st
 	if err != nil {
 		return state.Account{}, err
 	}
-	return c.AddAccount(ctx, token, "")
+	return c.AddAccount(ctx, token)
 }

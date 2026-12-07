@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -169,18 +170,48 @@ func Serve(ctx context.Context, name string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// The requester ending cancels the operation. This watches its process,
-	// not the pipe: on this synchronous handle a pending read would hold back
-	// every write, and the reply could never be sent.
-	if requester, err := windows.OpenProcess(windows.SYNCHRONIZE, false, server); err == nil {
-		go func() {
-			_, _ = windows.WaitForSingleObject(requester, windows.INFINITE)
-			cancel()
-		}()
+	stop, err := watchRequester(server, cancel)
+	if err != nil {
+		return err
 	}
+	defer stop()
 	encoder := json.NewEncoder(conn)
 	result := Dispatch(ctx, NativeHost(), req, currentOwner(), func(s Step) { _ = encoder.Encode(message{Step: &s}) })
+	stop()
 	return encoder.Encode(message{Result: &result})
+}
+
+// watchRequester calls cancel when the process pid exits, so a requester that
+// quits cancels the operation. It watches the process, not the pipe: on the
+// synchronous pipe handle a pending read would hold back every write, and the
+// reply could never be sent. stop ends the watch, waits for the watcher to
+// return and only then closes its handles; calling it again does nothing.
+func watchRequester(pid uint32, cancel context.CancelFunc) (stop func(), err error) {
+	requester, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		return nil, fmt.Errorf("watching the requesting process: %w", err)
+	}
+	done, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(requester)
+		return nil, err
+	}
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		if event, err := windows.WaitForMultipleObjects([]windows.Handle{requester, done}, false, windows.INFINITE); err != nil || event == windows.WAIT_OBJECT_0 {
+			cancel()
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = windows.SetEvent(done)
+			<-exited
+			_ = windows.CloseHandle(requester)
+			_ = windows.CloseHandle(done)
+		})
+	}, nil
 }
 
 // processUser returns the account of the process that created the pipe,

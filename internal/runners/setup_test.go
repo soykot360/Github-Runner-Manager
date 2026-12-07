@@ -271,6 +271,44 @@ func TestInstallRetryAndRemove(t *testing.T) {
 	}
 }
 
+// A runner saved by a version that managed GitHub Enterprise keeps its host:
+// it is never resumed, unregistered or looked up, so nothing reaches that host
+// or github.com, and it can still be removed from this computer.
+func TestLegacyEnterpriseRunner(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	rec, err := Install(context.Background(), h, req, token, os.Getuid(), nil)
+	if err != nil {
+		t.Fatalf("Install = %v", err)
+	}
+	for _, legacy := range []Target{{"ghe.example.com", "repo", "octo/app"}, {"github.com", "enterprise", "acme"}} {
+		rec.Request.Target = legacy
+		if err := rec.save(); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadRecord(req.Name)
+		if err != nil || loaded.Request.Target != legacy {
+			t.Fatalf("legacy record = %+v, %v", loaded, err)
+		}
+		registered := len(h.registered)
+		if _, err := Install(context.Background(), h, loaded.Request, token, os.Getuid(), nil); err == nil || !strings.Contains(err.Error(), "migration") || len(h.registered) != registered {
+			t.Fatalf("legacy setup resumed: %v", err)
+		}
+		if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{Unregister: true, Token: token}, os.Getuid(), nil); err == nil || !strings.Contains(err.Error(), "without unregistering") {
+			t.Fatalf("legacy unregister allowed: %v", err)
+		}
+		if _, err := Uninstall(context.Background(), req.Name, RemoveOptions{Unregister: true}, StaticToken(token), nil); err == nil || !strings.Contains(err.Error(), "without unregistering") {
+			t.Fatalf("legacy unregister reached the helper: %v", err)
+		}
+		if _, err := FindRemote(context.Background(), nil, legacy, req.Name); err == nil || !strings.Contains(err.Error(), "migration") {
+			t.Fatalf("legacy lookup: %v", err)
+		}
+	}
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, os.Getuid(), nil); err != nil {
+		t.Fatalf("local removal of a legacy runner = %v", err)
+	}
+}
+
 // A removal that failed at the user step finishes on retry and says the
 // workspace it already deleted is gone, not that it is kept.
 func TestRemovalRetryAfterUserStepFailed(t *testing.T) {

@@ -1,3 +1,32 @@
+## GitHub Runner Manager: github.com runners only, redesigned Desktop
+
+**Changed:** the application now manages repository and organization runners
+on github.com only. Enterprise-level runners, GitHub Enterprise Server and
+GHE.com are no longer supported: the host field, `--host`, `GHRUNNER_HOST`,
+the `enterprise` scope and Enterprise runner groups are gone. Profiles,
+runners, fleet files and backups from older versions are kept under their
+original host and flagged; nothing contacts that host or is sent to github.com
+in its place. See [migration](migration.md#from-versions-that-managed-github-enterprise)
+for export and safe cleanup.
+
+The Desktop is reorganised around where a change lands: **This computer**
+(Runners, Operations), **GitHub** (Runners on GitHub, Repositories,
+Organizations, Runner groups) and **Settings** (Accounts, Runner packages,
+Application updates). The current GitHub account is always visible in the top
+bar and used by every GitHub action. Each local runner has a details view
+with access and security controls, toolchains and lifecycle. Stop, Restart,
+Don't start at boot and Repair show what they change first and need consent to
+cancel a running job. Connecting an account explains each sign-in method and
+the permissions it needs; a failed check offers the matching way to sign in
+again. The Add runner wizard separates the operating-system user and work
+folder from folders, Docker and network, and labels the outbound limit as a
+port filter, separate from the inbound SSH and SFTP denial. Dialogs are named
+by their heading for screen readers, and tables keep their actions inside the
+smallest window.
+
+Stable releases no longer have an Enterprise acceptance job; every remaining
+acceptance job must pass for the exact commit.
+
 ## GitHub Runner Manager beta
 
 The desktop interface now fills the whole window in light and dark themes,

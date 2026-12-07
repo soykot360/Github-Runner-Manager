@@ -62,10 +62,8 @@ func (c *Client) RunnerGroups(ctx context.Context, scope, target string) ([]Runn
 	switch scope {
 	case "org":
 		prefix = "/orgs/"
-	case "enterprise":
-		prefix = "/enterprises/"
 	default:
-		return nil, errors.New("runner groups require an organization or enterprise")
+		return nil, errors.New("runner groups require an organization")
 	}
 	items, err := c.list(ctx, prefix+target+"/actions/runner-groups", "runner_groups")
 	if err != nil {

@@ -98,6 +98,12 @@ func ParseFleet(data []byte) ([]Request, bool, error) {
 			}
 			e.Target = t
 		}
+		// A target object (as fleet export writes it) can name a legacy host too.
+		if e.Target != (Target{}) {
+			if err := e.Target.Supported(); err != nil {
+				return nil, false, fmt.Errorf("fleet runner %d: %w", i+1, err)
+			}
+		}
 		r := e.Request
 		if r.User == "" {
 			r.User, r.CreateUser = DefaultUser(r.Name), true

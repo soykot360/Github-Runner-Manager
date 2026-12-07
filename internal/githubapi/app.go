@@ -24,7 +24,6 @@ import (
 type App struct {
 	ID   int64
 	Key  *rsa.PrivateKey
-	Host string
 	base string // tests only: API root of a fake server
 }
 
@@ -106,18 +105,11 @@ func (a App) AppClient() (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := NewForHost(token, a.host())
+	c, err := New(token)
 	if err == nil && a.base != "" {
 		c.base = a.base
 	}
 	return c, err
-}
-
-func (a App) host() string {
-	if a.Host == "" {
-		return "github.com"
-	}
-	return a.Host
 }
 
 // Describe reads the App and the installations it can act through.
@@ -147,7 +139,7 @@ func (a App) Installation(installationID int64, account User, target string) (*C
 	if _, err := a.jwt(time.Now()); err != nil {
 		return nil, err
 	}
-	c, err := NewForHost("pending", a.host())
+	c, err := New("pending")
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ type Progress func(Step)
 // retry must repeat the recorded request. token is the registration token; it
 // is only needed until registration succeeds and is never stored.
 func Install(ctx context.Context, h Host, req Request, token string, owner int, progress Progress) (*Record, error) {
-	if err := req.Validate(); err != nil {
+	if err := errors.Join(req.Validate(), req.Target.Supported()); err != nil {
 		return nil, err
 	}
 	unlock, err := lockRunner(req.Name)
@@ -661,8 +661,13 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 			return nil, err
 		}
 	}
-	if opts.Unregister && rec.Registered && opts.Token == "" {
-		return nil, errors.New("unregistering needs a removal token or a connected account")
+	if opts.Unregister && rec.Registered {
+		if err := rec.Request.Target.Supported(); err != nil {
+			return nil, fmt.Errorf("%w; remove it from this computer without unregistering, then delete it on that host's runner settings page", err)
+		}
+		if opts.Token == "" {
+			return nil, errors.New("unregistering needs a removal token or a connected account")
+		}
 	}
 	if _, err := peers(rec); err != nil { // checked before the service stops
 		return nil, err

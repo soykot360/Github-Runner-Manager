@@ -17,7 +17,7 @@ func TestRotateKeySurvivesInterruption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.verify = func(context.Context, string, string) (githubapi.User, error) {
+		p.verify = func(context.Context, string) (githubapi.User, error) {
 			return githubapi.User{ID: 7, Login: "alice"}, nil
 		}
 		return p

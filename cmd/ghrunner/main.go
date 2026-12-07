@@ -77,7 +77,7 @@ func command() *cobra.Command {
 		helperCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
-			Short: "List repository, organization or enterprise runners",
+			Short: "List repository or organization runners",
 			Args:  cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				endpoint, err := githubapi.RunnerEndpoint(args[0], args[1])
@@ -139,7 +139,7 @@ func groupsCommand(selected *string) *cobra.Command {
 	group := &cobra.Command{Use: "groups", Short: "List runner groups and manage their runners and repositories"}
 	group.AddCommand(&cobra.Command{
 		Use:   "list SCOPE TARGET",
-		Short: "List runner groups in an organization or enterprise",
+		Short: "List runner groups in an organization",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
@@ -205,13 +205,13 @@ func accountCommand(selected *string) *cobra.Command {
 				}
 				return output(cmd, items)
 			}},
-		&cobra.Command{Use: "connect-gh HOST LOGIN", Short: "Connect a named GitHub CLI session without saving a token copy",
-			Example: "ghrunner account connect-gh github.com octocat", Args: cobra.ExactArgs(2),
+		&cobra.Command{Use: "connect-gh LOGIN", Short: "Connect a github.com GitHub CLI session without saving a token copy",
+			Example: "ghrunner account connect-gh octocat", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
 				defer cancel()
 				return withProfiles(ctx, func(p *accounts.Profiles) error {
-					account, err := p.AddCLI(ctx, args[0], args[1])
+					account, err := p.AddCLI(ctx, args[0])
 					if err != nil {
 						return err
 					}
@@ -255,10 +255,10 @@ func accountCommand(selected *string) *cobra.Command {
 				case args[0] == "identity" && len(args) == 1:
 				case args[0] == "repo" && len(args) == 3:
 					owner, repo = args[1], args[2]
-				case (args[0] == "org" || args[0] == "enterprise") && len(args) == 2:
+				case args[0] == "org" && len(args) == 2:
 					owner = args[1]
 				default:
-					return errors.New("use identity, repo OWNER REPOSITORY, org ORGANIZATION, or enterprise SLUG")
+					return errors.New("use identity, repo OWNER REPOSITORY, or org ORGANIZATION")
 				}
 				ctx, cancel := context.WithTimeout(cmd.Context(), 45*time.Second)
 				defer cancel()

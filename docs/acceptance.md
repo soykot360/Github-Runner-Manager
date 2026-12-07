@@ -25,7 +25,7 @@ Fedora machines, so `.github/acceptance/fedora-host.sh` boots a disposable
 Fedora 45 container running systemd on Ubuntu, installs the CLI RPM with `dnf`
 and runs the same steps in it as an unprivileged user with sudo. Four more jobs
 run on Ubuntu 26.04 x64; *Recovery and upgrades* also runs on macOS 26 (Apple
-Silicon) and Windows Server 2025:
+Silicon and Intel), Windows Server 2025, Windows 11 ARM64 and Fedora 45 x64:
 
 | Job | What must hold |
 | --- | --- |
@@ -115,20 +115,19 @@ contains a token or key (the transcript is filtered and Actions masks secrets).
 
 ## Not yet covered
 
-A stable release also requires *Enterprise acceptance* (`release.py`):
-enterprise runners and GitHub Enterprise Server. The job exists but only names
-the missing access and fails, so stable releases stay blocked. It needs a
-GitHub Enterprise Cloud enterprise with an organization and a private test
-repository, an enterprise owner's classic token with `manage_runners:enterprise`,
-and a GitHub Enterprise Server instance reachable from GitHub-hosted runners
-with an organization, a repository and a token there.
+Enterprise-level runners and GitHub Enterprise Server are no longer supported,
+so there is no Enterprise acceptance job. Every job `release.py stable_jobs`
+lists must succeed in the acceptance run for the exact commit; a missing,
+skipped, cancelled or failed one blocks a stable release
+(`test_a_missing_or_failed_acceptance_job_blocks_stable`).
 
 - The OAuth device flow needs a registered OAuth App with device flow enabled
   (its client ID built in or in `GHRUNNER_OAUTH_CLIENT_ID`) and a person to
   enter the code in a browser. Completion, cancellation, an expired code, the
   account saved and the credential cleanup are tested against a fake GitHub
   only.
-- Repair, resume and adopt run live on Ubuntu, macOS (Apple Silicon) and
-  Windows Server 2025, not on Intel macOS, Windows ARM64 or Fedora. Version
-  change and rollback, folder grants and their exact restore run live on every
-  desktop platform through the Desktop click-through.
+- Repair, resume and adopt (*Recovery and upgrades*) run live on Ubuntu,
+  macOS on Apple Silicon and Intel, Windows Server 2025, Windows 11 ARM64 and
+  Fedora 45 (x64, in the systemd container). Version change and rollback,
+  folder grants and their exact restore also run on every desktop platform
+  through the Desktop click-through.

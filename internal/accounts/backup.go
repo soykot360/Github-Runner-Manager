@@ -212,9 +212,10 @@ func readBackup(path string) ([]byte, error) {
 	return data, nil
 }
 
-// validProvider accepts the profile kinds this version can use: GitHub CLI
+// validProvider accepts the profile kinds this version restores: GitHub CLI
 // sessions, personal access tokens and GitHub App installations, on
-// github.com ("") or a valid Enterprise host.
+// github.com (""), or on an Enterprise host saved by an older version, which
+// is restored under its original identity and refused when used (Legacy).
 func validProvider(profile state.Account) bool {
 	switch profile.Method {
 	case "gh":
@@ -223,8 +224,7 @@ func validProvider(profile state.Account) bool {
 		if profile.Host == "" {
 			return true
 		}
-		_, err := githubapi.NewForHost("x", profile.Host)
-		return err == nil && profile.Host != "github.com"
+		return githubapi.LegacyHost(profile.Host)
 	}
 	return false
 }

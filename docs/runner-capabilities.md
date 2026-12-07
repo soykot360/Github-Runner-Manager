@@ -21,10 +21,13 @@ Evidence keys:
 ## Required and optional
 
 Required by the project plan and still open, so the stable release stays
-gated: enterprise runners and GitHub Enterprise Server have fixture tests only
-(no enterprise or GHES test environment; the *Enterprise acceptance* job names
-what is missing), and the OAuth device sign-in is tested against a fake GitHub
-only (no registered OAuth App with device flow and nobody to enter the code).
+gated: the OAuth device sign-in has run against a fake GitHub only. A live run
+needs an OAuth or GitHub App with device flow enabled and a person to enter the
+code in a browser (see [acceptance](acceptance.md#not-yet-covered)).
+
+Removed, not missing: enterprise-level runners, GitHub Enterprise Server and
+GHE.com. Records from older versions are kept and flagged; see
+[migration](migration.md#from-versions-that-managed-github-enterprise).
 
 Optional, and not counted as missing: destination allowlists for outbound
 traffic (not offered; the port filter is, see limit 8), hosted orchestration of
@@ -56,13 +59,13 @@ From GitHub's REST reference and fine-grained permission tables, checked
 2026-12-04. "FG" means fine-grained personal access tokens and GitHub App
 tokens. All also require admin access to the target.
 
-| Operation | Repository | Organization | Enterprise |
-| --- | --- | --- | --- |
-| List or read runners | classic `repo`; FG Administration: read | classic `admin:org`; FG Self-hosted runners: read | classic `manage_runners:enterprise`; FG not accepted |
-| Registration or removal token, delete runner, set labels | classic `repo`; FG Administration: write | classic `admin:org`; FG Self-hosted runners: write | classic `manage_runners:enterprise` |
-| Runner group membership | not applicable | classic `admin:org`; FG Self-hosted runners: write | classic `manage_runners:enterprise` |
-| Group repository access | not applicable | classic `admin:org`; FG Self-hosted runners: write | not applicable |
-| Job activity | classic `repo`; FG Actions: read | needs a repository | needs a repository |
+| Operation | Repository | Organization |
+| --- | --- | --- |
+| List or read runners | classic `repo`; FG Administration: read | classic `admin:org`; FG Self-hosted runners: read |
+| Registration or removal token, delete runner, set labels | classic `repo`; FG Administration: write | classic `admin:org`; FG Self-hosted runners: write |
+| Runner group membership | not applicable | classic `admin:org`; FG Self-hosted runners: write |
+| Group repository access | not applicable | classic `admin:org`; FG Self-hosted runners: write |
+| Job activity | classic `repo`; FG Actions: read | needs a repository |
 
 The Add Runner review and every token error name the permission needed. SAML
 SSO and organization approval failures are reported with GitHub's hint.
@@ -73,9 +76,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Add | Registration-token path, no account | Runners → Add runner → *Paste a registration token*; Accounts empty state | `ghrunner runner add --url URL --registration-token-stdin` | Registration token | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), Go, UI |
 | Add | Account path, searchable targets, default account preselected | Add runner → *Use a saved account* | `ghrunner [--account ID] runner add --url URL` | Account | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), UI |
-| Add | Organization target, runner group | Add runner, group list from the account | `--url https://HOST/ORG --group NAME` | Either | Yes | Yes | Yes (1) | Live (organization runner on every acceptance host), Go, UI |
-| Add | Enterprise target | Manual URL | `--url https://HOST/enterprises/NAME` | Either; classic token for account | Yes | Yes | Yes (1) | Go (parsing, endpoints); live Pending |
-| Add | GitHub Enterprise Server | Manual URL; account must belong to that host | `--url https://HOST/...` (GHES API at `https://HOST/api/v3`) | Token, or a GitHub CLI session on that host | Yes | Yes | Yes (1) | Go; live Pending |
+| Add | Organization target, runner group | Add runner, group list from the account | `--url https://github.com/ORG --group NAME` | Either | Yes | Yes | Yes (1) | Live (organization runner on every acceptance host), Go, UI |
 | Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | Yes (1) | Live, Go, UI |
 | Add | JIT configuration | Operations › Runners (serve jobs) | `ghrunner runner add --jit`, `ghrunner runner jit NAME [--jobs N]` | Account | Yes | Yes | Yes | Live (2) |
 | Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Yes | Live, Go, UI, CI smoke |
@@ -115,7 +116,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Removal | Delete from GitHub when the computer is gone | GitHub runner details → Delete on GitHub | `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID` | Account | Yes | Yes | Yes | Live, Go, UI |
 | Fleet plan/apply | A JSON or YAML fleet file (`fleet export` writes the current runners as one): a template (`defaults`) every runner starts from, per-runner overrides, optional `prune`; plan lists add, reconfigure in place, remove, unchanged and conflicts (changes that need a new setup); apply refuses a plan with conflicts before changing anything, then runs each step on its own and reports each result | Operations › Fleet | `ghrunner fleet plan\|apply FILE`, `ghrunner fleet export` | Account (tokens, labels, groups, unregistering); OS authorization per step | Yes | Yes | Yes | Go (template merge, unknown fields refused, plan actions, conflict refusal); live on Ubuntu (operations job: export plans unchanged, prune removes exactly the dropped runner); Playwright with a mocked backend |
 | Bulk actions | Start, stop, restart, enable, disable, repair or update several runners (or `--all`) under one authorization; each operation is checked against roles and ownership and audited on its own; one failure does not stop the rest | Operations › Health | `ghrunner runner bulk ACTION NAME... \| --all [--dry-run]` | OS authorization once | Yes | Yes | Yes | Go (per-operation authorization and audit, nested batches refused); live on Ubuntu (operations job: bulk stop and start); Playwright with a mocked backend |
-| Preflight | Free space for runner files and workspace, a `noexec` workspace mount (Linux), HTTPS to every GitHub host the runner needs (GHES: the server only), dependencies | Operations › Health | `ghrunner preflight --url URL [--workspace DIR]` | None | Yes | Yes | Yes (no mount check) | Go (fake network); ran on macOS |
+| Preflight | Free space for runner files and workspace, a `noexec` workspace mount (Linux), HTTPS to every github.com host the runner needs, dependencies | Operations › Health | `ghrunner preflight --url URL [--workspace DIR]` | None | Yes | Yes | Yes (no mount check) | Go (fake network); ran on macOS |
 | Monitoring | Memory, load, disks, runner services, GitHub online/busy state; alerts for stopped services, low disk or memory, runners GitHub reports offline; JSON or CSV, `--watch`, `--fail-on-alert` for probes | Operations › Health | `ghrunner monitor [--github] [--format csv] [--watch N] [--fail-on-alert]` | None (GitHub state needs an account) | Yes | Yes | Yes (no load average) | Go (alerts, memory readings); ran on macOS |
 | Workflow runs | List runs by status, dispatch a `workflow_dispatch` workflow with inputs, cancel, re-run (all or failed jobs) | Operations › Workflows | `ghrunner workflow runs\|dispatch\|cancel\|rerun` | Account with Actions read/write | Yes | Yes | Yes | Go (fake API; invalid names never reach GitHub); dispatch live on every acceptance host |
 | Toolchains | Node.js, Python (actions/python-versions), Go, Java (Temurin), .NET SDK from their publishers, verified against the publisher's SHA-256/SHA-512; one read-only shared copy, linked into each runner's tool cache (or a writable copy) as the runner user, with the `.complete` marker setup-* actions look for; proven by running the tool as the runner user; side-by-side versions, pins, update beside the current version, rollback, repair (re-download and verify), remove and purge; history | Operations › Toolchains | `ghrunner toolchain versions\|list\|install\|update\|pin\|remove\|rollback\|repair` | OS authorization (own runners; --all needs administrator or admin role) | Yes (Python: Ubuntu only) | Yes | Yes (junctions) | Go (engine, extraction safety, attach scripts), catalogs against the real publishers, a real Node.js download run; Live (`setup-node` used the installed Node on every acceptance host); Playwright with a mocked backend |

@@ -32,26 +32,13 @@ type User struct {
 	ID    int64  `json:"id"`
 }
 
+// New returns a client for the github.com API.
 func New(token string) (*Client, error) {
-	return NewForHost(token, "github.com")
-}
-
-func NewForHost(token, host string) (*Client, error) {
 	if !validToken(token) {
 		return nil, errors.New("a valid GitHub token or saved account is required")
 	}
-	u, err := url.Parse("https://" + host)
-	if err != nil || u.User != nil || u.Host != host || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() != "" || host == "" {
-		return nil, errors.New("invalid GitHub hostname")
-	}
-	base := "https://" + host + "/api/v3"
-	if host == "github.com" {
-		base = "https://api.github.com"
-	} else if strings.HasSuffix(host, ".ghe.com") {
-		base = "https://api." + host
-	}
 	return &Client{
-		base:  base,
+		base:  "https://api.github.com",
 		token: token,
 		http: &http.Client{
 			Timeout: 20 * time.Second,
@@ -60,6 +47,29 @@ func NewForHost(token, host string) (*Client, error) {
 			},
 		},
 	}, nil
+}
+
+// NewForHost returns a client for host, which must be github.com: saved data
+// from versions that managed GitHub Enterprise names its host, and such a host
+// is refused here rather than contacted or sent to github.com.
+func NewForHost(token, host string) (*Client, error) {
+	if host != "" && host != "github.com" {
+		return nil, RemovedHost(host)
+	}
+	return New(token)
+}
+
+// RemovedHost explains why a host saved by an older version is not contacted.
+func RemovedHost(host string) error {
+	return fmt.Errorf("%s is a GitHub Enterprise host; GitHub Runner Manager now manages github.com only and never contacts that host (see docs/migration.md)", host)
+}
+
+var legacyHostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
+// LegacyHost reports whether host is a well-formed GitHub Enterprise hostname
+// that older versions saved. It only recognises such data; nothing contacts it.
+func LegacyHost(host string) bool {
+	return host != "github.com" && legacyHostname.MatchString(host)
 }
 
 func validToken(token string) bool {
@@ -84,10 +94,6 @@ func RunnerEndpoint(scope, target string) (string, error) {
 	case "org":
 		if len(parts) == 1 && validName(parts[0]) {
 			return "/orgs/" + parts[0] + "/actions/runners", nil
-		}
-	case "enterprise":
-		if len(parts) == 1 && validName(parts[0]) {
-			return "/enterprises/" + parts[0] + "/actions/runners", nil
 		}
 	}
 	return "", errors.New("invalid runner scope or target")

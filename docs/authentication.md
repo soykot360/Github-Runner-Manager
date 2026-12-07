@@ -2,7 +2,7 @@
 
 Open **Accounts → Connect account** and pick an available method.
 
-![Native desktop connection dialog offering GitHub CLI and personal access token connections](images/connect-account.png)
+![Desktop connect chooser: browser sign-in, GitHub CLI session, personal access token or GitHub App](images/connect-account.png)
 
 - **GitHub CLI** connects a session already signed in with the official
   `gh` CLI. Choose the displayed login and hostname. Use GitHub CLI 2.105.0
@@ -35,8 +35,7 @@ Open **Accounts → Connect account** and pick an available method.
 | Discovery | *Metadata: read*; organizations come from the installation's account |
 
 Installation tokens have no user, so **Verify identity** reports the App and
-installation instead of a login. Enterprise runner endpoints don't accept App
-installation tokens; use a classic token with `manage_runners:enterprise`.
+installation instead of a login.
 
 ```sh
 ghrunner account app-installations --app-id 123456 --key-file app.pem
@@ -48,18 +47,15 @@ The key file must be a regular file of at most 16 KiB holding an RSA key of at
 least 2048 bits (PKCS#1 or PKCS#8 PEM). Delete the downloaded copy once it is
 saved.
 
-### GitHub Enterprise Server and GHE.com
+### GitHub.com only
 
-Personal access tokens and GitHub Apps accept a host: enter it in the
-**GitHub host** field, or pass `--host HOST` to `account add` or `add-app`.
-GHES uses `https://HOST/api/v3`; GHE.com tenants (`SUBDOMAIN.ghe.com`) use
-`https://api.SUBDOMAIN.ghe.com`. The token settings link opens on that host.
-
-GitHub CLI profiles can use GitHub.com, a configured GHE.com tenant, or a
-configured GitHub Enterprise Server over HTTPS. API coverage depends on the
-server version and permissions. GitHub.com was exercised live; GHES and GHE.com
-are covered by Go tests against a mocked API until an enterprise tenant is
-available for live verification.
+Every sign-in method connects to github.com and manages repository and
+organization runners there. Enterprise-level runners, GitHub Enterprise Server
+and GHE.com tenants aren't supported: there is no host field, `--host` is gone,
+and GitHub CLI sessions on other hosts aren't offered. A profile saved for such
+a host by an older version stays listed as **Unsupported host**, is never used
+and is never sent to github.com; see
+[migration](migration.md#from-versions-that-managed-github-enterprise).
 
 ```sh
 ghrunner account gh-sessions
@@ -94,7 +90,7 @@ integration requires an OAuth App client ID before browser sign-in is available.
 
 ## Create a fine-grained token
 
-![Native desktop permission guide showing a repository runner inventory checklist](images/permission-guide.png)
+![Desktop personal access token dialog with the authentication method, permission guide and token settings link](images/permission-guide.png)
 
 1. Open **GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Give it an identifiable name and an expiration that fits the work.
@@ -120,7 +116,6 @@ and organizations. Prefer the fine-grained token when the endpoint supports it.
 | Discover organizations with `GET /user/orgs` | No additional permission documented for the list call | GitHub filters the organizations by the authorization. `read:org` can expose memberships and teams when those calls are needed |
 | List or inspect runners with `GET /repos/{owner}/{repo}/actions/runners` | Repository **Administration: Read** | GitHub documents `repo`, including for public repositories. The account also needs administrator access. `public_repo` alone is insufficient |
 | List organization runners and groups with `GET /orgs/{org}/actions/runners` or `GET /orgs/{org}/actions/runner-groups` | Organization **Self-hosted runners: Read** | `admin:org` is broader than inventory. GitHub documents an additional `repo` requirement for applicable private repository access |
-| List enterprise runners or groups with `GET /enterprises/{enterprise}/actions/runners` or `GET /enterprises/{enterprise}/actions/runner-groups` | These enterprise Cloud endpoints exclude fine-grained tokens and GitHub App tokens | `manage_runners:enterprise` and appropriate enterprise access |
 | Registration/removal token endpoints, runner labels, and runner deletion | Repository **Administration: Write** or organization **Self-hosted runners: Write**, as documented for the endpoint | Broader runner administration. These writes are unnecessary for this preview |
 | Assign repositories to an organization runner group | Organization **Self-hosted runners: Write** and the endpoint's required repository **Metadata: Read** | Group access changes are unavailable in this preview |
 | List workflow runs and jobs | Repository **Actions: Read** | Select only scopes the individual endpoint documents. Monitoring is unavailable in this preview |
@@ -128,19 +123,17 @@ and organizations. Prefer the fine-grained token when the endpoint supports it.
 | Edit repository files | Repository **Contents: Write** only for explicitly authorized file mutations | Neither Contents read nor write is required for the preview's runner inventory |
 
 [Runner API](https://docs.github.com/en/rest/actions/self-hosted-runners) ·
-[Enterprise runner API](https://docs.github.com/en/enterprise-cloud@latest/rest/actions/self-hosted-runners) ·
 [Runner group API](https://docs.github.com/en/rest/actions/self-hosted-runner-groups) ·
 [Fine-grained endpoint permission reference](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
 
 Repository deletion, SSH and GPG keys, billing, package deletion, webhooks,
-secrets, Copilot, issues, pull requests, deployments, and broad enterprise
-administration are unnecessary for the verified preview features.
+secrets, Copilot, issues, pull requests and deployments are unnecessary for the verified preview features.
 
 ## Validate, rotate, and troubleshoot
 
 Use **Check access** on a saved profile or run
 `ghrunner --account ID account check-access repo OWNER REPOSITORY`.
-Use `org ORGANIZATION` or `enterprise ENTERPRISE` for other targets.
+Use `org ORGANIZATION` for an organization.
 The probe checks identity, resource visibility, runner inventory and applicable
 group listing. GitHub can hide inaccessible resources behind a 404. The
 wizard presents SAML SSO, approval and rate-limit responses when GitHub

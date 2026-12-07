@@ -102,7 +102,7 @@ func TestDeviceSignInEndings(t *testing.T) {
 			}
 			defer profiles.Close()
 			keys := len(secrets) // the database's own key
-			profiles.verify = func(_ context.Context, _ string, token string) (githubapi.User, error) {
+			profiles.verify = func(_ context.Context, token string) (githubapi.User, error) {
 				if token != "device-token" {
 					return githubapi.User{}, errors.New("authentication failed")
 				}

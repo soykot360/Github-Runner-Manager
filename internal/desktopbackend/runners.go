@@ -2,8 +2,6 @@ package desktopbackend
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"os"
 	"regexp"
@@ -85,23 +83,14 @@ func (c *Console) PreviewRunner(req runners.Request, accountID string) (runners.
 	return runners.Preview(req, credential)
 }
 
-// accountFor returns a client for a saved account that belongs to host.
+// accountFor returns a github.com client for a saved account. host comes from
+// the runner's record; an Enterprise host saved by an older version is refused.
 func accountFor(ctx context.Context, id, host string) (*githubapi.Client, error) {
+	if host != "github.com" {
+		return nil, githubapi.RemovedHost(host)
+	}
 	return withProfiles(ctx, func(p *accounts.Profiles) (*githubapi.Client, error) {
-		list, err := p.List()
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range list {
-			if a.ID != id {
-				continue
-			}
-			if accountHost := firstNonEmpty(a.Host, "github.com"); accountHost != host {
-				return nil, fmt.Errorf("%s is an account for %s, not %s. Choose an account for that host or use a registration token", a.Login, accountHost, host)
-			}
-			return p.Client(ctx, id)
-		}
-		return nil, errors.New("account profile not found")
+		return p.Client(ctx, id)
 	})
 }
 
@@ -192,6 +181,15 @@ func (c *Console) UpdateRunner(ctx context.Context, name, version string, rollba
 	return runners.UpdateRunnerVersion(ctx, name, version, force, c.progress(name))
 }
 
+// PlanRunnerControl describes a service action (start, stop, restart, enable,
+// disable) or a repair before it runs, changing nothing.
+func (c *Console) PlanRunnerControl(name, action string) ([]runners.ReviewItem, error) {
+	if action == "repair" {
+		return runners.PlanRepair(name)
+	}
+	return runners.PlanControl(name, action)
+}
+
 // PlanRunnerRemoval lists what removal would change and keep, changing nothing.
 func (c *Console) PlanRunnerRemoval(name string, opts runners.RemoveOptions) ([]runners.ReviewItem, error) {
 	return runners.PlanRemoval(name, opts)
@@ -222,11 +220,11 @@ func (c *Console) InstallRunnerDependencies(ctx context.Context) (string, error)
 	return runners.InstallDependencies(ctx)
 }
 
-func remote[T any](ctx context.Context, accountID, host string, action func(context.Context, *githubapi.Client) (T, error)) (T, error) {
+func remote[T any](ctx context.Context, accountID string, action func(context.Context, *githubapi.Client) (T, error)) (T, error) {
 	var empty T
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	client, err := accountFor(ctx, accountID, firstNonEmpty(host, "github.com"))
+	client, err := accountFor(ctx, accountID, "github.com")
 	if err != nil {
 		return empty, err
 	}
@@ -234,28 +232,28 @@ func remote[T any](ctx context.Context, accountID, host string, action func(cont
 }
 
 // SetRunnerLabels replaces custom labels; GitHub keeps the built-in ones.
-func (c *Console) SetRunnerLabels(ctx context.Context, accountID, host, scope, target, runnerID string, labels []string) ([]githubapi.RunnerLabel, error) {
-	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.RunnerLabel, error) {
+func (c *Console) SetRunnerLabels(ctx context.Context, accountID, scope, target, runnerID string, labels []string) ([]githubapi.RunnerLabel, error) {
+	return remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.RunnerLabel, error) {
 		return cl.SetLabels(ctx, scope, target, runnerID, labels)
 	})
 }
 
 // DeleteRemoteRunner removes a runner on GitHub, e.g. when its computer is gone.
-func (c *Console) DeleteRemoteRunner(ctx context.Context, accountID, host, scope, target, runnerID string) error {
-	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+func (c *Console) DeleteRemoteRunner(ctx context.Context, accountID, scope, target, runnerID string) error {
+	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
 		return struct{}{}, cl.DeleteRunner(ctx, scope, target, runnerID)
 	})
 	return err
 }
 
-func (c *Console) RunnerJobs(ctx context.Context, accountID, host, repository, runner string) ([]githubapi.Job, error) {
-	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.Job, error) {
+func (c *Console) RunnerJobs(ctx context.Context, accountID, repository, runner string) ([]githubapi.Job, error) {
+	return remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.Job, error) {
 		return cl.RunnerJobs(ctx, repository, runner, 10)
 	})
 }
 
-func (c *Console) SetRunnerGroup(ctx context.Context, accountID, host, scope, target string, groupID, runnerID int64, member bool) error {
-	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+func (c *Console) SetRunnerGroup(ctx context.Context, accountID, scope, target string, groupID, runnerID int64, member bool) error {
+	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
 		return struct{}{}, cl.SetGroupMembership(ctx, scope, target, groupID, runnerID, member)
 	})
 	return err
@@ -263,8 +261,8 @@ func (c *Console) SetRunnerGroup(ctx context.Context, accountID, host, scope, ta
 
 // SetGroupRepository lets a repository use an organization runner group with
 // selected-repository access, or removes it.
-func (c *Console) SetGroupRepository(ctx context.Context, accountID, host, org string, groupID int64, repository string, allowed bool) error {
-	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+func (c *Console) SetGroupRepository(ctx context.Context, accountID, org string, groupID int64, repository string, allowed bool) error {
+	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
 		return struct{}{}, cl.SetGroupRepository(ctx, org, groupID, repository, allowed)
 	})
 	return err

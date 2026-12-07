@@ -31,11 +31,6 @@ func TestPreflightAndHealth(t *testing.T) {
 	if !failed["GitHub ghcr.io"] || failed["GitHub api.github.com"] || !strings.Contains(strings.Join(names, ","), "Workspace disk") {
 		t.Fatalf("checks: %+v", checks)
 	}
-	ghes := req
-	ghes.Target.Host = "ghe.example.com"
-	if hosts := githubHosts(ghes.Target); len(hosts) != 1 || hosts[0] != "ghe.example.com" {
-		t.Fatalf("GHES runners talk to the server only: %v", hosts)
-	}
 
 	oldMemory := hostMemory
 	t.Cleanup(func() { hostMemory = oldMemory })

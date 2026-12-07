@@ -41,7 +41,7 @@ func TestProfilesRemainIsolatedAcrossSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verify := func(_ context.Context, _ string, token string) (githubapi.User, error) {
+	verify := func(_ context.Context, token string) (githubapi.User, error) {
 		switch token {
 		case "token-a", "new-token-a":
 			return githubapi.User{ID: 123, Login: "alice"}, nil

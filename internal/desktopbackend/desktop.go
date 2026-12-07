@@ -157,10 +157,10 @@ func (c *Console) CheckDatabase(ctx context.Context) error {
 	return err
 }
 
-// AddAccount saves a personal access token for host ("" or github.com, or an Enterprise host).
-func (c *Console) AddAccount(ctx context.Context, token, host string) (state.Account, error) {
+// AddAccount saves a personal access token for github.com.
+func (c *Console) AddAccount(ctx context.Context, token string) (state.Account, error) {
 	return withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
-		return p.AddForHost(ctx, host, token)
+		return p.Add(ctx, token)
 	})
 }
 
@@ -218,7 +218,7 @@ func (c *Console) ForgetAppKey() {
 }
 
 // AppInstallations reads the App and where it is installed, using the chosen key.
-func (c *Console) AppInstallations(ctx context.Context, host string, appID int64) (AppChoice, error) {
+func (c *Console) AppInstallations(ctx context.Context, appID int64) (AppChoice, error) {
 	key, err := c.chosenKey()
 	if err != nil {
 		return AppChoice{}, err
@@ -226,19 +226,19 @@ func (c *Console) AppInstallations(ctx context.Context, host string, appID int64
 	defer clear(key)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	info, installs, err := accounts.AppInstallations(ctx, host, appID, key)
+	info, installs, err := accounts.AppInstallations(ctx, appID, key)
 	return AppChoice{App: info, Installations: installs}, err
 }
 
 // AddApp saves the App installation as an account and forgets the chosen key.
-func (c *Console) AddApp(ctx context.Context, host string, appID, installation int64) (state.Account, error) {
+func (c *Console) AddApp(ctx context.Context, appID, installation int64) (state.Account, error) {
 	key, err := c.chosenKey()
 	if err != nil {
 		return state.Account{}, err
 	}
 	defer clear(key)
 	account, err := withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
-		return p.AddApp(ctx, host, appID, key, installation)
+		return p.AddApp(ctx, appID, key, installation)
 	})
 	if err == nil {
 		c.ForgetAppKey()
@@ -277,9 +277,9 @@ func (c *Console) CLISessions(ctx context.Context) ([]accounts.CLISession, error
 	return accounts.CLISessions(ctx)
 }
 
-func (c *Console) ConnectCLI(ctx context.Context, host, login string) (state.Account, error) {
+func (c *Console) ConnectCLI(ctx context.Context, login string) (state.Account, error) {
 	return withProfiles(ctx, func(p *accounts.Profiles) (state.Account, error) {
-		return p.AddCLI(ctx, host, login)
+		return p.AddCLI(ctx, login)
 	})
 }
 
