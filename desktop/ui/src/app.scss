@@ -95,22 +95,57 @@ code {
   gap: carbon.$spacing-02;
 }
 
-.release-channel {
-  overflow: hidden;
+// The current account: every GitHub action uses it, so it stays in view.
+.account-switcher {
+  flex: 0 1 18rem;
   min-inline-size: 0;
+}
+
+.account-switcher .cds--select-input__wrapper,
+.account-switcher .cds--select-input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: none;
+  text-overflow: ellipsis;
+}
+
+.account-switcher.cds--select--inline .cds--label {
+  color: carbon.$text-secondary;
+  white-space: nowrap;
+}
+
+.release-channel {
+  display: block;
+  overflow: hidden;
+  margin-block-start: auto;
+  padding: carbon.$spacing-05 carbon.$spacing-05 0;
   color: carbon.$text-secondary;
   text-overflow: ellipsis;
   white-space: nowrap;
 
-  @include carbon.type-style('body-compact-01');
+  @include carbon.type-style('helper-text-01');
 }
 
 .navigation {
+  display: flex;
   grid-area: nav;
+  flex-direction: column;
   overflow-y: auto;
-  padding-block: carbon.$spacing-05;
+  padding-block: carbon.$spacing-04 carbon.$spacing-05;
   border-inline-end: 1px solid carbon.$border-subtle-01;
   background-color: carbon.$layer-01;
+}
+
+.nav-group + .nav-group {
+  margin-block-start: carbon.$spacing-04;
+}
+
+.nav-group__label {
+  display: block;
+  padding: carbon.$spacing-03 carbon.$spacing-05;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('label-01');
 }
 
 .navigation button {
@@ -277,8 +312,13 @@ code {
   min-inline-size: 0;
 }
 
+// anywhere (not break-word) lets long names shrink a column, so the actions column stays inside the window.
 .workspace .cds--data-table td {
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.workspace .cds--data-table td:first-child {
+  min-inline-size: 10rem;
 }
 
 .workspace .cds--data-table td.actions-cell {
@@ -388,8 +428,10 @@ code {
   @include carbon.type-style('helper-text-01');
 }
 
+// Error red is under 4.5:1 on table rows; the status tag carries the colour, the text stays primary.
 .cell-detail--warning {
-  color: carbon.$text-error;
+  color: carbon.$text-primary;
+  font-weight: 600;
 }
 
 .plain-list {
@@ -494,4 +536,86 @@ code {
 
 .helper {
   color: var(--cds-text-secondary);
+}
+
+// Page header: title and one line on what the page manages.
+.page-header {
+  display: grid;
+  gap: carbon.$spacing-03;
+}
+
+.page-header .description {
+  margin: 0;
+}
+
+// Sign-in methods: each choice says what it grants before it is chosen.
+.choices {
+  display: grid;
+  gap: carbon.$spacing-03;
+}
+
+.choice {
+  display: grid;
+  gap: carbon.$spacing-02;
+  padding: carbon.$spacing-05;
+  border: 1px solid carbon.$border-subtle;
+  background: carbon.$layer-01;
+  color: carbon.$text-primary;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+
+  @include carbon.type-style('body-compact-01');
+
+  span {
+    color: carbon.$text-secondary;
+  }
+
+  &:hover {
+    background: carbon.$layer-hover-01;
+  }
+
+  &:focus-visible {
+    outline: 2px solid carbon.$focus;
+    outline-offset: -2px;
+  }
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: carbon.$spacing-02;
+
+  .cds--tag {
+    margin: 0;
+  }
+}
+
+.workspace .cds--data-table td .cds--tag {
+  margin: 0;
+}
+
+.runner-name {
+  font-weight: 600;
+}
+
+.details-list dd .cds--tag {
+  margin: 0 carbon.$spacing-02 0 0;
+}
+
+// Narrow windows: tighter cells keep every column, the actions included, inside the table.
+.workspace .cds--data-table-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 36rem) {
+  .workspace .cds--data-table td,
+  .workspace .cds--data-table th,
+  .workspace .cds--data-table th .cds--table-header-label {
+    padding-inline: carbon.$spacing-03;
+  }
+
+  .workspace .cds--data-table td:first-child {
+    min-inline-size: 8rem;
+  }
 }

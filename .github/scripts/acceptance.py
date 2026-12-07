@@ -336,20 +336,40 @@ class Driver:
         name = self.prefix + "u"
         self.add(name, f"https://github.com/{self.repo}", "--disable-update")
         self.wait_online(name)
+        deadline = time.monotonic() + 4500  # room for one wait on GitHub's hourly release lookup limit
         for action, version in ((("update", name, "--version", OLDER), OLDER), (("rollback", name), PINNED)):
-            self.run("runner", *action, elevated=True)
+            while (code := self.run("runner", *action, elevated=True, check=False)[0]) != 0:
+                if not self.rate_limited(deadline, self.last):
+                    raise Failed(f"exit {code}: runner {' '.join(action)}")
             record = self.local(name)["record"]
             if record["runner_version"] != version:
                 raise Failed(f"after {action[0]} the record says {record['runner_version']}, not {version}")
             self.github_version(name, version)
             self.job(name)
 
+    def delete_service(self, name):
+        """Damage for repair: the service goes away the way a person or a cleanup tool would remove it."""
+        service = f"io.github.soykot360.runner.{name}"
+        if sys.platform == "win32":
+            for cmd in (["sc.exe", "stop", service], ["sc.exe", "delete", service]):
+                self.note("# fixture: " + " ".join(cmd))
+                self.note(subprocess.run(cmd, capture_output=True, text=True).stdout.strip())
+            for _ in range(30):  # SCM deletes it once nothing holds a handle
+                if subprocess.run(["sc.exe", "query", service], capture_output=True).returncode != 0:
+                    return
+                time.sleep(2)
+            raise Failed(f"fixture: the service {service} did not go away")
+        if sys.platform == "darwin":
+            self.sudo("launchctl", "bootout", f"system/{service}")
+            self.sudo("rm", "-f", f"/Library/LaunchDaemons/{service}.plist", f"/opt/github-runner-manager/services/{service}.plist")
+            return
+        self.sudo("systemctl", "disable", "--now", f"{service}.service")
+        self.sudo("rm", "-f", f"/etc/systemd/system/{service}.service")
+        self.sudo("systemctl", "daemon-reload")
+
     def repair(self):
         name = self.prefix + "u"
-        unit = f"/etc/systemd/system/io.github.soykot360.runner.{name}.service"
-        self.sudo("systemctl", "disable", "--now", f"io.github.soykot360.runner.{name}.service")
-        self.sudo("rm", "-f", unit)
-        self.sudo("systemctl", "daemon-reload")
+        self.delete_service(name)
         if self.local(name)["service"]["installed"]:
             raise Failed("the damage did not take")
         self.run("runner", "repair", name, elevated=True)
@@ -378,8 +398,8 @@ class Driver:
         status = self.local(name)
         if not status.get("problem"):
             raise Failed("an interrupted setup was reported complete")
-        _, out = self.run(*args, elevated=True)
-        if "[done] register" not in out or "[done] verify" not in out:
+        self.run(*args, elevated=True)
+        if "[done] register" not in self.last or "[done] verify" not in self.last:
             raise Failed("the second run did not finish the remaining steps")
         self.wait_online(name)
         self.job(name, expect_user=status["record"]["request"]["user"])
@@ -393,7 +413,8 @@ class Driver:
         runner = Path(json.loads(out[out.index("{"):])["path"])
         token = self.api(f"repos/{self.repo}/actions/runners/registration-token", "POST")["token"]
         self.note(f"# by hand: ./config.sh --unattended --url https://github.com/{self.repo} --name {name} --labels {name} --token [redacted]")
-        done = subprocess.run(["./config.sh", "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
+        config = [str(runner / "config.cmd")] if sys.platform == "win32" else ["./config.sh"]
+        done = subprocess.run([*config, "--unattended", "--url", f"https://github.com/{self.repo}", "--name", name,
                                "--labels", name, "--disableupdate", "--token", token],
                               cwd=runner, capture_output=True, text=True, timeout=300)
         del token
@@ -523,6 +544,97 @@ try {
             raise Failed("an unapproved UAC prompt did not end in a refusal")
         if not self.local(name)["service"]["running"]:
             raise Failed("the runner stopped although nobody approved the UAC prompt")
+        self.wait_online(name)
+
+    def windows_standard_account_approved(self):
+        """A throwaway administrator approves a standard account's real UAC prompt from the secure desktop.
+        The helper must act for the standard account, not the approver: refused without a role, allowed with one."""
+        name, base = self.prefix + "r", r"C:\ProgramData\ghrm-uac"
+        env = {**os.environ, "GHRM_CLI": self.cli, "GHRM_NAME": name, "GHRM_BASE": base, "PYTHON": sys.executable,
+               "GHRM_APPROVER": str(Path(__file__).with_name("uac_approver.py"))}
+
+        def pwsh(script, timeout=900):
+            done = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference = 'Stop'\n" + script],
+                                  capture_output=True, text=True, timeout=timeout, env=env)
+            out = redact(done.stdout + done.stderr)
+            self.note(out.rstrip() + f"\n(exit {done.returncode})")
+            if done.returncode != 0:
+                raise Failed("fixture failed: " + out.strip().splitlines()[-1] if out.strip() else "fixture failed")
+            return out
+
+        def request():
+            self.note(f"# standard account ghrmreq runs: ghrunner runner stop {name}; administrator ghrmapr approves the prompt")
+            out = pwsh(r"""
+$base = $env:GHRM_BASE; $dir = Join-Path $env:ProgramFiles 'GHRM standard account test'
+$out = 'C:\Users\Public\ghrmreq-out.txt'
+Remove-Item $out, "$base\approver.txt" -ErrorAction SilentlyContinue
+$secret = ConvertTo-SecureString ([IO.File]::ReadAllText("$base\ghrmreq")) -AsPlainText -Force
+$credential = New-Object System.Management.Automation.PSCredential('ghrmreq', $secret)
+$command = "whoami > '$out'; whoami /groups | Select-String 'Mandatory Label' >> '$out'; & '$dir\ghrunner.exe' runner stop $env:GHRM_NAME *>> '$out'; 'exit=' + `$LASTEXITCODE >> '$out'"
+$request = Start-Process -FilePath pwsh -Credential $credential -LoadUserProfile -PassThru -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-Command', $command
+$session = (Get-Process -Id $PID).SessionId
+& $env:PSEXEC -accepteula -nobanner -s -i $session -x $env:PYTHON -I $env:GHRM_APPROVER "$base\ghrmapr" ghrmapr "$base\approver.txt" 2>&1 | Out-Null
+'approver exit ' + $LASTEXITCODE
+$request | Wait-Process -Timeout 600
+Get-Content "$base\approver.txt"
+Get-Content $out
+""")
+            if "\\ghrmreq" not in out.lower() or "Medium Mandatory Level" not in out:
+                raise Failed("the request did not run as a standard account")
+            if "approver exit 0" not in out or "pressed Yes" not in out:
+                raise Failed("the operator did not approve the UAC prompt")
+            return out
+
+        def audited():
+            entries = self.admin_json("audit", "list")
+            entries = entries.get("entries", entries) if isinstance(entries, dict) else entries
+            return [(e["op"], e["result"]) for e in entries if e.get("actor", "").lower().rsplit("\\", 1)[-1] == "ghrmreq"]
+
+        pwsh(r"""
+$base = $env:GHRM_BASE
+New-Item -ItemType Directory -Force $base | Out-Null
+icacls $base /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+Copy-Item -Recurse -Force (Split-Path $env:GHRM_CLI) (Join-Path $env:ProgramFiles 'GHRM standard account test')
+foreach ($u in 'ghrmreq', 'ghrmapr') {
+  $pw = 'Uac-' + [guid]::NewGuid().ToString('N') + 'aA1!'
+  New-LocalUser -Name $u -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+  [IO.File]::WriteAllText("$base\$u", $pw)
+}
+Add-LocalGroupMember -Group Administrators -Member ghrmapr
+'created standard account ghrmreq and administrator ghrmapr; their passwords are readable by SYSTEM and Administrators only'
+""")
+        granted = False
+        try:
+            out = request()
+            if "belongs to another user of this computer" not in out or "exit=0" in out:
+                raise Failed("approved without a role, the helper did not refuse a runner the account does not own")
+            if not self.local(name)["service"]["running"]:
+                raise Failed("the runner stopped for an account without a role")
+            self.run("access", "grant", "operator", "--user", "ghrmreq", elevated=True)
+            granted = True
+            out = request()
+            if "exit=0" not in out:
+                raise Failed("approved with the operator role, the stop failed")
+            if self.local(name)["service"]["running"]:
+                raise Failed("the CLI reported success but the runner still runs")
+            mine = audited()
+            self.note(f"audit entries for ghrmreq: {mine}")
+            if ("control", "ok") not in mine or not any(op == "control" and r != "ok" for op, r in mine):
+                raise Failed(f"the audit trail misses the standard account's refusal or stop: {mine}")
+        finally:
+            if granted:
+                self.run("access", "revoke", "operator", "--user", "ghrmreq", elevated=True, check=False)
+            left = pwsh(r"""
+foreach ($u in 'ghrmreq', 'ghrmapr') {
+  Get-CimInstance Win32_UserProfile | Where-Object { (Split-Path $_.LocalPath -Leaf) -like "$u*" } | Remove-CimInstance -ErrorAction SilentlyContinue
+  Remove-LocalUser $u -ErrorAction SilentlyContinue
+}
+Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM standard account test'), 'C:\Users\Public\ghrmreq-out.txt' -ErrorAction SilentlyContinue
+'left: users ' + @(Get-LocalUser | Where-Object Name -in 'ghrmreq', 'ghrmapr').Count + ', files ' + @(Test-Path $env:GHRM_BASE).Where({ $_ }).Count + ', helpers ' + @(Get-Process ghrunner -ErrorAction SilentlyContinue | Where-Object Path -like '*GHRM standard account test*').Count + ', psexec services ' + @(Get-Service PSEXESVC -ErrorAction SilentlyContinue).Count
+""")
+        if "left: users 0, files 0, helpers 0, psexec services 0" not in left:
+            raise Failed("cleanup left something behind: " + left.strip().splitlines()[-1])
+        self.run("runner", "start", name, elevated=True)
         self.wait_online(name)
 
     def ssh_denied_repo_runner(self):
@@ -857,20 +969,22 @@ try {
     def desktop_setup(self, name, token=False, folder=None):
         """The Add runner wizard, from the target to the finished setup."""
         ui = self.ui
-        if token:
+        if token:  # the first screen, with no runner and no account, offers both ways in
             ui.click("button", "Add runner with a token")
             ui.wait("radio", re.compile("^Paste a registration token"))
         else:
             ui.click("button", "Runners")
             ui.click("button", "Add runner")
             ui.click("radio", "Use a saved account")
-        ui.fill("Repository, organization or enterprise URL", f"https://github.com/{self.repo}")
+        ui.fill("Repository or organization URL", f"https://github.com/{self.repo}")
         ui.click("button", "Next")
         ui.fill("Runner name", name)
         ui.fill("Extra labels (optional)", name)
         ui.click("checkbox", "Turn off the runner’s automatic updates")
         ui.click("button", "Next")
         ui.wait_text("A new dedicated user")
+        ui.click("button", "Next")  # folders, Docker and network
+        ui.wait("button", "Add folder")
         if folder:
             ui.click("button", "Add folder")
             ui.fill("Folder 1", folder)  # access defaults to read
@@ -900,10 +1014,14 @@ try {
 
     def desktop_controls(self):
         name = self.prefix + "t"
-        for item, running, boot, shown in (("Stop", False, True, "Stopped"), ("Start", True, True, "Running"),
-                                           ("Restart", True, True, "Running"), ("Don’t start at boot", True, False, "Doesn’t start"),
-                                           ("Start at boot", True, True, "Starts automatically")):
+        # Each change shows what it does first, then runs from the dialog's button.
+        for item, button, running, boot, shown in (
+                ("Stop…", "Stop service", False, True, "Stopped"), ("Start…", "Start service", True, True, "Running"),
+                ("Restart…", "Restart service", True, True, "Running"),
+                ("Don’t start at boot…", "Don’t start at boot", True, False, "Doesn’t start at boot"),
+                ("Start at boot…", "Start at boot", True, True, "Starts at boot")):
             self.desktop_menu(name, item)
+            self.ui.click("button", button, timeout=120)
             try:
                 self.until(f"after {item} the service is not running={running} start_at_boot={boot}", lambda: (
                     lambda s: s["running"] == running and s["start_at_boot"] == boot)(self.local(name)["service"]))
@@ -924,15 +1042,21 @@ try {
             raise Failed("the Logs dialog shows something shaped like a token")
         self.note("Logs dialog (excerpt):\n" + redact(body[:1200]))
         self.ui.click("button", "Close")
-        self.desktop_menu(name, "Security controls")
-        text = self.ui.wait_text("Security controls of " + re.escape(name))
-        self.note("Security controls dialog:\n" + redact(text[text.index("Security controls of"):][:2000]))
+        # Security controls are in the runner's details, under Access and security.
+        self.ui.click("button", name)
+        self.ui.wait(None, "Access and security")
+        tab = self.ui.find("tab", "Access and security") or self.ui.find("radio", "Access and security")
+        if tab is None:
+            raise Failed("the details view has no Access and security tab; on screen: " + self.ui.text()[-1200:])
+        self.ui.press(tab)
+        text = self.ui.wait_text("Operating-system user")
+        self.note("Access and security of " + name + ":\n" + redact(text[text.index("Operating-system user"):][:2000]))
         self.ui.click("button", "Close")
 
-    def rate_limited(self, deadline):
+    def rate_limited(self, deadline, text=None):
         """Release lookups carry no account, and shared hosted addresses use up GitHub's hourly limit for them.
-        The app names the reset time; wait for it once it is within the job's time, then the caller retries."""
-        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text())
+        The app or CLI names the reset time; wait for it once it is within the job's time, then the caller retries."""
+        found = re.search(r"used up until (\d\d):(\d\d) UTC", self.ui.text() if text is None else text)
         if not found:
             return False
         now = time.gmtime()
@@ -1074,6 +1198,8 @@ def main():
                 d.step("SSH and SFTP are denied to the runner user", d.ssh_denied_repo_runner)
             if sys.platform == "win32":
                 d.step("A standard account's unapproved UAC prompt changes nothing", d.windows_standard_account)
+                d.step("An administrator approves a standard account's UAC prompt; the helper acts for that account's role",
+                       d.windows_standard_account_approved)
             d.step("Service lifecycle", d.lifecycle)
             d.step("Toolchain served from the runner's tool cache", d.toolchain)
             d.step("Removal unregisters and restores", d.remove_repo_runner)

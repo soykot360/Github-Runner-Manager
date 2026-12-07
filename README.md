@@ -9,7 +9,7 @@
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It supports GitHub account profiles and discovery, and sets up and operates self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md), [live acceptance](docs/acceptance.md)).
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md), [live acceptance](docs/acceptance.md)).
 
 ## Build and test
 
@@ -66,9 +66,8 @@ separate subdirectory. Staging keeps the official runner executables and skips
 the bundled Node command symlinks. The equivalent desktop command is **Prepare
 directory** under **Runner packages**.
 
-List runner groups with `ghrunner --account ID groups list org ORGANIZATION` or
-`ghrunner --account ID groups list enterprise ENTERPRISE`. In the desktop preview
-use **Runner groups**. GitHub makes these views available according to the
+List runner groups with `ghrunner --account ID groups list org ORGANIZATION`.
+In the desktop use **Runner groups**. GitHub makes these views available according to the
 selected token's permissions and the target's plan.
 
 ## Preview build evidence
@@ -89,6 +88,7 @@ to verify SQLCipher page authentication and the SQLite structure.
 See the [desktop and CLI guide](docs/usage.md), [administrator guide](docs/administration.md),
 [developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
 [threat model](docs/threat-model.md), [troubleshooting](docs/troubleshooting.md),
-[migration](docs/migration.md),
+[migration](docs/migration.md) (including from versions that managed GitHub Enterprise),
+[Desktop design review](docs/desktop-review.md),
 [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained
 by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

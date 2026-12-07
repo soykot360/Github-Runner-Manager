@@ -38,6 +38,10 @@ func launch() error {
 		window.ExecJS(`
 			(() => {
 				const probe = setInterval(() => {
+					// The app opens on this computer's runners; the account list proves the database and vault.
+					if (document.querySelector("main h1")?.textContent === "Runners") {
+						[...document.querySelectorAll("nav button")].find((b) => b.textContent.trim() === "Accounts")?.click();
+					}
 					if (document.querySelector("main h1")?.textContent === "Accounts" &&
 						document.querySelector("main .empty")?.textContent === "No GitHub accounts are connected." &&
 						!document.querySelector("main [role=alert]")) {

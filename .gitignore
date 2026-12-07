@@ -226,6 +226,7 @@ go.work.sum
 /desktop/ui/node_modules/
 /desktop/ui/dist/
 /desktop/ui/test-results/
+/desktop/ui/gallery/
 /desktop/ui/playwright-report/
 /ghrunner
 /ghrunner.exe

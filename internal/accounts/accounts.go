@@ -41,9 +41,9 @@ type Profiles struct {
 	db     *state.DB
 	vault  vault
 	lock   *flock.Flock
-	verify func(ctx context.Context, host, token string) (githubapi.User, error)
+	verify func(ctx context.Context, token string) (githubapi.User, error)
 	// describeApp reads a GitHub App and its installations; tests replace it.
-	describeApp func(ctx context.Context, host string, appID int64, keyPEM []byte) (githubapi.AppInfo, []githubapi.Installation, error)
+	describeApp func(ctx context.Context, appID int64, keyPEM []byte) (githubapi.AppInfo, []githubapi.Installation, error)
 }
 
 func Open(ctx context.Context) (*Profiles, error) {
@@ -167,16 +167,7 @@ func (p *Profiles) Close() error {
 
 // Add saves a personal access token for github.com.
 func (p *Profiles) Add(ctx context.Context, token string) (state.Account, error) {
-	return p.AddForHost(ctx, "", token)
-}
-
-// AddForHost saves a personal access token for github.com (host "") or a
-// GitHub Enterprise Server or GHE.com host.
-func (p *Profiles) AddForHost(ctx context.Context, host, token string) (state.Account, error) {
-	if host == "github.com" {
-		host = ""
-	}
-	user, err := p.verify(ctx, hostOrCloud(host), token)
+	user, err := p.verify(ctx, token)
 	if err != nil {
 		return state.Account{}, err
 	}
@@ -187,7 +178,7 @@ func (p *Profiles) AddForHost(ctx context.Context, host, token string) (state.Ac
 	if err != nil {
 		return state.Account{}, err
 	}
-	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID, Host: host}
+	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID}
 	return account, p.store(account, token)
 }
 
@@ -206,11 +197,14 @@ func (p *Profiles) store(account state.Account, secret string) error {
 	return nil
 }
 
-func hostOrCloud(host string) string {
-	if host == "" {
-		return "github.com"
+// Legacy explains why a profile saved by a version that managed GitHub
+// Enterprise cannot be used: it belongs to an Enterprise host. The profile and
+// its credential stay saved under their original identity until removed.
+func Legacy(account state.Account) error {
+	if account.Host == "" || account.Host == "github.com" {
+		return nil
 	}
-	return host
+	return fmt.Errorf("account %s: %w; keep it for an older version, or remove it with ghrunner account remove %s", account.Login, githubapi.RemovedHost(account.Host), account.ID)
 }
 
 func (p *Profiles) CheckState() error {
@@ -281,8 +275,11 @@ func (p *Profiles) Client(ctx context.Context, id string) (*githubapi.Client, er
 	if err != nil {
 		return nil, err
 	}
+	if err := Legacy(account); err != nil {
+		return nil, err
+	}
 	if account.Method == "gh" {
-		client, err := cliClient(ctx, account.Host, account.Login)
+		client, err := cliClient(ctx, account.Login)
 		if err != nil {
 			return nil, err
 		}
@@ -300,14 +297,17 @@ func (p *Profiles) Client(ctx context.Context, id string) (*githubapi.Client, er
 		return nil, err
 	}
 	if account.Method == MethodApp {
-		return appClient(secret, account.Host)
+		return appClient(secret)
 	}
-	return githubapi.NewForHost(secret, hostOrCloud(account.Host))
+	return githubapi.New(secret)
 }
 
 func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
 	account, err := p.find(id)
 	if err != nil {
+		return err
+	}
+	if err := Legacy(account); err != nil {
 		return err
 	}
 	if account.Method == "gh" {
@@ -316,7 +316,7 @@ func (p *Profiles) Rotate(ctx context.Context, id, token string) error {
 	if account.Method == MethodApp {
 		return errors.New("replace the GitHub App key with RotateAppKey")
 	}
-	user, err := p.verify(ctx, hostOrCloud(account.Host), token)
+	user, err := p.verify(ctx, token)
 	if err != nil {
 		return err
 	}
@@ -340,8 +340,8 @@ func (p *Profiles) Remove(id string) error {
 	return p.db.RemoveAccount(id)
 }
 
-func verifyToken(ctx context.Context, host, token string) (githubapi.User, error) {
-	client, err := githubapi.NewForHost(token, host)
+func verifyToken(ctx context.Context, token string) (githubapi.User, error) {
+	client, err := githubapi.New(token)
 	if err != nil {
 		return githubapi.User{}, err
 	}

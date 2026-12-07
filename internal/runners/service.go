@@ -153,6 +153,9 @@ func Uninstall(ctx context.Context, name string, opts RemoveOptions, token Token
 		return nil, err
 	}
 	if opts.Unregister && rec.Registered {
+		if err := rec.Request.Target.Supported(); err != nil {
+			return nil, fmt.Errorf("%w; remove it from this computer without unregistering, then delete it on that host's runner settings page", err)
+		}
 		if token == nil {
 			return nil, errors.New("unregistering needs a removal token or a connected account")
 		}
@@ -247,6 +250,9 @@ func Inventory() ([]Status, error) {
 		if !rec.Complete() {
 			st.Problem = "Setup did not finish. Retry or remove it"
 		}
+		if err := rec.Request.Target.Supported(); err != nil {
+			st.Problem = strings.TrimSpace(st.Problem + " " + err.Error())
+		}
 		out = append(out, st)
 	}
 	return out, nil
@@ -254,6 +260,9 @@ func Inventory() ([]Status, error) {
 
 // FindRemote looks up a runner by name at its GitHub target.
 func FindRemote(ctx context.Context, c *githubapi.Client, t Target, name string) (*githubapi.Runner, error) {
+	if err := t.Supported(); err != nil {
+		return nil, err
+	}
 	endpoint, err := githubapi.RunnerEndpoint(t.Scope, t.Name)
 	if err != nil {
 		return nil, err
@@ -410,7 +419,7 @@ func ReconfigureRunner(ctx context.Context, c *githubapi.Client, want Request, f
 	if !reflect.DeepEqual(withMutable(want, rec.Request), rec.Request) {
 		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
-	if err := want.Validate(); err != nil {
+	if err := errors.Join(want.Validate(), rec.Request.Target.Supported()); err != nil {
 		return nil, err
 	}
 	t := rec.Request.Target
@@ -435,7 +444,7 @@ func ReconfigureRunner(ctx context.Context, c *githubapi.Client, want Request, f
 
 func moveToGroup(ctx context.Context, c *githubapi.Client, t Target, group string, runnerID int64) error {
 	if t.Scope == "repo" {
-		return errors.New("runner groups belong to organizations and enterprises")
+		return errors.New("runner groups belong to organizations")
 	}
 	groups, err := c.RunnerGroups(ctx, t.Scope, t.Name)
 	if err != nil {

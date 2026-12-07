@@ -440,7 +440,13 @@ func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessSt
 	// No runner of this user is left, so its remaining user services can go;
 	// usermod refuses to change the ID ranges of a user who still has processes.
 	_, _ = command(ctx, "/usr/bin/loginctl", "terminate-user", a.Name)
-	_, _ = command(ctx, "/usr/bin/pkill", "-KILL", "-u", strconv.Itoa(a.UID))
+	for range 20 { // SIGKILL is not instant: wait until the user has no process left
+		_, _ = command(ctx, "/usr/bin/pkill", "-KILL", "-u", strconv.Itoa(a.UID))
+		if _, err := command(ctx, "/usr/bin/pgrep", "-u", strconv.Itoa(a.UID)); err != nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 	if undo.SubIDs != "" {
 		_, err := command(ctx, "/usr/sbin/usermod", "--del-subuids", undo.SubIDs, "--del-subgids", undo.SubIDs, a.Name)
 		errs = append(errs, err)

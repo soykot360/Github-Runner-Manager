@@ -19,8 +19,6 @@ func RequiredPermission(scope string) string {
 		return "Classic token: repo. Fine-grained token or GitHub App: repository Administration (write)"
 	case "org":
 		return "Classic token: admin:org. Fine-grained token or GitHub App: organization Self-hosted runners (write)"
-	case "enterprise":
-		return "Classic token: manage_runners:enterprise. Fine-grained tokens are not accepted"
 	}
 	return ""
 }
@@ -79,10 +77,8 @@ func groupPath(scope, target string, groupID int64) (string, error) {
 	switch scope {
 	case "org":
 		return "/orgs/" + target + "/actions/runner-groups/" + strconv.FormatInt(groupID, 10), nil
-	case "enterprise":
-		return "/enterprises/" + target + "/actions/runner-groups/" + strconv.FormatInt(groupID, 10), nil
 	}
-	return "", errors.New("runner groups require an organization or enterprise")
+	return "", errors.New("runner groups require an organization")
 }
 
 // SetGroupMembership adds a runner to a group or removes it; a runner that

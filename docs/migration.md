@@ -1,5 +1,62 @@
 # Migration
 
+## From versions that managed GitHub Enterprise
+
+This version manages repository and organization runners on github.com only.
+Enterprise-level runners (`https://github.com/enterprises/NAME`), GitHub
+Enterprise Server and GHE.com tenants are no longer supported. Nothing is
+converted, moved or deleted when you update:
+
+- **Profiles** saved for another host keep their host, login and vault
+  credential. The Desktop lists them as **Unsupported host**; `ghrunner
+  account list` shows their `host`. They can't be chosen as the current
+  account, and every command that would use them stops with an error naming
+  the host. Their credential is never sent to github.com.
+- **Runners** registered to such a target keep their journal, service, user,
+  folders and access. They keep running and can be started, stopped, repaired,
+  inspected and removed from this computer. Reconfiguring them, and anything
+  that would contact GitHub for them (registering again, unregistering, labels,
+  jobs, adopting, fleet apply), is refused; this version never contacts the old host
+  and never sends such a request to github.com.
+- **Fleet files and templates** that name an Enterprise URL or target are
+  refused when planned or applied. `fleet export` still writes such runners
+  under their original target, so the file stays a faithful record; take them
+  out of a copy before planning it here.
+- **Backups**: profile backups and runner-state backups keep and restore these
+  records unchanged.
+
+### Export first
+
+Keep a copy before cleaning anything up; an older version can use it on that
+host:
+
+```sh
+ghrunner backup create profiles.grmbackup     # encrypted profiles, Enterprise ones included
+ghrunner backup runners state.grmstate        # encrypted journals, roles and saved permissions
+ghrunner fleet export > fleet.json            # runner settings, under their original URLs
+```
+
+The Desktop has the same under **Accounts → Local account data** and
+**Operations → Runners**.
+
+### Clean up safely
+
+1. For each Enterprise runner, unregister it on its own host: open the runner
+   settings page of the repository, organization or enterprise there and
+   remove it, or use an older version of this application on a computer that
+   can reach the host.
+2. Remove it from this computer without unregistering:
+   `ghrunner runner remove NAME` (no `--unregister`), or **Remove** in the
+   Desktop, where *Also remove it from GitHub* is unavailable for it. Add
+   `--delete-workspace` and `--delete-user` only for a folder and user that
+   setup created and nothing else uses.
+3. Remove each Enterprise profile: `ghrunner account remove ID`, or **Remove**
+   in **Accounts**. This deletes the local credential only; revoke the token
+   on its host too.
+
+To keep using GitHub Enterprise, stay on the previous version for that host;
+its data is untouched by this one.
+
 ## From runners set up by hand
 
 `ghrunner runner adopt /path/to/actions-runner` (or **Operations → Runners →

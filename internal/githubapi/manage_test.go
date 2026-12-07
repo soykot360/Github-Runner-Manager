@@ -71,7 +71,7 @@ func TestManageRequests(t *testing.T) {
 			t.Errorf("missing call %q in\n%s", w, got)
 		}
 	}
-	if RequiredPermission("enterprise") == "" || RequiredPermission("other") != "" {
+	if RequiredPermission("enterprise") != "" || RequiredPermission("org") == "" || RequiredPermission("other") != "" {
 		t.Fatal("RequiredPermission")
 	}
 }

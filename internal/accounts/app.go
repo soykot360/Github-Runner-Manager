@@ -26,7 +26,7 @@ type appSecret struct {
 	Target       string `json:"target"` // "Organization" or "User"
 }
 
-func decodeApp(secret, host string) (githubapi.App, appSecret, error) {
+func decodeApp(secret string) (githubapi.App, appSecret, error) {
 	var s appSecret
 	if err := json.Unmarshal([]byte(secret), &s); err != nil || s.AppID <= 0 || s.Installation <= 0 {
 		return githubapi.App{}, s, errors.New("the saved GitHub App credential is damaged; add the App again")
@@ -35,11 +35,11 @@ func decodeApp(secret, host string) (githubapi.App, appSecret, error) {
 	if err != nil {
 		return githubapi.App{}, s, err
 	}
-	return githubapi.App{ID: s.AppID, Key: key, Host: hostOrCloud(host)}, s, nil
+	return githubapi.App{ID: s.AppID, Key: key}, s, nil
 }
 
-func appClient(secret, host string) (*githubapi.Client, error) {
-	app, s, err := decodeApp(secret, host)
+func appClient(secret string) (*githubapi.Client, error) {
+	app, s, err := decodeApp(secret)
 	if err != nil {
 		return nil, err
 	}
@@ -48,21 +48,18 @@ func appClient(secret, host string) (*githubapi.Client, error) {
 
 // AppInstallations reads an App and where it is installed, to choose one.
 // The key is not saved.
-func AppInstallations(ctx context.Context, host string, appID int64, keyPEM []byte) (githubapi.AppInfo, []githubapi.Installation, error) {
+func AppInstallations(ctx context.Context, appID int64, keyPEM []byte) (githubapi.AppInfo, []githubapi.Installation, error) {
 	key, err := githubapi.ParseAppKey(keyPEM)
 	if err != nil {
 		return githubapi.AppInfo{}, nil, err
 	}
-	return githubapi.App{ID: appID, Key: key, Host: hostOrCloud(host)}.Describe(ctx)
+	return githubapi.App{ID: appID, Key: key}.Describe(ctx)
 }
 
 // AddApp saves a GitHub App profile acting through one installation, after
 // checking with GitHub that the key belongs to the App and the installation exists.
-func (p *Profiles) AddApp(ctx context.Context, host string, appID int64, keyPEM []byte, installation int64) (state.Account, error) {
-	if host == "github.com" {
-		host = ""
-	}
-	info, installs, err := p.describeApp(ctx, host, appID, keyPEM)
+func (p *Profiles) AddApp(ctx context.Context, appID int64, keyPEM []byte, installation int64) (state.Account, error) {
+	info, installs, err := p.describeApp(ctx, appID, keyPEM)
 	if err != nil {
 		return state.Account{}, err
 	}
@@ -80,7 +77,7 @@ func (p *Profiles) AddApp(ctx context.Context, host string, appID int64, keyPEM 
 		return state.Account{}, err
 	}
 	for _, a := range existing {
-		if a.Method == MethodApp && a.Host == host && a.GitHubID == installation {
+		if a.Method == MethodApp && a.Host == "" && a.GitHubID == installation {
 			return state.Account{}, errors.New("this App installation is already saved as " + a.Login)
 		}
 	}
@@ -94,7 +91,7 @@ func (p *Profiles) AddApp(ctx context.Context, host string, appID int64, keyPEM 
 		return state.Account{}, err
 	}
 	account := state.Account{
-		ID: id.String(), Login: appLogin(info.Slug, found.Account.Login), GitHubID: installation, Host: host, Method: MethodApp,
+		ID: id.String(), Login: appLogin(info.Slug, found.Account.Login), GitHubID: installation, Method: MethodApp,
 	}
 	return account, p.store(account, string(secret))
 }
@@ -114,15 +111,18 @@ func (p *Profiles) RotateAppKey(ctx context.Context, id string, keyPEM []byte) e
 	if account.Method != MethodApp {
 		return errors.New("this profile is not a GitHub App")
 	}
+	if err := Legacy(account); err != nil {
+		return err
+	}
 	secret, err := p.vault.Get(id)
 	if err != nil {
 		return err
 	}
-	app, saved, err := decodeApp(secret, account.Host)
+	app, saved, err := decodeApp(secret)
 	if err != nil {
 		return err
 	}
-	_, installs, err := p.describeApp(ctx, account.Host, app.ID, keyPEM)
+	_, installs, err := p.describeApp(ctx, app.ID, keyPEM)
 	if err != nil {
 		return err
 	}

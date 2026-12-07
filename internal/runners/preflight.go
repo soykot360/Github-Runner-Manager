@@ -25,14 +25,8 @@ const (
 )
 
 // githubHosts are the hosts a runner talks to, per GitHub's self-hosted
-// runner communication requirements. GHES runners talk to the server only.
-func githubHosts(t Target) []string {
-	if t.Host != "" && t.Host != "github.com" && !strings.HasSuffix(t.Host, ".ghe.com") {
-		return []string{t.Host}
-	}
-	if strings.HasSuffix(t.Host, ".ghe.com") {
-		return []string{t.Host, "api." + t.Host}
-	}
+// runner communication requirements.
+func githubHosts() []string {
 	return []string{"github.com", "api.github.com", "codeload.github.com", "pipelines.actions.githubusercontent.com",
 		"results-receiver.actions.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
 		"pkg.actions.githubusercontent.com", "ghcr.io"}
@@ -71,7 +65,7 @@ func Preflight(ctx context.Context, req Request) []Check {
 			}
 		}
 	}
-	for _, host := range githubHosts(req.Target) {
+	for _, host := range githubHosts() {
 		c, cancel := context.WithTimeout(ctx, 12*time.Second)
 		err := dialTLS(c, host)
 		cancel()

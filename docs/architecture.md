@@ -104,7 +104,7 @@ flowchart TB
         Runners[Runner services, one OS account each]
         Store[(Read-only toolchain store)]
     end
-    GitHub[GitHub or GitHub Enterprise Server API]
+    GitHub[GitHub.com API]
     Releases[Publishers: runner releases, nodejs.org, go.dev, Temurin, Microsoft]
 
     Admin --> CLI & Desktop

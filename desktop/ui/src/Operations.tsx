@@ -3,7 +3,7 @@ import {
   Button, Checkbox, InlineLoading, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
 } from '@carbon/react';
-import { api } from './backend';
+import { accountLabel, api } from './backend';
 import type {
   Account, AccessView, AdoptCandidate, Check, FleetChange, Health, LocalRunner, RestoreReport, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
 } from './backend';
@@ -130,7 +130,7 @@ function HealthPanel({ profile }: { profile: string }) {
     </Dialog>}
     <h3 className="section-heading">Preflight</h3>
     <p>Check disk space, the workspace mount, GitHub connectivity and dependencies before setting up a runner.</p>
-    <TextInput id="preflight-url" labelText="Repository, organization or enterprise URL" value={url} onChange={(event) => setUrl(event.target.value)} />
+    <TextInput id="preflight-url" labelText="Repository or organization URL" placeholder="https://github.com/OWNER/REPO" value={url} onChange={(event) => setUrl(event.target.value)} />
     <TextInput id="preflight-workspace" labelText="Work folder (optional)" value={workspace} onChange={(event) => setWorkspace(event.target.value)} />
     <Button size="sm" kind="tertiary" disabled={!url || !!op.busy} onClick={() => op.run('Checking…', async () => setChecks(await api.preflight(url, workspace)))}>Run preflight</Button>
     {checks && <Checks checks={checks} label="Preflight" />}
@@ -346,9 +346,8 @@ function FleetPanel({ profile }: { profile: string }) {
   </section>;
 }
 
-function WorkflowPanel({ profiles, profile }: Props) {
+function WorkflowPanel({ profile }: Props) {
   const op = useOperation();
-  const host = profiles.find((account) => account.id === profile)?.host ?? 'github.com';
   const [repository, setRepository] = useState('');
   const [status, setStatus] = useState('');
   const [runs, setRuns] = useState<WorkflowRun[]>();
@@ -357,9 +356,9 @@ function WorkflowPanel({ profiles, profile }: Props) {
   const [inputs, setInputs] = useState('');
   const [done, setDone] = useState('');
   if (!profile) return <EmptyState title="Choose an account to manage workflow runs." />;
-  const load = () => op.run('Loading runs…', async () => setRuns(await api.workflowRuns(profile, host, repository.trim(), status)));
+  const load = () => op.run('Loading runs…', async () => setRuns(await api.workflowRuns(profile, repository.trim(), status)));
   const act = (run: WorkflowRun, action: string) => op.run('Working…', async () => {
-    await api.workflowRunAction(profile, host, repository.trim(), run.id, action);
+    await api.workflowRunAction(profile, repository.trim(), run.id, action);
     setDone(`${action === 'cancel' ? 'Cancelled' : 'Re-ran'} run ${run.id}.`);
     await load();
   });
@@ -370,7 +369,7 @@ function WorkflowPanel({ profiles, profile }: Props) {
       if (at < 1) throw new Error('Write each input as NAME=VALUE on its own line.');
       values[line.slice(0, at)] = line.slice(at + 1);
     }
-    const run = await api.dispatchWorkflow(profile, host, repository.trim(), workflow.trim(), ref.trim(), values);
+    const run = await api.dispatchWorkflow(profile, repository.trim(), workflow.trim(), ref.trim(), values);
     setDone(run ? `Started ${workflow} on ${ref}: run ${run}.` : `Started ${workflow} on ${ref}.`);
   });
   return <section className="ops-panel" aria-labelledby="wf-heading">
@@ -488,14 +487,11 @@ function RunnerStateBackup() {
   </>;
 }
 
-export function Operations({ profiles, profile, setProfile }: Props & { setProfile: (id: string) => void }) {
+export function Operations({ profiles, profile }: Props) {
+  const account = profiles.find((item) => item.id === profile);
   return <>
-    <div className="field field--account">
-      <Select id="ops-profile" labelText="GitHub account" helperText="Used for GitHub state, registration tokens and workflow runs" value={profile} onChange={(event) => setProfile(event.target.value)}>
-        <SelectItem value="" text="No account" />
-        {profiles.map((account) => <SelectItem key={account.id} value={account.id} text={(account.display_name || account.login) + ' · ' + (account.host ?? 'github.com')} />)}
-      </Select>
-    </div>
+    <p className="helper">{account ? `GitHub state, registration tokens and workflow runs use ${accountLabel(account)}. Change it in the bar at the top.`
+      : 'No GitHub account is chosen: local operations work, and GitHub state and workflows are unavailable.'}</p>
     <Tabs>
       <TabList aria-label="Operations">
         <Tab>Health</Tab><Tab>Runners</Tab><Tab>Toolchains</Tab><Tab>Fleet</Tab><Tab>Workflows</Tab><Tab>Audit and roles</Tab>

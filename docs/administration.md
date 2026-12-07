@@ -11,9 +11,9 @@ for compatible preview packages and verification steps.
 Use a GitHub Cloud token scoped to the account and resources you intend to read.
 Repository runner endpoints require repository Administration read permission
 for fine-grained tokens. Organization runner endpoints require Self-hosted
-runners read permission. Enterprise permissions and supported token types
-depend on the endpoint and plan. Check the official permission table before
-creating a token. [GitHub self-hosted runner REST API](https://docs.github.com/en/rest/actions/self-hosted-runners)
+runners read permission. Check the official permission table before creating a
+token. Enterprise-level runners and GitHub Enterprise Server aren't supported;
+see [migration](migration.md#from-versions-that-managed-github-enterprise). [GitHub self-hosted runner REST API](https://docs.github.com/en/rest/actions/self-hosted-runners)
 
 Use a saved account ID for automation and send secrets through the prompt or
 redirected standard input. Token rotation verifies the original GitHub

@@ -54,7 +54,7 @@ func (c *Console) AdoptRunnerRequest(ctx context.Context, folder, accountID stri
 	if accountID == "" {
 		return out, nil
 	}
-	found, err := remote(ctx, accountID, req.Target.Host, func(ctx context.Context, cl *githubapi.Client) (*githubapi.Runner, error) {
+	found, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (*githubapi.Runner, error) {
 		return runners.FindRemote(ctx, cl, req.Target, req.Name)
 	})
 	if err != nil {
@@ -189,22 +189,22 @@ func (c *Console) ApplyFleet(ctx context.Context, text, accountID string, force 
 	return runners.ApplyFleet(ctx, plan, account, force, c.progress("fleet"))
 }
 
-func (c *Console) WorkflowRuns(ctx context.Context, accountID, host, repository, status string) ([]githubapi.WorkflowRun, error) {
-	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.WorkflowRun, error) {
+func (c *Console) WorkflowRuns(ctx context.Context, accountID, repository, status string) ([]githubapi.WorkflowRun, error) {
+	return remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) ([]githubapi.WorkflowRun, error) {
 		return cl.WorkflowRuns(ctx, repository, status, 30)
 	})
 }
 
 // DispatchWorkflow returns the new run's ID, or 0 where GitHub does not report it.
-func (c *Console) DispatchWorkflow(ctx context.Context, accountID, host, repository, workflow, ref string, inputs map[string]string) (int64, error) {
-	return remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (int64, error) {
+func (c *Console) DispatchWorkflow(ctx context.Context, accountID, repository, workflow, ref string, inputs map[string]string) (int64, error) {
+	return remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (int64, error) {
 		return cl.DispatchWorkflow(ctx, repository, workflow, ref, inputs)
 	})
 }
 
 // WorkflowRunAction cancels a run, or re-runs it (rerun, or rerun-failed).
-func (c *Console) WorkflowRunAction(ctx context.Context, accountID, host, repository string, runID int64, action string) error {
-	_, err := remote(ctx, accountID, host, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
+func (c *Console) WorkflowRunAction(ctx context.Context, accountID, repository string, runID int64, action string) error {
+	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
 		switch action {
 		case "cancel":
 			return struct{}{}, cl.CancelRun(ctx, repository, runID)

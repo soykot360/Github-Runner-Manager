@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -330,5 +331,18 @@ func TestWindowsServiceConfigUpdatesAnExistingService(t *testing.T) {
 	}
 	if c, err := s.Config(); err != nil || c.StartType != mgr.StartAutomatic || c.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS {
 		t.Fatalf("config after update %+v (%v)", c, err)
+	}
+}
+
+// The role check looks up the requester by the name os/user gives, which is
+// qualified (MACHINE\name): an administrator must still be found as one.
+func TestWindowsLookupUserAcceptsQualifiedName(t *testing.T) {
+	u, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok, err := windowsHost{}.LookupUser(u.Username)
+	if err != nil || !ok || a.SID != u.Uid {
+		t.Fatalf("%s: %+v %v %v", u.Username, a, ok, err)
 	}
 }

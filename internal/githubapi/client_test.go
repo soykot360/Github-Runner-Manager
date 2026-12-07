@@ -113,11 +113,36 @@ func TestRunnerGroupsAndTokenRequests(t *testing.T) {
 	}
 }
 
-func TestEnterpriseInventoryPath(t *testing.T) {
-	path, err := RunnerEndpoint("enterprise", "example-group")
-	if err != nil || path != "/enterprises/example-group/actions/runners" {
-		t.Fatalf("enterprise path = %q, %v", path, err)
+// Enterprise scopes and Enterprise hosts are gone: neither builds a request,
+// and a saved Enterprise host is refused rather than sent to github.com.
+func TestEnterpriseRemoved(t *testing.T) {
+	if path, err := RunnerEndpoint("enterprise", "example-group"); err == nil {
+		t.Fatalf("enterprise path = %q", path)
 	}
+	if _, err := groupsFor(t, "enterprise"); err == nil {
+		t.Fatal("enterprise runner groups accepted")
+	}
+	for _, host := range []string{"ghe.example.com", "octo.ghe.com"} {
+		if c, err := NewForHost("token", host); err == nil || c != nil || !strings.Contains(err.Error(), "never contacts") || !LegacyHost(host) {
+			t.Fatalf("NewForHost(%s) = %v, %v", host, c, err)
+		}
+	}
+	for _, host := range []string{"", "github.com"} {
+		if c, err := NewForHost("token", host); err != nil || c.base != "https://api.github.com" {
+			t.Fatalf("NewForHost(%q) = %v", host, err)
+		}
+	}
+	if LegacyHost("github.com") || LegacyHost("bad_host") {
+		t.Fatal("LegacyHost accepts github.com or a malformed name")
+	}
+}
+
+func groupsFor(t *testing.T, scope string) ([]RunnerGroup, error) {
+	c, err := New("token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.RunnerGroups(t.Context(), scope, "example-group")
 }
 
 func TestInspectRunner(t *testing.T) {

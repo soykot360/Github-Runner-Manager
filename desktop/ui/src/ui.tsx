@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { ComboBox, InlineNotification, Modal, Tag } from '@carbon/react';
 import { createPortal } from 'react-dom';
 
@@ -60,10 +60,21 @@ export function Dialog(props: Omit<ComponentProps<typeof Modal>, 'open'>) {
       });
     };
   }, [opener]);
+  // Carbon names a dialog after its small label (here the target) when one is set; the heading says
+  // what the dialog does, so it is the name and the label describes it.
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current?.querySelector('[role="dialog"]');
+    const heading = ref.current?.querySelector('.cds--modal-header__heading');
+    const label = ref.current?.querySelector('.cds--modal-header__label');
+    if (!dialog || !heading?.id || !label?.id) return;
+    dialog.setAttribute('aria-labelledby', heading.id);
+    dialog.setAttribute('aria-describedby', label.id);
+  });
   // Passive dialogs would otherwise focus the Close button, whose tooltip swallows the first Escape.
   return createPortal(props.passiveModal
-    ? <Modal open {...props}><div className="dialog-body" tabIndex={-1} data-modal-primary-focus>{props.children}</div></Modal>
-    : <Modal open {...props} />, document.body);
+    ? <Modal ref={ref} open {...props}><div className="dialog-body" tabIndex={-1} data-modal-primary-focus>{props.children}</div></Modal>
+    : <Modal ref={ref} open {...props} />, document.body);
 }
 
 export type Resource = { name: string; private?: boolean };

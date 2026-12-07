@@ -451,6 +451,8 @@ jobs:
         env:
           CI: 'true'
           PLAYWRIGHT_VISUAL: '1'
+          # Every screen and state, light and dark, for design review of this exact commit.
+          GALLERY_DIR: gallery
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run typecheck
@@ -464,6 +466,12 @@ jobs:
             desktop/ui/playwright-report/
             desktop/ui/test-results/
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-screenshots
+          path: desktop/ui/gallery/
+          if-no-files-found: error
+          retention-days: 30
   gate:
     name: CI passed
     if: always()

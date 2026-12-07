@@ -97,11 +97,16 @@ func readSecret(cmd *cobra.Command, prompt string, fromStdin bool) (string, erro
 	return readToken(strings.NewReader(string(secret)))
 }
 
-// accountClient returns a GitHub client for host using the selected or
-// default saved account, or GHRUNNER_TOKEN when no account is selected.
+// accountClient returns a github.com client using the selected or default
+// saved account, or GHRUNNER_TOKEN when no account is selected. host comes
+// from the runner's record; an Enterprise host saved by an older version is
+// refused, never contacted.
 func accountClient(ctx context.Context, profile, host string) (*githubapi.Client, error) {
+	if host != "github.com" {
+		return nil, githubapi.RemovedHost(host)
+	}
 	if token := os.Getenv("GHRUNNER_TOKEN"); profile == "" && token != "" {
-		return githubapi.NewForHost(token, host)
+		return githubapi.New(token)
 	}
 	var client *githubapi.Client
 	err := withProfiles(ctx, func(p *accounts.Profiles) error {
@@ -115,21 +120,9 @@ func accountClient(ctx context.Context, profile, host string) (*githubapi.Client
 				return errors.New("select an account with --account ID, set a default with ghrunner account default ID, or use a registration token")
 			}
 		}
-		list, err := p.List()
-		if err != nil {
-			return err
-		}
-		for _, a := range list {
-			if a.ID != id {
-				continue
-			}
-			if accountHost := strings.TrimSpace(a.Host); (accountHost == "" && host != "github.com") || (accountHost != "" && accountHost != host) {
-				return fmt.Errorf("account %s is for %s, not %s; choose an account for that host", a.Login, map[bool]string{true: "github.com", false: a.Host}[a.Host == ""], host)
-			}
-			client, err = p.Client(ctx, id)
-			return err
-		}
-		return errors.New("account profile not found")
+		var err error
+		client, err = p.Client(ctx, id)
+		return err
 	})
 	return client, err
 }
@@ -189,7 +182,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 			useAccount := !tokenStdin
 			if guided {
 				var err error
-				if target, err = ask(cmd, in, "GitHub repository, organization or enterprise URL", ""); err != nil {
+				if target, err = ask(cmd, in, "GitHub repository or organization URL", ""); err != nil {
 					return err
 				}
 				choice, err := ask(cmd, in, "Credential: 1 = registration token from GitHub settings, 2 = saved account", "1")
@@ -234,11 +227,11 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&target, "url", "", "Repository, organization or enterprise URL, e.g. https://github.com/OWNER/REPO")
+	f.StringVar(&target, "url", "", "Repository or organization URL on github.com, e.g. https://github.com/OWNER/REPO")
 	f.BoolVar(&tokenStdin, "registration-token-stdin", false, "Read the registration token from standard input instead of using an account")
 	f.StringVar(&name, "name", "", "Runner name (default: this computer's name)")
 	f.StringVar(&labels, "labels", "", "Extra labels, comma separated; built-in labels are always kept")
-	f.StringVar(&group, "group", "", "Runner group (organization or enterprise only)")
+	f.StringVar(&group, "group", "", "Runner group (organization runners only)")
 	f.StringVar(&workspace, "workspace", "", "Work folder outside any home folder (default: under "+runners.Base+"/work)")
 	f.StringVar(&createUser, "create-user", "", "Name of the new non-admin user that runs jobs (default: ghr-NAME)")
 	f.StringVar(&existingUser, "existing-user", "", "Run jobs as this existing non-admin user instead")
@@ -638,7 +631,7 @@ a new runner: use clone.`,
 		}}
 	rf2 := reconfigure.Flags()
 	rf2.StringVar(&rcLabels, "labels", "", "Extra labels, comma separated (replaces the current ones)")
-	rf2.StringVar(&rcGroup, "group", "", "Runner group (organization or enterprise only)")
+	rf2.StringVar(&rcGroup, "group", "", "Runner group (organization runners only)")
 	rf2.StringVar(&rcOutbound, "outbound", "any", "any, or web (Linux)")
 	rf2.StringArrayVar(&rcReads, "read", nil, "Folder with read access (repeatable; replaces the list)")
 	rf2.StringArrayVar(&rcWrites, "write", nil, "Folder with read and write access (repeatable; replaces the list)")
@@ -811,15 +804,14 @@ func hasDefaultAccount(ctx context.Context) bool {
 	return found
 }
 
-// withRemote runs a GitHub-only action with an account for github.com, or the
-// host given by GHRUNNER_HOST for GitHub Enterprise Server.
+// withRemote runs a GitHub-only action with a github.com account.
 func withRemote(cmd *cobra.Command, profile, scope, target string, action func(context.Context, *githubapi.Client) (any, error)) error {
 	if _, err := githubapi.RunnerEndpoint(scope, target); err != nil {
 		return invalid(err)
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 	defer cancel()
-	client, err := accountClient(ctx, profile, firstNonEmpty(os.Getenv("GHRUNNER_HOST"), "github.com"))
+	client, err := accountClient(ctx, profile, "github.com")
 	if err != nil {
 		return err
 	}

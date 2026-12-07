@@ -6,7 +6,7 @@ export type AppChoice = { app: { id: number; slug: string; name: string }; insta
 export type DevicePrompt = {id: string; user_code: string; expires_at: string};
 type NativeCall<T> = ReturnType<typeof Call.ByName> & Promise<T>;
 export type CLISession = {host: string; login: string; state: string; active: boolean};
-export type View = 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'operations' | 'packages' | 'updates';
+export type View = 'local' | 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'operations' | 'packages' | 'updates';
 export type InventoryView = 'repositories' | 'organizations' | 'runners' | 'groups';
 export type InventoryItem = {
   id: number;
@@ -48,6 +48,7 @@ export type UpdateResult = {
   artifact_verified: boolean; path?: string;
 };
 
+// host is github.com for every supported target; another value marks a legacy record kept for recovery.
 export type RunnerTarget = {host: string; scope: 'repo' | 'org' | 'enterprise'; name: string};
 export type FolderGrant = {path: string; access: 'read' | 'write'};
 export type RunnerRequest = {
@@ -100,8 +101,8 @@ export type AdoptCandidate = {request: RunnerRequest; busy: boolean; checked: bo
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
 
 export const api = {
-  probeCredential: (token: string, host: string, scope: string, owner: string, repo: string) =>
-    Call.ByName(service + '.ProbeCredential', token, host, scope, owner, repo) as Promise<AccessReport>,
+  probeCredential: (token: string, scope: string, owner: string, repo: string) =>
+    Call.ByName(service + '.ProbeCredential', token, scope, owner, repo) as Promise<AccessReport>,
   probeAccount: (id: string, scope: string, owner: string, repo: string) =>
     Call.ByName(service + '.ProbeAccount', id, scope, owner, repo) as Promise<AccessReport>,
   updatePreferences: () => Call.ByName(service + '.UpdatePreferences') as Promise<UpdatePreferences>,
@@ -123,12 +124,12 @@ export const api = {
   browserStart: (privateRepos: boolean) => Call.ByName(service + '.StartBrowserAuthorization', privateRepos) as NativeCall<DevicePrompt>,
   browserFinish: (id: string) => Call.ByName(service + '.FinishBrowserAuthorization', id) as NativeCall<Account>,
   cliSessions: () => Call.ByName(service + '.CLISessions') as Promise<CLISession[]>,
-  connectCLI: (host: string, login: string) => Call.ByName(service + '.ConnectCLI', host, login) as Promise<Account>,
-  add: (token: string, host: string) => Call.ByName(service + '.AddAccount', token, host) as Promise<Account>,
+  connectCLI: (login: string) => Call.ByName(service + '.ConnectCLI', login) as Promise<Account>,
+  add: (token: string) => Call.ByName(service + '.AddAccount', token) as Promise<Account>,
   chooseAppKey: () => Call.ByName(service + '.ChooseAppKey') as Promise<{name: string}>,
   forgetAppKey: () => Call.ByName(service + '.ForgetAppKey') as Promise<void>,
-  appInstallations: (host: string, appID: number) => Call.ByName(service + '.AppInstallations', host, appID) as Promise<AppChoice>,
-  addApp: (host: string, appID: number, installation: number) => Call.ByName(service + '.AddApp', host, appID, installation) as Promise<Account>,
+  appInstallations: (appID: number) => Call.ByName(service + '.AppInstallations', appID) as Promise<AppChoice>,
+  addApp: (appID: number, installation: number) => Call.ByName(service + '.AddApp', appID, installation) as Promise<Account>,
   rotateAppKey: (id: string) => Call.ByName(service + '.RotateAppKey', id) as Promise<void>,
   rename: (id: string, name: string) => Call.ByName(service + '.RenameAccount', id, name) as Promise<void>,
   setDefault: (id: string) => Call.ByName(service + '.SetDefaultAccount', id) as Promise<void>,
@@ -151,6 +152,8 @@ export const api = {
   localRunners: (accountID: string) => Call.ByName(service + '.LocalRunners', accountID) as Promise<LocalRunner[]>,
   controlRunner: (name: string, action: string, force: boolean) => Call.ByName(service + '.ControlRunner', name, action, force) as Promise<void>,
   repairRunner: (name: string, force: boolean) => Call.ByName(service + '.RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  // Describes start, stop, restart, enable, disable or repair before it runs; changes nothing.
+  planRunnerControl: (name: string, action: string) => Call.ByName(service + '.PlanRunnerControl', name, action) as Promise<ReviewItem[]>,
   planRunnerUpdate: (name: string, version: string, rollback: boolean) => Call.ByName(service + '.PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
   updateRunner: (name: string, version: string, rollback: boolean, force: boolean) => Call.ByName(service + '.UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
   planRunnerRemoval: (name: string, options: RemoveOptions) => Call.ByName(service + '.PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
@@ -158,16 +161,16 @@ export const api = {
     Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
   runnerLogs: (name: string) => Call.ByName(service + '.RunnerLogs', name) as Promise<string>,
   installRunnerDependencies: () => Call.ByName(service + '.InstallRunnerDependencies') as Promise<string>,
-  setRunnerLabels: (accountID: string, host: string, scope: string, target: string, runnerID: string, labels: string[]) =>
-    Call.ByName(service + '.SetRunnerLabels', accountID, host, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
-  deleteRemoteRunner: (accountID: string, host: string, scope: string, target: string, runnerID: string) =>
-    Call.ByName(service + '.DeleteRemoteRunner', accountID, host, scope, target, runnerID) as Promise<void>,
-  setRunnerGroup: (accountID: string, host: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
-    Call.ByName(service + '.SetRunnerGroup', accountID, host, scope, target, groupID, runnerID, member) as Promise<void>,
-  setGroupRepository: (accountID: string, host: string, org: string, groupID: number, repository: string, allowed: boolean) =>
-    Call.ByName(service + '.SetGroupRepository', accountID, host, org, groupID, repository, allowed) as Promise<void>,
-  runnerJobs: (accountID: string, host: string, repository: string, runner: string) =>
-    Call.ByName(service + '.RunnerJobs', accountID, host, repository, runner) as Promise<Job[]>,
+  setRunnerLabels: (accountID: string, scope: string, target: string, runnerID: string, labels: string[]) =>
+    Call.ByName(service + '.SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
+  deleteRemoteRunner: (accountID: string, scope: string, target: string, runnerID: string) =>
+    Call.ByName(service + '.DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
+  setRunnerGroup: (accountID: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
+    Call.ByName(service + '.SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
+  setGroupRepository: (accountID: string, org: string, groupID: number, repository: string, allowed: boolean) =>
+    Call.ByName(service + '.SetGroupRepository', accountID, org, groupID, repository, allowed) as Promise<void>,
+  runnerJobs: (accountID: string, repository: string, runner: string) =>
+    Call.ByName(service + '.RunnerJobs', accountID, repository, runner) as Promise<Job[]>,
   reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean) =>
     Call.ByName(service + '.ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
   cloneRunnerRequest: (source: string, name: string) => Call.ByName(service + '.CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
@@ -186,10 +189,18 @@ export const api = {
   exportFleet: () => Call.ByName(service + '.ExportFleet') as Promise<string>,
   planFleet: (text: string) => Call.ByName(service + '.PlanFleet', text) as Promise<FleetChange[]>,
   applyFleet: (text: string, accountID: string, force: boolean) => Call.ByName(service + '.ApplyFleet', text, accountID, force) as NativeCall<FleetChange[]>,
-  workflowRuns: (accountID: string, host: string, repository: string, status: string) =>
-    Call.ByName(service + '.WorkflowRuns', accountID, host, repository, status) as Promise<WorkflowRun[]>,
-  dispatchWorkflow: (accountID: string, host: string, repository: string, workflow: string, ref: string, inputs: Record<string, string>) =>
-    Call.ByName(service + '.DispatchWorkflow', accountID, host, repository, workflow, ref, inputs) as Promise<number>,
-  workflowRunAction: (accountID: string, host: string, repository: string, runID: number, action: string) =>
-    Call.ByName(service + '.WorkflowRunAction', accountID, host, repository, runID, action) as Promise<void>,
+  workflowRuns: (accountID: string, repository: string, status: string) =>
+    Call.ByName(service + '.WorkflowRuns', accountID, repository, status) as Promise<WorkflowRun[]>,
+  dispatchWorkflow: (accountID: string, repository: string, workflow: string, ref: string, inputs: Record<string, string>) =>
+    Call.ByName(service + '.DispatchWorkflow', accountID, repository, workflow, ref, inputs) as Promise<number>,
+  workflowRunAction: (accountID: string, repository: string, runID: number, action: string) =>
+    Call.ByName(service + '.WorkflowRunAction', accountID, repository, runID, action) as Promise<void>,
 };
+
+// Profiles and runner records from older versions can name a GitHub Enterprise host. They are kept
+// under their original identity for export and local cleanup; nothing here contacts that host.
+export const legacyHost = (host?: string) => Boolean(host) && host !== 'github.com';
+export const legacyAccount = (account: Account) => legacyHost(account.host);
+export const legacyTarget = (target: RunnerTarget) => legacyHost(target.host) || target.scope === 'enterprise';
+export const accountLabel = (account: Account) => account.display_name ? account.display_name + ' (' + account.login + ')' : account.login;
+export const migrationGuide = 'https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/migration.md';

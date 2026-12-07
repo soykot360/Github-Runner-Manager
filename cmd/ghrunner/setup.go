@@ -41,7 +41,7 @@ func setupCommand() *cobra.Command {
 				}
 				if value := strings.ToLower(strings.TrimSpace(answer)); value == "" || value == "y" || value == "yes" {
 					return withProfiles(ctx, func(p *accounts.Profiles) error {
-						account, err := p.AddCLI(ctx, session.Host, session.Login)
+						account, err := p.AddCLI(ctx, session.Login)
 						if err != nil {
 							return err
 						}

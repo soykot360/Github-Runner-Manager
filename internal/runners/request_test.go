@@ -9,11 +9,9 @@ import (
 
 func TestParseTarget(t *testing.T) {
 	good := map[string]Target{
-		"https://github.com/octo/app":            {"github.com", "repo", "octo/app"},
-		"https://github.com/octo/app.git/":       {"github.com", "repo", "octo/app"},
-		"https://www.github.com/octo":            {"github.com", "org", "octo"},
-		"https://github.com/enterprises/acme":    {"github.com", "enterprise", "acme"},
-		"https://ghe.example.com/team/service-1": {"ghe.example.com", "repo", "team/service-1"},
+		"https://github.com/octo/app":      {"github.com", "repo", "octo/app"},
+		"https://github.com/octo/app.git/": {"github.com", "repo", "octo/app"},
+		"https://www.github.com/octo":      {"github.com", "org", "octo"},
 	}
 	for raw, want := range good {
 		got, err := ParseTarget(raw)
@@ -28,6 +26,21 @@ func TestParseTarget(t *testing.T) {
 		"https://github.com:8443/o/r", "https://github.com/", "https://github.com/../r", "https://github.com/o/r?x=1", "ftp://github.com/o"} {
 		if _, err := ParseTarget(raw); err == nil {
 			t.Errorf("ParseTarget(%q) accepted an invalid URL", raw)
+		}
+	}
+	// Enterprise targets and Enterprise hosts are refused with a pointer to the
+	// migration notes, never rewritten to a github.com target.
+	for raw, want := range map[string]Target{
+		"https://github.com/enterprises/acme":    {"github.com", "enterprise", "acme"},
+		"https://ghe.example.com/team/service-1": {"ghe.example.com", "repo", "team/service-1"},
+		"https://octo.ghe.com/team":              {"octo.ghe.com", "org", "team"},
+	} {
+		got, err := ParseTarget(raw)
+		if err == nil || !strings.Contains(err.Error(), "migration") || got != want {
+			t.Errorf("ParseTarget(%q) = %+v, %v; want refusal of %+v", raw, got, err, want)
+		}
+		if err := want.Valid(); err != nil {
+			t.Errorf("a legacy record target must stay readable: %+v: %v", want, err)
 		}
 	}
 	org, _ := ParseTarget("https://github.com/octo")

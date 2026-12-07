@@ -105,3 +105,16 @@ func TestFleetYAMLAndExport(t *testing.T) {
 		}
 	}
 }
+
+func TestFleetRefusesEnterpriseTargets(t *testing.T) {
+	for _, url := range []string{"https://ghe.example.com/acme/app", "https://octo.ghe.com/acme", "https://github.com/enterprises/acme"} {
+		file := "runners:\n  - name: y-01\n    url: " + url + "\n"
+		if _, _, err := ParseFleet([]byte(file)); err == nil || !strings.Contains(err.Error(), "migration") {
+			t.Fatalf("%s: a fleet file must not add runners to an Enterprise target: %v", url, err)
+		}
+	}
+	exported := `{"runners":[{"name":"y-01","target":{"host":"ghe.example.com","scope":"repo","name":"acme/app"}}]}`
+	if _, _, err := ParseFleet([]byte(exported)); err == nil || !strings.Contains(err.Error(), "migration") {
+		t.Fatalf("an exported Enterprise runner must not plan or apply: %v", err)
+	}
+}

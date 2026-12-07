@@ -1,4 +1,4 @@
-import { axe, test, expect, mockBackend, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, fixtures, legacyAccount, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 const app = { id: 123456, slug: 'runner-app', name: 'Runner App' };
 const installations = [
@@ -17,7 +17,8 @@ test('a GitHub App connects through a chosen installation without the key reachi
   });
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Connect account' }).click();
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
   await page.getByRole('button', { name: 'Use a GitHub App' }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect a GitHub App' });
   const connect = dialog.getByRole('button', { name: 'Connect GitHub App' });
@@ -33,45 +34,77 @@ test('a GitHub App connects through a chosen installation without the key reachi
   await axe(page, 'Connect a GitHub App');
   await connect.click();
   await expect(dialog).toBeHidden();
-  expect(calls.find((c) => c.name === 'AppInstallations')?.args).toEqual(['github.com', 123456]);
-  expect(calls.find((c) => c.name === 'AddApp')?.args).toEqual(['github.com', 123456, 77]);
+  expect(calls.find((c) => c.name === 'AppInstallations')?.args).toEqual([123456]);
+  expect(calls.find((c) => c.name === 'AddApp')?.args).toEqual([123456, 77]);
   expect(JSON.stringify(calls)).not.toContain('PRIVATE KEY');
 });
 
 test('an App account shows its method and offers Replace key instead of Replace token', async ({ page }) => {
   await mockBackend(page, { Accounts: () => [{ id: 'a1', login: 'runner-app on octo-org', github_id: 77, method: 'app' }] });
   await page.goto('/');
+  await openView(page, 'Accounts');
   const row = page.getByRole('row', { name: /runner-app on octo-org/ });
-  await expect(row.getByText('github.com · GitHub App')).toBeVisible();
+  await expect(row.getByRole('cell', { name: 'GitHub App' })).toBeVisible();
   await row.getByRole('button', { name: 'Actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Replace key' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Replace token' })).toHaveCount(0);
 });
 
-test('a token for GitHub Enterprise Server is checked and saved for that host', async ({ page }) => {
+test('a personal access token is checked and saved for github.com, with no host to choose', async ({ page }) => {
+  const carol = { id: 'g1', login: 'carol', github_id: 9, host: 'github.com', method: 'pat' };
   const probes: unknown[][] = [];
   const added: unknown[][] = [];
   await mockBackend(page, {
     ProbeCredential: (args) => { probes.push(args); return { user: { login: 'carol', id: 9 }, capabilities: [{ feature: 'GitHub identity', status: 'available' }] }; },
-    AddAccount: (args) => { added.push(args); return { id: 'g1', login: 'carol', github_id: 9, host: 'ghe.example.com' }; },
+    AddAccount: (args) => { added.push(args); return carol; },
+    Accounts: (args) => [...(fixtures.Accounts(args) as object[]), ...(added.length ? [carol] : [])],
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Connect account' }).click();
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
   await page.getByRole('button', { name: 'Use a personal access token' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('GitHub host').fill('ghe.example.com');
-  await dialog.getByLabel('Personal access token', { exact: true }).fill('ghp_enterprise');
+  await expect(dialog.getByLabel('GitHub host')).toHaveCount(0);
+  await expect(dialog.getByRole('option', { name: /Enterprise/ })).toHaveCount(0);
+  await dialog.getByLabel('Personal access token', { exact: true }).fill('github_pat_example');
   await dialog.getByRole('button', { name: 'Validate connection and access' }).click();
   await expect.poll(() => probes.length).toBe(1);
-  expect(probes[0].slice(0, 2)).toEqual(['ghp_enterprise', 'ghe.example.com']);
+  expect(probes[0]).toEqual(['github_pat_example', 'identity', '', '']);
   await dialog.getByRole('button', { name: 'Connect account' }).click();
-  await expect.poll(() => added).toEqual([['ghp_enterprise', 'ghe.example.com']]);
+  await expect.poll(() => added).toEqual([['github_pat_example']]);
+  await expect(page.getByLabel('GitHub account')).toHaveValue('g1');
+});
+
+test('an Enterprise profile from an older version is kept, flagged and never used', async ({ page }) => {
+  await mockBackend(page, { Accounts: (args) => [...(fixtures.Accounts(args) as object[]), legacyAccount] });
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account').locator('option')).toHaveText(['octo-operator', 'Platform automation (production estate) (platform-automation-service-account)']);
+  await openView(page, 'Accounts');
+  const row = page.getByRole('row', { name: /carol/ });
+  await expect(row.getByText('Unsupported host')).toBeVisible();
+  await expect(row.getByText(/ghe\.example\.com: GitHub Enterprise hosts aren’t supported/)).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Use' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'Actions' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Migration guide', 'Remove']);
+  await axe(page, 'legacy account');
+});
+
+test('a failed verification offers the matching way to sign in again', async ({ page }) => {
+  await mockBackend(page, { VerifyAccount: () => { throw new Error('Bad credentials: the token expired or was revoked'); } });
+  await page.goto('/');
+  await openView(page, 'Accounts');
+  await page.getByRole('group', { name: 'Actions for platform-automation-service-account' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Verify identity' }).click();
+  await expect(page.getByText('the token expired or was revoked')).toBeVisible();
+  await page.getByRole('button', { name: 'Replace token' }).click();
+  await expect(page.getByRole('dialog', { name: 'Replace token' })).toBeVisible();
 });
 
 test('the database key is rotated only after confirmation', async ({ page }) => {
   let rotations = 0;
   await mockBackend(page, { RotateDatabaseKey: () => { rotations++; return null; } });
   await page.goto('/');
+  await openView(page, 'Accounts');
   await page.getByRole('button', { name: 'Rotate database key' }).click();
   const dialog = page.getByRole('dialog', { name: 'Rotate database key' });
   await expect(dialog).toContainText('GitHub tokens are not changed');

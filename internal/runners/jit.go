@@ -94,6 +94,9 @@ func Supervise(ctx context.Context, h Host, name, token string, jobs int, owner 
 		return rec, errors.New(name + " is not a JIT runner; set one up with runner add --jit")
 	}
 	t := rec.Request.Target
+	if err := t.Supported(); err != nil {
+		return rec, err
+	}
 	c, err := newJITClient(token, t.Host)
 	if err != nil {
 		return rec, err

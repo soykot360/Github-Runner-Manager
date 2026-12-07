@@ -110,24 +110,25 @@ func CLISessions(ctx context.Context) ([]CLISession, error) {
 		return nil, errors.New("GitHub CLI returned an unreadable account list. Update GitHub CLI and retry")
 	}
 	return slices.DeleteFunc(list, func(session CLISession) bool {
-		return !validCLISelection(session.Host, session.Login)
+		return session.Host != "github.com" || !validCLISelection(session.Host, session.Login)
 	}), nil
 }
 
-func cliClient(ctx context.Context, host, login string) (*githubapi.Client, error) {
-	if !validCLISelection(host, login) {
-		return nil, errors.New("select a known GitHub hostname and account from GitHub CLI")
+func cliClient(ctx context.Context, login string) (*githubapi.Client, error) {
+	if !validCLISelection("github.com", login) {
+		return nil, errors.New("select a github.com account from GitHub CLI")
 	}
-	raw, err := runGH(ctx, 2600, "auth", "token", "--hostname", host, "--user", login, "--no-refresh")
+	raw, err := runGH(ctx, 2600, "auth", "token", "--hostname", "github.com", "--user", login, "--no-refresh")
 	if err != nil {
 		return nil, err
 	}
 	defer clear(raw)
-	return githubapi.NewForHost(string(bytes.TrimSpace(raw)), host)
+	return githubapi.New(string(bytes.TrimSpace(raw)))
 }
 
-func (p *Profiles) AddCLI(ctx context.Context, host, login string) (state.Account, error) {
-	client, err := cliClient(ctx, host, login)
+// AddCLI saves a github.com GitHub CLI session; the token stays with GitHub CLI.
+func (p *Profiles) AddCLI(ctx context.Context, login string) (state.Account, error) {
+	client, err := cliClient(ctx, login)
 	if err != nil {
 		return state.Account{}, err
 	}
@@ -143,7 +144,7 @@ func (p *Profiles) AddCLI(ctx context.Context, host, login string) (state.Accoun
 		return state.Account{}, err
 	}
 	for _, account := range profiles {
-		if account.Host == host && account.Method == "gh" && account.GitHubID == user.ID {
+		if account.Host == "github.com" && account.Method == "gh" && account.GitHubID == user.ID {
 			return account, nil
 		}
 	}
@@ -151,7 +152,7 @@ func (p *Profiles) AddCLI(ctx context.Context, host, login string) (state.Accoun
 	if err != nil {
 		return state.Account{}, err
 	}
-	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID, Host: host, Method: "gh"}
+	account := state.Account{ID: id.String(), Login: user.Login, GitHubID: user.ID, Host: "github.com", Method: "gh"}
 	if err := p.db.AddAccount(account); err != nil {
 		return state.Account{}, err
 	}

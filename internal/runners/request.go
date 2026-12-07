@@ -108,7 +108,7 @@ func (r *Request) Validate() error {
 		problems = append(problems, errors.New("a runner can have at most 100 custom labels"))
 	}
 	if r.Group != "" && (r.Target.Scope == "repo" || !groupName.MatchString(r.Group)) {
-		problems = append(problems, errors.New("runner groups apply to organization and enterprise runners only"))
+		problems = append(problems, errors.New("runner groups apply to organization runners only"))
 	}
 	if !userName.MatchString(r.User) || r.User == "root" {
 		problems = append(problems, errors.New("operating-system user: use 1-31 lowercase letters, digits, '_' or '-', not root"))
@@ -185,7 +185,7 @@ type ReviewItem struct {
 
 // Review lists every change the setup would make on GitHub and this machine.
 func (r *Request) Review(goos string, credential string, deps []string) []ReviewItem {
-	scope := map[string]string{"repo": "repository", "org": "organization", "enterprise": "enterprise"}[r.Target.Scope]
+	scope := map[string]string{"repo": "repository", "org": "organization"}[r.Target.Scope]
 	labels := "default labels only"
 	if len(r.Labels) > 0 {
 		labels = "default labels plus " + strings.Join(r.Labels, ", ")
