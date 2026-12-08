@@ -69,11 +69,13 @@ const wizardTitles: Record<Wizard, string> = {
 };
 
 // initial resumes an unfinished setup with its saved settings; retry needs the same settings.
-export function AddRunner({ profiles, initial, onClose }: { profiles: Account[]; initial?: RunnerRequest; onClose: (changed: boolean) => void }) {
+export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose }: {
+  profiles: Account[]; activeAccount?: string; mode?: 'default' | 'token'; initial?: RunnerRequest; onClose: (changed: boolean) => void;
+}) {
   const [page, setPage] = useState<Wizard>('target');
   const [defaults, setDefaults] = useState<RunnerDefaults>();
-  const [credential, setCredential] = useState<'token' | 'account'>(profiles.length ? 'account' : 'token');
-  const [chosen, setAccount] = useState('');
+  const [credential, setCredential] = useState<'token' | 'account'>(mode === 'token' || !profiles.length ? 'token' : 'account');
+  const [chosen, setAccount] = useState(activeAccount);
   // Accounts can arrive after the dialog opens: until one is chosen, use the default.
   const account = profiles.some((item) => item.id === chosen) ? chosen : profiles.find((item) => item.default)?.id ?? profiles[0]?.id ?? '';
   const initialURL = initial && !legacyTarget(initial.target) ? 'https://github.com/' + initial.target.name : '';
@@ -85,6 +87,7 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
   const [labels, setLabels] = useState(initial?.labels?.join(', ') ?? '');
   const [group, setGroup] = useState(initial?.group ?? '');
   const [groups, setGroups] = useState<string[]>();
+  const [jit, setJit] = useState(initial?.jit ?? false);
   const [ephemeral, setEphemeral] = useState(initial?.ephemeral ?? false);
   const [disableUpdate, setDisableUpdate] = useState(initial?.disable_update ?? false);
   const [startAtBoot, setStartAtBoot] = useState(initial?.start_at_boot ?? true);
@@ -133,9 +136,9 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
     if (!info) return undefined;
     return {
       target: info.target, name: runnerName, labels: labels.split(',').map((label) => label.trim()).filter(Boolean),
-      group: info.target.scope === 'repo' ? '' : group.trim(), ephemeral, disable_update: disableUpdate,
+      group: info.target.scope === 'repo' ? '' : group.trim(), ephemeral: !jit && ephemeral, jit, disable_update: disableUpdate,
       user: user.trim() || (existing ? '' : info.default_user ?? ''), create_user: !existing,
-      workspace: workspace.trim(), folders: folders.filter((folder) => folder.path.trim()), start_at_boot: startAtBoot,
+      workspace: workspace.trim(), folders: folders.filter((folder) => folder.path.trim()), start_at_boot: !jit && startAtBoot,
       profile, docker: docker !== 'none', docker_rootful: docker === 'rootful', outbound: outbound ? 'web' : '',
     };
   }
@@ -193,8 +196,9 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
 
   const index = wizardSteps.indexOf(page);
   const registered = steps.some((step) => step.name === 'register' && step.status === 'done');
-  const needsToken = credential === 'token' && !registered;
-  const canContinue = page === 'target' ? Boolean(url.trim()) && (credential === 'token' || Boolean(account))
+  const needsToken = credential === 'token' && !registered && !jit;
+  // A JIT runner registers through an account for every job, so it can't continue with a pasted token.
+  const canContinue = page === 'target' ? Boolean(url.trim()) && (credential === 'token' ? !jit : Boolean(account))
     : page === 'review' ? Boolean(plan) && (!needsToken || Boolean(token.trim())) : true;
   const primary = page === 'review' ? 'Set up runner' : page === 'progress'
     ? (working ? 'Stop after this step' : result === 'done' ? 'Done' : 'Retry') : 'Next';
@@ -223,10 +227,12 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
       {defaults && !defaults.supported && <InlineNotification kind="warning" lowContrast hideCloseButton title="Not available on this computer" subtitle={defaults.reason} />}
       {page === 'target' && <>
         <RadioButtonGroup legendText="Credential" name="credential" valueSelected={credential} orientation="vertical"
-          onChange={(value) => setCredential(value as 'token' | 'account')}>
+          onChange={(value) => { setCredential(value as 'token' | 'account'); if (value === 'token' && !initial) setJit(false); }}>
           <RadioButton id="credential-account" value="account" labelText="Use a saved account" disabled={!profiles.length} />
           <RadioButton id="credential-token" value="token" labelText="Paste a registration token from GitHub (no account needed)" />
         </RadioButtonGroup>
+        {jit && credential === 'token' && <InlineNotification kind="info" lowContrast hideCloseButton title="This is a just-in-time runner"
+          subtitle="It registers through a saved account for every job. Connect or choose an account to continue." />}
         {credential === 'account' && <Select id="runner-account" labelText="Account" value={account} onChange={(event) => setAccount(event.target.value)}>
           {profiles.map((item) => <SelectItem key={item.id} value={item.id} text={accountLabel(item) + (item.default ? ' · default' : '')} />)}
         </Select>}
@@ -251,12 +257,14 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
         </Select> : <TextInput id="runner-group" labelText="Runner group (optional)" value={group} helperText="Leave empty for the default group."
           onChange={(event) => setGroup(event.target.value)} />)}
         <fieldset className="stack-tight"><legend className="cds--label">Behavior</legend>
-          <Checkbox id="runner-boot" labelText="Start when the computer starts" checked={startAtBoot} onChange={(_, { checked }) => setStartAtBoot(checked)} />
-          <Checkbox id="runner-ephemeral" labelText="Ephemeral: take one job, then unregister" checked={ephemeral} onChange={(_, { checked }) => setEphemeral(checked)} />
+          <Checkbox id="runner-boot" labelText="Start when the computer starts" checked={!jit && startAtBoot} disabled={jit} onChange={(_, { checked }) => setStartAtBoot(checked)} />
+          <Checkbox id="runner-ephemeral" labelText="Ephemeral: take one job, then unregister" checked={!jit && ephemeral} disabled={jit} onChange={(_, { checked }) => setEphemeral(checked)} />
           <Checkbox id="runner-update" labelText="Turn off the runner’s automatic updates" checked={disableUpdate} onChange={(_, { checked }) => setDisableUpdate(checked)}
-            helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; you then update by removing and adding the runner.' : undefined} />
+            helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; use Change runner version from the runner’s Actions menu to update it.' : undefined} />
         </fieldset>
-        <p className="description">Just-in-time runners aren’t offered: GitHub issues their one-time configuration only through an account, and this app’s services use the standard registration.</p>
+        {(credential === 'account' || jit) && <Checkbox id="runner-jit" labelText="Use just-in-time registration"
+          checked={jit} disabled={Boolean(initial)} onChange={(_, { checked }) => setJit(checked)} />}
+        {jit && <p className="description">After setup, use Operations → Runners to serve jobs. GitHub issues a fresh registration for each job.</p>}
       </>}
       {page === 'user' && info && <>
         <RadioButtonGroup legendText="Profile" name="runner-profile" valueSelected={profile} orientation="vertical"
@@ -324,7 +332,7 @@ export function AddRunner({ profiles, initial, onClose }: { profiles: Account[];
       {page === 'progress' && <>
         {steps.length === 0 && working && <InlineLoading description="Waiting for administrator authorization…" />}
         <StepList steps={steps} label="Setup progress" />
-        {result === 'done' && <p role="status" className="feedback">The runner is set up and connected to GitHub.</p>}
+        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Open Operations → Runners to serve jobs.' : 'The runner is set up and connected to GitHub.'}</p>}
         {result && result !== 'done' && <p>{result === 'cancelled' ? 'Setup stopped.' : 'Setup stopped at the failed step.'} Steps already done are kept. Choose Retry to continue from where it stopped{needsToken ? ' (you’ll need a fresh registration token)' : ''}, or remove the runner to undo them.</p>}
       </>}
       {working && page !== 'progress' && <InlineLoading description="Checking…" />}
@@ -597,7 +605,7 @@ function RunnerDetails({ runner, others, onAction, onClose }: {
       {runner.problem && !legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Needs attention" subtitle={runner.problem} />}
       <div className="toolbar">
         <Button size="sm" kind="tertiary" onClick={() => onAction('logs')}>Logs</Button>
-        <Button size="sm" kind="ghost" disabled={!github} onClick={() => onAction('jobs')}>Recent jobs</Button>
+        <Button size="sm" kind="ghost" disabled={!github || legacy || r.target.scope !== 'repo'} onClick={() => onAction('jobs')}>Recent jobs</Button>
         <Button size="sm" kind="ghost" disabled={!github} onClick={() => onAction('labels')}>Edit labels</Button>
       </div>
       <Tabs><TabList aria-label="Runner details" contained>
@@ -635,7 +643,7 @@ function RunnerDetails({ runner, others, onAction, onClose }: {
           <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
           {record.steps.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
           <div className="toolbar">
-            <Button size="sm" kind="tertiary" onClick={() => onAction('repair')}>{record.registered ? 'Repair…' : 'Finish setup…'}</Button>
+            <Button size="sm" kind="tertiary" disabled={legacy && !record.registered} onClick={() => onAction('repair')}>{record.registered ? 'Repair…' : 'Finish setup…'}</Button>
             <Button size="sm" kind="ghost" disabled={!record.installed} onClick={() => onAction('update')}>Change runner version…</Button>
             <Button size="sm" kind="danger--ghost" onClick={() => onAction('remove')}>Remove from this computer…</Button>
           </div>
@@ -645,16 +653,16 @@ function RunnerDetails({ runner, others, onAction, onClose }: {
   </Dialog>;
 }
 
-export function LocalRunners({ profiles, profile, addRequest, connect }: { profiles: Account[]; profile: string; addRequest: number; connect: () => void }) {
+export function LocalRunners({ profiles, profile, addRequest, connect }: { profiles: Account[]; profile: string; addRequest?: 'default' | 'token'; connect: () => void }) {
   const [items, setItems] = useState<LocalRunner[]>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'default' | 'token'>();
   const [action, setAction] = useState<Action>();
   const [defaults, setDefaults] = useState<RunnerDefaults>();
   const [request, setRequest] = useState(0);
   const [filter, setFilter] = useState('');
-  useEffect(() => { if (addRequest) setAdding(true); }, [addRequest]);
+  useEffect(() => { if (addRequest) setAdding(addRequest); }, [addRequest]);
   useEffect(() => { void api.runnerDefaults().then(setDefaults, () => {}); }, []);
   useEffect(() => {
     let active = true;
@@ -678,7 +686,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const unsupported = defaults ? !defaults.supported : false;
   return <section className="stack" aria-label="Runners on this computer">
     <div className="toolbar">
-      <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding(true)}>Add runner</Button>
+      <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>
       <Button size="md" kind="ghost" renderIcon={Renew} onClick={reload}>Refresh</Button>
     </div>
     {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
@@ -692,7 +700,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
         <li><strong>Connect GitHub account</strong>: pick targets from a list, and manage labels, groups and removal from here.</li>
       </ul>
       <div className="toolbar">
-        <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding(true)}>Add runner with a token</Button>
+        <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('token')}>Add runner with a token</Button>
         {!profiles.length && <Button size="md" kind="tertiary" onClick={connect}>Connect GitHub account</Button>}
       </div>
     </EmptyState>}
@@ -746,7 +754,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
       </Table>
     </TableContainer>}
     {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
-    {adding && <AddRunner profiles={profiles} onClose={(changed) => { setAdding(false); if (changed) reload(); }} />}
+    {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
     {action?.kind === 'details' && <RunnerDetails runner={action.runner} others={sharedWith(action.runner.record.request.name, action.runner.record.request.user)}
       onClose={() => setAction(undefined)}
       onAction={(kind) => kind === 'repair' ? (action.runner.record.registered ? control(action.runner, 'repair') : setAction({ kind: 'resume', runner: action.runner }))
@@ -756,7 +764,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
     {action?.kind === 'logs' && <Logs name={action.runner.record.request.name} onClose={() => setAction(undefined)} />}
     {action?.kind === 'jobs' && <Jobs runner={action.runner} account={profile} onClose={() => setAction(undefined)} />}
-    {action?.kind === 'resume' && <AddRunner profiles={profiles} initial={action.runner.record.request} onClose={closed()} />}
+    {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
     {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'}
       onClose={closed()} />}
   </section>;

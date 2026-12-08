@@ -87,6 +87,41 @@ dedicated users' homes in `.../home/<user>`. Services are named
 upstream's `svc.sh`, or a LaunchDaemon with `UserName` so it runs without a
 signed-in session. Status and the runner list are read without privileges.
 
+### Decision: one-shot helper and a plaintext hash-chained audit trail
+
+The original plan called for a long-running management daemon that owns local
+state, and an encrypted, tamper-evident audit store. The shipped design does
+neither, on purpose:
+
+- **No daemon.** Each privileged operation starts the same signed binary in
+  helper mode for one authorization (pkexec, sudo or the macOS administrator
+  prompt over a private Unix socket; UAC and a per-call named pipe on
+  Windows that only the requesting account and elevated administrators can
+  open, checked against the exact process UAC started). The helper serves one
+  request (or one `batch`) and exits. Nothing privileged listens between
+  operations, so there is no standing root socket to attack, no
+  daemon-to-client authentication scheme to get wrong and no root process to
+  update in place. Runner state stays authoritative in root-owned journals,
+  which any helper run reads fresh. The costs: every change needs a new OS
+  authorization (bulk actions and fleet apply group theirs into one), nothing
+  privileged runs on a schedule, and long JIT supervision keeps the
+  Desktop or CLI open for its duration.
+- **Audit trail not encrypted.** Entries are appended by the helper to
+  `state/journal/audit/audit.log`, readable only by root (and by holders of
+  the auditor or admin role through the helper). Each entry carries the hash
+  of the one before it; `ghrunner audit verify` reports edits, gaps and
+  reordering. Entries contain no tokens or other secrets, so encryption would
+  add only confidentiality against root, and any key the helper can use, root
+  can use too. Limits: an administrator can rewrite the whole chain
+  consistently (keep the head hash from `audit verify` somewhere else to
+  detect that); if the trail can't be written, the operation has already
+  happened and the error says so; retention prunes old files, and `verify`
+  reports where the kept chain starts.
+
+Reopening either decision is a new requirement, not a defect: a daemon would
+be needed for unattended privileged scheduling, and an external append-only
+store for protection against a malicious administrator.
+
 ## Containers
 
 ```mermaid

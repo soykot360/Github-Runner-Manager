@@ -972,8 +972,8 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         if token:  # the first screen, with no runner and no account, offers both ways in
             ui.click("button", "Add runner with a token")
             ui.wait("radio", re.compile("^Paste a registration token"))
-        else:
-            ui.click("button", "Runners")
+        else:  # Runners on GitHub has its own Add runner; it opens the same wizard
+            ui.click("button", "Runners on GitHub")
             ui.click("button", "Add runner")
             ui.click("radio", "Use a saved account")
         ui.fill("Repository or organization URL", f"https://github.com/{self.repo}")
@@ -1097,10 +1097,12 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         self.github_version(name, PINNED)
         self.job(name)
 
-    def desktop_remove(self, name, token=False):
+    def desktop_remove(self, name, token=False, unregister=True):
         user = self.local(name)["record"]["request"]["user"]
         self.desktop_menu(name, "Remove…")
         self.ui.wait_text("Remove " + re.escape(name))
+        if not unregister:  # checked by default for a registered runner
+            self.ui.click("checkbox", "Also remove it from GitHub")
         if token:  # no account yet: the removal token path
             secret = self.api(f"repos/{self.repo}/actions/runners/remove-token", "POST")["token"]
             self.ui.fill("Removal token", secret, secret=True)
@@ -1113,8 +1115,10 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         self.created.remove(name)
         if any(s["record"]["request"]["name"] == name for s in self.json("runner", "list")):
             raise Failed(f"{name} is still listed after removal")
-        if name in self.github_runners():
+        if unregister and name in self.github_runners():
             raise Failed(f"{name} is still registered on GitHub after removal")
+        if not unregister and name not in self.github_runners():
+            raise Failed(f"{name} was unregistered although only local removal was chosen")
         if self.user_exists(user):
             raise Failed(f"the user {user} setup created is still there")
 
@@ -1131,7 +1135,25 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         name = self.prefix + "a"
         user = self.desktop_setup(name)
         self.job(name, expect_user=user)
-        self.desktop_remove(name)
+        self.desktop_remove(name, unregister=False)
+        self.desktop_delete_on_github(name)
+
+    def desktop_delete_on_github(self, name):
+        """Runners on GitHub → runner → Delete on GitHub, for a runner whose computer is gone."""
+        ui = self.ui
+        ui.click("button", "Runners on GitHub")
+        ui.click("button", "Enter target manually")
+        ui.fill("Owner/repository", self.repo)
+        ui.click("button", "List runners")
+        ui.click("button", name, timeout=120)
+        ui.click("button", "Delete on GitHub…")
+        ui.wait_text(re.escape(f"from repository {self.repo} on GitHub?"))
+        ui.click("button", "Delete runner")
+        deadline = time.monotonic() + 120
+        while name in self.github_runners():
+            if time.monotonic() > deadline:
+                raise Failed(f"{name} is still registered on GitHub after Delete on GitHub")
+            time.sleep(5)
 
     def desktop_stop(self):
         if getattr(self, "stop_prompts", None):
@@ -1157,6 +1179,10 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         for name in list(self.created):
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
                      elevated=True, check=False)
+        # Registrations whose computer side is gone, e.g. after a failed Delete on GitHub step.
+        for runner in self.api(f"repos/{self.repo}/actions/runners?per_page=100")["runners"]:
+            if re.fullmatch(re.escape(self.prefix) + "[a-z]", runner["name"]) and runner["status"] == "offline":
+                self.api(f"repos/{self.repo}/actions/runners/{runner['id']}", "DELETE")
         if self.account:
             self.run("account", "remove", self.account, check=False)
 
@@ -1186,7 +1212,7 @@ def main():
                 d.step("Logs and security controls", d.desktop_logs_and_controls)
                 d.step("Change the runner version and roll back", d.desktop_versions)
                 d.step("Remove with a removal token; folder permissions restored", d.desktop_remove_token_runner)
-            d.step("Add runner with a saved account, job, and removal", d.desktop_account_runner)
+            d.step("Add runner from Runners on GitHub with a saved account, job, local removal, Delete on GitHub", d.desktop_account_runner)
         ok = False
     else:
         ok = d.step("GitHub App account", d.add_account)

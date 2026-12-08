@@ -1,9 +1,10 @@
 # Install the preview
 
 Download standalone packages from [GitHub Releases](https://github.com/soykot360/Github-Runner-Manager/releases).
-The preview supports GitHub Cloud discovery and verified runner package
-staging. Runner registration, execution, removal and privileged services
-remain outside its supported capabilities.
+The preview manages repository and organization runners on github.com:
+discovery, setup with a registration token or a saved account, restricted
+service users, operation and removal. See the
+[capability matrix](runner-capabilities.md) for each platform.
 
 For an installed version, see [application update checks](updates.md).
 
@@ -16,7 +17,7 @@ payload's size and SHA-256 digest.
 
 ```sh
 repo=soykot360/Github-Runner-Manager
-tag=v0.1.0-beta.3
+tag=v0.1.0-beta.5
 gh release verify "$tag" --repo "$repo"
 cosign verify-blob --bundle manifest.cosign.bundle.json \
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \

@@ -97,7 +97,7 @@ function App() {
   const [profile, setProfile] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [addRunner, requestAddRunner] = useState(0);
+  const [addRunner, requestAddRunner] = useState<'default' | 'token'>();
 
   async function loadProfiles() {
     setLoading(true);
@@ -126,9 +126,10 @@ function App() {
   const channel = 'Development preview' + (version && version !== 'development' ? ' · ' + version : '');
   const usable = profiles.filter((account) => !legacyAccount(account));
   const page = items.find((item) => item.id === view)!;
-  function open(next: View) { setView(next); requestAddRunner(0); }
+  function open(next: View) { setView(next); requestAddRunner(undefined); }
   const connect = () => { open('accounts'); requestConnect((value) => value + 1); };
-  const addWithToken = () => { open('local'); requestAddRunner((value) => value + 1); };
+  const showAddRunner = (mode: 'default' | 'token') => { open('local'); requestAddRunner(mode); };
+  const addWithToken = () => showAddRunner('token');
   return (
     <div className="shell">
       <Theme theme="g100" as="header" className="topbar">
@@ -172,6 +173,9 @@ function App() {
         <header className="page-header">
           <h1 tabIndex={-1}>{page.title}</h1>
           <p className="description">{page.description}</p>
+          {view === 'runners' && <div className="toolbar">
+            <Button size="md" onClick={() => showAddRunner('default')}>Add runner</Button>
+          </div>}
         </header>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
@@ -905,7 +909,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
       </div>}
       {details && !confirmDelete && <div className="toolbar"><Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete on GitHub…</Button></div>}
       {details && confirmDelete && <div className="stack">
-        <p>Delete {details.name} from GitHub? This only unregisters it: nothing changes on the computer that runs it.</p>
+        <p>Delete {details.name} (runner ID {runnerID}) from {scope === 'org' ? 'organization' : 'repository'} {target} on GitHub? This only unregisters it: nothing changes on the computer that runs it.</p>
         <ul className="plain-list">
           <li>GitHub stops sending it jobs at once; a running job is cancelled.</li>
           <li>Its service, user and files stay; the service keeps failing until it is removed there. For a runner on this computer, use Remove in Runners on this computer instead.</li>

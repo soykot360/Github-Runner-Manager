@@ -160,6 +160,7 @@ export const api = {
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
     Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
   runnerLogs: (name: string) => Call.ByName(service + '.RunnerLogs', name) as Promise<string>,
+  runnerDependencies: () => Call.ByName(service + '.RunnerDependencies') as Promise<string[] | null>,
   installRunnerDependencies: () => Call.ByName(service + '.InstallRunnerDependencies') as Promise<string>,
   setRunnerLabels: (accountID: string, scope: string, target: string, runnerID: string, labels: string[]) =>
     Call.ByName(service + '.SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,

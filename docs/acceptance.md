@@ -53,7 +53,7 @@ native backend:
 | Logs and security controls | The Logs dialog shows runner diagnostics and nothing shaped like a token; Security controls opens for the runner |
 | Change the runner version and roll back | Switch to another official version and roll back from the menu; GitHub reports each version; a job runs |
 | Remove with a removal token | Remove, with a pasted removal token, the work folder and the user: gone locally and from GitHub, the user deleted, both folders' ACLs exactly as before |
-| Add runner with a saved account | A GitHub App account saved with the CLI (the app reads the same profile store) is preselected; setup, a job, and removal through that account |
+| Add runner with a saved account | Opened from Runners on GitHub → Add runner. A GitHub App account saved with the CLI (the app reads the same profile store) is preselected; setup and a job; Remove… with *Also remove it from GitHub* cleared removes it locally and leaves it registered; Runners on GitHub → the runner → Delete on GitHub removes the registration |
 
 Administrator authorization is the platform's own: on Linux the app runs
 `pkexec`, which a polkit rule approves for the test account, as an

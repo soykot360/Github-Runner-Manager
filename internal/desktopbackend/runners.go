@@ -216,6 +216,12 @@ func (c *Console) RunnerLogs(ctx context.Context, name string) (string, error) {
 	return runners.RunnerLogs(ctx, name, 300)
 }
 
+// RunnerDependencies lists the runtime libraries InstallRunnerDependencies
+// would install, without changing anything. Hosts without apt get advice.
+func (c *Console) RunnerDependencies() ([]string, error) {
+	return runners.NativeHost().MissingDependencies(nil)
+}
+
 func (c *Console) InstallRunnerDependencies(ctx context.Context) (string, error) {
 	return runners.InstallDependencies(ctx)
 }
