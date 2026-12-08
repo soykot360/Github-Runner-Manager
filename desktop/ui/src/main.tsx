@@ -909,7 +909,8 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
       </div>}
       {details && !confirmDelete && <div className="toolbar"><Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete on GitHub…</Button></div>}
       {details && confirmDelete && <div className="stack">
-        <p>Delete {details.name} (runner ID {runnerID}) from {scope === 'org' ? 'organization' : 'repository'} {target} on GitHub? This only unregisters it: nothing changes on the computer that runs it.</p>
+        {/* One text node: macOS and Windows accessibility split interpolated text into pieces. */}
+        <p>{`Delete ${details.name} (runner ID ${runnerID}) from ${scope === 'org' ? 'organization' : 'repository'} ${target} on GitHub? This only unregisters it: nothing changes on the computer that runs it.`}</p>
         <ul className="plain-list">
           <li>GitHub stops sending it jobs at once; a running job is cancelled.</li>
           <li>Its service, user and files stay; the service keeps failing until it is removed there. For a runner on this computer, use Remove in Runners on this computer instead.</li>
