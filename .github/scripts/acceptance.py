@@ -41,6 +41,94 @@ class Failed(Exception):
     pass
 
 
+class Terminal:
+    """ghrunner manager in a real pseudo-terminal, answered as a person would type."""
+
+    PROMPT = "Number, /search, b back, q quit: "
+    TROUBLE = ("Failed: ", "Stopped partway", "Nothing was changed: ", "Stopped. ")
+
+    def __init__(self, driver, *argv, cols=60):
+        import fcntl, pty, struct, termios  # POSIX only; the manager suite runs on Linux
+        self.d = driver
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:  # the child: its own session with the terminal as controlling tty, so Ctrl-C works
+            try:
+                os.execv(argv[0], list(argv))
+            finally:
+                os._exit(127)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, cols, 0, 0))  # a narrow terminal
+        self.screen, self.seen, self.code = "", 0, None
+        driver.note("$ " + shlex.join(["ghrunner", *argv[1:]]) + "  (in a pseudo-terminal)")
+
+    def read(self, wait):
+        import select
+        ready, _, _ = select.select([self.fd], [], [], wait)
+        if not ready:
+            return True
+        try:
+            chunk = os.read(self.fd, 65536)
+        except OSError:  # Linux reports the closed terminal as EIO
+            chunk = b""
+        if not chunk:
+            return False
+        text = chunk.decode(errors="replace").replace("\r\n", "\n")
+        self.screen += text
+        self.d.log.write(redact(text))
+        self.d.log.flush()
+        return True
+
+    def expect(self, *texts, timeout=180, trouble=True):
+        """Wait until one of texts appears after what was already matched; return the screen up to it."""
+        deadline = time.monotonic() + timeout
+        while True:
+            new = self.screen[self.seen:]
+            if trouble and any(t in new for t in self.TROUBLE):
+                raise Failed("the manager reported a problem: " + redact(new[-800:]))
+            hits = [(new.index(t), t) for t in texts if t in new]
+            if hits:
+                at, text = min(hits)
+                self.seen += at + len(text)
+                return new[:at + len(text)]
+            left = deadline - time.monotonic()
+            if left <= 0 or not self.read(min(left, 5)):
+                raise Failed(f"the manager did not show {texts!r}; last screen: {redact(new[-800:])!r}")
+
+    def type(self, text):
+        os.write(self.fd, text.encode() + b"\r")
+
+    def answer(self, question, text, **kw):
+        self.expect(question, **kw)
+        self.type(text)
+
+    def pick(self, label, timeout=180):
+        """Choose the menu entry with exactly this label by its number, as shown on screen."""
+        menu = self.expect(self.PROMPT, timeout=timeout)
+        cut = menu.rfind("\n== ")  # this menu only; the header may already be matched by an earlier expect
+        menu = menu[cut:] if cut >= 0 else menu
+        found = re.search(r"^\s*(\d+)  " + re.escape(label) + r"( — .*| \(unavailable\))?$", menu, re.M)
+        if not found:
+            raise Failed(f"no {label!r} in the menu:\n{menu}")
+        self.type(found.group(1))
+
+    def close(self, timeout=60):
+        deadline = time.monotonic() + timeout
+        while self.code is None and time.monotonic() < deadline:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.code = os.waitstatus_to_exitcode(status)
+            else:
+                self.read(1)
+        if self.code is None:
+            os.kill(self.pid, 9)
+            os.waitpid(self.pid, 0)
+            raise Failed("the manager did not exit")
+        while self.read(0):
+            pass
+        os.close(self.fd)
+        self.d.note(f"(manager exit {self.code})")
+        return self.code
+
+
 class Driver:
     def __init__(self, args):
         self.cli = str(Path(args.cli).resolve())
@@ -924,6 +1012,126 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
                 time.sleep(1)
         threading.Thread(target=answer, daemon=True).start()
 
+    # Interactive CLI Manager (manager suite)
+
+    def manager(self):
+        return Terminal(self, self.cli, "manager")
+
+    def manager_quit(self, t):
+        t.type("q")
+        t.expect("Bye.")
+        if t.close() != 0:
+            raise Failed("the manager did not exit cleanly")
+
+    def manager_runner(self, t, name):
+        t.pick("Runners on this computer")
+        t.pick(name)
+
+    def manager_add(self):
+        name = self.prefix + "m"
+        self.created.append(name)
+        t = self.manager()
+        t.expect("· account ")  # the saved account was chosen for the session (not "· no account")
+        t.pick("Add a runner")
+        t.expect("Credential")
+        menu = t.expect(t.PROMPT)
+        choice = re.search(r"^\s*(\d+)  Use the saved account ", menu, re.M)
+        if not choice:
+            raise Failed("the saved account is not offered:\n" + menu)
+        t.type(choice.group(1))
+        t.pick("Enter a URL")
+        t.answer("Repository or organization URL", f"https://github.com/{self.repo}")
+        t.answer("Runner name", name)
+        t.answer("Extra labels", name)
+        t.answer("Just-in-time", "")
+        t.answer("Start when the computer starts?", "")
+        t.answer("Ephemeral", "")
+        t.answer("automatic updates?", "")
+        t.pick("A new dedicated non-admin user (recommended)")
+        t.answer("New user name", "")
+        t.pick("Restricted: no login, SSH or sudo, sandboxed service (recommended)")
+        t.answer("Work folder", "")
+        t.answer("Extra folder the runner can use", "")
+        t.pick("No Docker")
+        t.answer("Only allow DNS, HTTP and HTTPS ports out", "")
+        review = t.expect("Set up this runner? (y/N): ")
+        if "Review:" not in review:
+            raise Failed("no review before setup")
+        t.type("y")
+        t.expect("Done.", timeout=1200)
+        self.manager_quit(t)
+        status = self.local(name)
+        if not status["service"]["running"] or status["record"]["request"]["profile"] not in ("", "restricted"):
+            raise Failed(f"after setup: {status['service']} {status['record']['request'].get('profile')}")
+        self.wait_online(name)
+        self.job(name, expect_user=status["record"]["request"]["user"])
+
+    def manager_stop_start(self):
+        name = self.prefix + "m"
+        t = self.manager()
+        self.manager_runner(t, name)
+        for action, running in (("Stop", False), ("Start", True)):
+            t.pick(action)
+            t.answer("Apply this change? (y/N): ", "y")
+            t.expect("Done.", timeout=600)
+            if self.local(name)["service"]["running"] != running:
+                raise Failed(f"after {action} the service running state is not {running}")
+        t.pick("Status")
+        t.expect("runner version: ")
+        t.type("b")
+        self.manager_quit(t)
+        self.wait_online(name)
+        self.job(name)
+
+    def manager_remove(self):
+        name = self.prefix + "m"
+        t = self.manager()
+        self.manager_runner(t, name)
+        t.pick("Remove from this computer")
+        t.answer("Also remove it from GitHub (unregister)? (Y/n): ", "")
+        while True:
+            seen = t.expect("Also delete the work folder", "Also delete the user", "unregister it on GitHub? (y/N): ")
+            if seen.endswith("(y/N): "):
+                break
+            t.expect("(y/N): ")
+            t.type("y")
+        t.type("y")
+        t.expect("Done.", timeout=900)
+        self.manager_quit(t)  # removal closed the runner's menu: back at the list
+        self.created.remove(name)
+        if any(s["record"]["request"]["name"] == name for s in self.json("runner", "list")):
+            raise Failed(f"{name} is still listed after removal")
+        if name in self.github_runners():
+            raise Failed(f"{name} is still registered on GitHub after removal")
+
+    def manager_boundaries(self):
+        # Scripts keep the plain commands: JSON out, no questions, unchanged exit codes.
+        if not isinstance(self.json("runner", "list"), list):
+            raise Failed("runner list is not a JSON list")
+        plan = self.json("runner", "add", "--url", f"https://github.com/{self.repo}", "--name", self.prefix + "z", "--dry-run")
+        if not plan.get("review"):
+            raise Failed("runner add --dry-run gave no review")
+        code, _ = self.run("manager", check=False)
+        if code != 2 or "interactive terminal" not in self.last:
+            raise Failed(f"manager without a terminal: exit {code}")
+        # Never elevated: run as root it refuses and changes nothing.
+        t = Terminal(self, "/usr/bin/sudo", "-n", self.cli, "manager")
+        t.expect("regular user", trouble=False)
+        if t.close() != 2:
+            raise Failed("the manager ran as root")
+        # Ctrl-C at a menu leaves; Ctrl-D (end of input) too.
+        t = self.manager()
+        t.expect(t.PROMPT)
+        os.write(t.fd, b"\x03")
+        if t.close() != 130:
+            raise Failed("Ctrl-C did not leave the manager")
+        t = self.manager()
+        t.expect(t.PROMPT)
+        os.write(t.fd, b"\x04")
+        t.expect("Bye.")
+        if t.close() != 0:
+            raise Failed("Ctrl-D did not leave the manager cleanly")
+
     def desktop_start(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import desktop_ui
@@ -972,8 +1180,8 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         if token:  # the first screen, with no runner and no account, offers both ways in
             ui.click("button", "Add runner with a token")
             ui.wait("radio", re.compile("^Paste a registration token"))
-        else:
-            ui.click("button", "Runners")
+        else:  # Runners on GitHub has its own Add runner; it opens the same wizard
+            ui.click("button", "Runners on GitHub")
             ui.click("button", "Add runner")
             ui.click("radio", "Use a saved account")
         ui.fill("Repository or organization URL", f"https://github.com/{self.repo}")
@@ -1097,10 +1305,12 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         self.github_version(name, PINNED)
         self.job(name)
 
-    def desktop_remove(self, name, token=False):
+    def desktop_remove(self, name, token=False, unregister=True):
         user = self.local(name)["record"]["request"]["user"]
         self.desktop_menu(name, "Remove…")
         self.ui.wait_text("Remove " + re.escape(name))
+        if not unregister:  # checked by default for a registered runner
+            self.ui.click("checkbox", "Also remove it from GitHub")
         if token:  # no account yet: the removal token path
             secret = self.api(f"repos/{self.repo}/actions/runners/remove-token", "POST")["token"]
             self.ui.fill("Removal token", secret, secret=True)
@@ -1113,8 +1323,10 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         self.created.remove(name)
         if any(s["record"]["request"]["name"] == name for s in self.json("runner", "list")):
             raise Failed(f"{name} is still listed after removal")
-        if name in self.github_runners():
+        if unregister and name in self.github_runners():
             raise Failed(f"{name} is still registered on GitHub after removal")
+        if not unregister and name not in self.github_runners():
+            raise Failed(f"{name} was unregistered although only local removal was chosen")
         if self.user_exists(user):
             raise Failed(f"the user {user} setup created is still there")
 
@@ -1131,7 +1343,25 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         name = self.prefix + "a"
         user = self.desktop_setup(name)
         self.job(name, expect_user=user)
-        self.desktop_remove(name)
+        self.desktop_remove(name, unregister=False)
+        self.desktop_delete_on_github(name)
+
+    def desktop_delete_on_github(self, name):
+        """Runners on GitHub → runner → Delete on GitHub, for a runner whose computer is gone."""
+        ui = self.ui
+        ui.click("button", "Runners on GitHub")
+        ui.click("button", "Enter target manually")
+        ui.fill("Owner/repository", self.repo)
+        ui.click("button", "List runners")
+        ui.click("button", name, timeout=120)
+        ui.click("button", "Delete on GitHub…")
+        ui.wait_text(re.escape(f"from repository {self.repo} on GitHub?"))
+        ui.click("button", "Delete runner")
+        deadline = time.monotonic() + 120
+        while name in self.github_runners():
+            if time.monotonic() > deadline:
+                raise Failed(f"{name} is still registered on GitHub after Delete on GitHub")
+            time.sleep(5)
 
     def desktop_stop(self):
         if getattr(self, "stop_prompts", None):
@@ -1157,6 +1387,11 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
         for name in list(self.created):
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
                      elevated=True, check=False)
+        # Registrations whose computer side is gone, e.g. after a failed Delete on GitHub step.
+        # The prefix is unique to this job, and GitHub may still show a just-stopped runner online.
+        for runner in self.api(f"repos/{self.repo}/actions/runners?per_page=100")["runners"]:
+            if re.fullmatch(re.escape(self.prefix) + "[a-z]", runner["name"]):
+                self.api(f"repos/{self.repo}/actions/runners/{runner['id']}", "DELETE")
         if self.account:
             self.run("account", "remove", self.account, check=False)
 
@@ -1170,7 +1405,7 @@ def main():
     parser.add_argument("--repo", required=True, help="OWNER/REPO with the probe workflow")
     parser.add_argument("--prefix", required=True, help="short unique runner name prefix")
     parser.add_argument("--evidence", required=True)
-    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared", "desktop", "operations"],
+    parser.add_argument("--suite", choices=["native", "recovery", "privilege", "shared", "desktop", "operations", "manager"],
                         default="native")
     parser.add_argument("--desktop", help="the installed Desktop app's executable (desktop suite)")
     args = parser.parse_args()
@@ -1186,7 +1421,7 @@ def main():
                 d.step("Logs and security controls", d.desktop_logs_and_controls)
                 d.step("Change the runner version and roll back", d.desktop_versions)
                 d.step("Remove with a removal token; folder permissions restored", d.desktop_remove_token_runner)
-            d.step("Add runner with a saved account, job, and removal", d.desktop_account_runner)
+            d.step("Add runner from Runners on GitHub with a saved account, job, local removal, Delete on GitHub", d.desktop_account_runner)
         ok = False
     else:
         ok = d.step("GitHub App account", d.add_account)
@@ -1224,6 +1459,11 @@ def main():
                 d.step("Bulk stop and start; monitoring alerts on stopped runners only", d.bulk_and_monitor)
                 d.step("Fleet: export plans unchanged; prune removes exactly the dropped runner", d.fleet)
                 d.step("Reconfigure takes the folder back exactly; removal", d.ops_removal)
+    elif ok and args.suite == "manager":
+        if d.step("Manager: add a repository runner with the saved account; a job runs on it", d.manager_add):
+            d.step("Manager: stop and start; a job runs again", d.manager_stop_start)
+            d.step("Manager: remove from this computer and unregister on GitHub", d.manager_remove)
+        d.step("Manager refuses scripts and root, leaves on Ctrl-C and Ctrl-D; CLI automation unchanged", d.manager_boundaries)
     elif ok:
         d.step("Folder grants, rootless Docker, outbound limit, exact restore", d.privileges)
     d.step("Cleanup", d.cleanup)

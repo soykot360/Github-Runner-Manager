@@ -211,6 +211,7 @@ test('a runner on GitHub can move groups and be deleted when its computer is gon
   await dialog.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(dialog.getByText('Moved to Production deployment runners')).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete on GitHub…' }).click();
+  await expect(dialog.getByText(/runner ID 100\) from organization organization-29 on GitHub\?/)).toBeVisible();
   await axe(page, 'remote runner dialog');
   await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
   await dialog.getByRole('button', { name: 'Delete runner' }).click();
@@ -338,4 +339,44 @@ test('changing the runner version reviews the release, needs consent on a busy r
   const back = page.getByRole('dialog', { name: 'Roll back linux-build-01' });
   await expect(back.getByText('2.338.2 → 2.340.0')).toBeVisible();
   expect(plans.at(-1)).toEqual(['linux-build-01', 'latest', true]);
+});
+
+test('token add stays account-free even with saved accounts', async ({ page }) => {
+  await mockBackend(page, { LocalRunners: () => [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner with a token' }).click();
+  await expect(page.getByRole('radio', { name: /Paste a registration token/ })).toBeChecked();
+});
+
+test('GitHub runners offers Add runner and retains the active account', async ({ app: page }) => {
+  await page.goto('/');
+  const active = '0a1b2c3d-0000-4000-8000-000000000002';
+  await page.getByLabel('GitHub account', { exact: true }).selectOption(active);
+  await openView(page, 'Runners on GitHub');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  await expect(page.getByRole('dialog').getByLabel('Account', { exact: true })).toHaveValue(active);
+});
+
+test('a saved account can prepare a JIT runner without starting it at boot', async ({ app: page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByText('Use just-in-time registration', { exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Use just-in-time registration' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Start when the computer starts' })).toBeDisabled();
+  await expect(dialog.getByRole('checkbox', { name: /Ephemeral/ })).not.toBeChecked();
+});
+
+test('a just-in-time runner can’t continue with a pasted token', async ({ page }) => {
+  const jit = { ...localRunners[1], record: { ...localRunners[1].record, request: { ...localRunners[1].record.request, jit: true, start_at_boot: false } } };
+  await mockBackend(page, { Accounts: () => [], LocalRunners: () => [jit] });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Finish setup…' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('This is a just-in-time runner')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Next' })).toBeDisabled();
 });

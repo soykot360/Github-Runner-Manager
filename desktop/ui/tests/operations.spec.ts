@@ -108,10 +108,88 @@ test('reconfigure starts from the runner’s settings and sends only the change'
   await page.getByRole('combobox', { name: 'Runner' }).selectOption('linux-build-01');
   await expect(page.getByRole('checkbox', { name: 'Start when the computer starts' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Custom labels (comma-separated)' }).fill('build, gpu');
-  await page.getByRole('button', { name: 'Reconfigure' }).click();
+  await page.getByRole('button', { name: 'Add folder' }).click();
+  const apply = page.getByRole('button', { name: 'Reconfigure' });
+  await expect(apply).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Folder 1' }).fill('/srv/data');
+  await apply.click();
   await expect.poll(() => calls.length).toBe(1);
   const [want, account, force] = calls[0] as [Record<string, unknown>, string, boolean];
-  expect(want).toMatchObject({ name: 'linux-build-01', user: 'ghr-linux-build-01', labels: ['build', 'gpu'], start_at_boot: true, outbound: '' });
+  expect(want).toMatchObject({ name: 'linux-build-01', user: 'ghr-linux-build-01', labels: ['build', 'gpu'], start_at_boot: true, outbound: '', folders: [{ path: '/srv/data', access: 'read' }] });
   expect([account, force]).toEqual(['0a1b2c3d-0000-4000-8000-000000000001', false]);
   await expect(page.getByText('linux-build-01 was reconfigured.')).toBeVisible();
+});
+
+test('clone without an account asks for a one-time registration token and the CLI’s user choice', async ({ page }) => {
+  const added: unknown[][] = [];
+  const source = localRunners[0].record.request;
+  await mockBackend(page, {
+    Accounts: () => [],
+    CloneRunnerRequest: ([, name]) => ({ ...source, name, user: 'ghr-' + String(name) }),
+    AddRunner: (args) => { added.push(args); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await page.getByRole('tab', { name: 'Runners' }).click();
+  await page.getByRole('combobox', { name: 'Runner' }).selectOption('linux-build-01');
+  await page.getByRole('textbox', { name: 'New runner name' }).fill('linux-build-02');
+  await page.getByRole('textbox', { name: 'Run the clone as this user (optional)' }).fill('builder');
+  await page.getByRole('button', { name: 'Review clone' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clone linux-build-01 as linux-build-02' });
+  await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await dialog.getByLabel('Registration token').fill('  AAAATESTTOKEN  ');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => added.length).toBe(1);
+  const [request, account, token] = added[0] as [Record<string, unknown>, string, string];
+  expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder' });
+  expect([account, token]).toEqual(['', 'AAAATESTTOKEN']);
+});
+
+test('adopting a busy runner needs consent and sends the chosen user, profile and Docker', async ({ page }) => {
+  const added: unknown[][] = [];
+  const found = { ...localRunners[0].record.request, name: 'hand-made', user: 'ghr-hand-made', create_user: true, adopt_from: '/opt/actions-runner' };
+  await mockBackend(page, {
+    AdoptRunnerRequest: () => ({ request: found, busy: true, checked: true }),
+    AddRunner: (args) => { added.push(args); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await page.getByRole('tab', { name: 'Runners' }).click();
+  await page.getByRole('textbox', { name: 'Runner folder (absolute path)' }).fill('/opt/actions-runner');
+  await page.getByRole('textbox', { name: 'Run it as this existing user (optional)' }).fill('builder');
+  await page.getByRole('combobox', { name: 'Profile' }).selectOption('standard');
+  await page.getByText('Let jobs use rootless Docker', { exact: true }).click();
+  await page.getByRole('button', { name: 'Review adoption' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Adopt hand-made' });
+  await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  await dialog.getByText('Cancel the running job and adopt now', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => added.length).toBe(1);
+  expect(added[0][0]).toMatchObject({ name: 'hand-made', user: 'builder', create_user: false, profile: 'standard', docker: true, docker_rootful: false });
+  expect(added[0][2]).toBe('');
+});
+
+test('runner libraries are listed first and installed only after confirmation', async ({ page }) => {
+  let installs = 0;
+  let missing = ['acl', 'libicu'];
+  await mockBackend(page, {
+    HostHealth: () => ({ ...health, alerts: [] }),
+    RunnerDependencies: () => missing,
+    InstallRunnerDependencies: () => { installs++; missing = []; return 'Installed [acl libicu]'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Operations');
+  await page.getByRole('button', { name: 'Check runner libraries' }).click();
+  await expect(page.getByRole('table', { name: 'Missing runner libraries' })).toContainText('libicu');
+  await page.getByRole('button', { name: 'Install missing libraries…' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Install runner libraries?' });
+  await expect(dialog).toContainText('acl, libicu');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(installs).toBe(0);
+  await page.getByRole('button', { name: 'Install missing libraries…' }).click();
+  dialog = page.getByRole('dialog', { name: 'Install runner libraries?' });
+  await dialog.getByRole('button', { name: 'Install' }).click();
+  await expect(page.getByText('Installed [acl libicu]')).toBeVisible();
+  await expect(page.getByText('All runner libraries are present')).toBeVisible();
+  expect(installs).toBe(1);
 });

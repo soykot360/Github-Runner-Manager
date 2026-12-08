@@ -23,7 +23,7 @@ It runs on Ubuntu 26.04 (x64, ARM64), Windows Server 2025, Windows 11 ARM64,
 macOS 26 (Apple Silicon, Intel) and Fedora 45 (x64, ARM64). GitHub has no
 Fedora machines, so `.github/acceptance/fedora-host.sh` boots a disposable
 Fedora 45 container running systemd on Ubuntu, installs the CLI RPM with `dnf`
-and runs the same steps in it as an unprivileged user with sudo. Four more jobs
+and runs the same steps in it as an unprivileged user with sudo. Five more jobs
 run on Ubuntu 26.04 x64; *Recovery and upgrades* also runs on macOS 26 (Apple
 Silicon and Intel), Windows Server 2025, Windows 11 ARM64 and Fedora 45 x64:
 
@@ -33,6 +33,7 @@ Silicon and Intel), Windows Server 2025, Windows 11 ARM64 and Fedora 45 x64:
 | Privilege and permissions | A job can read a `--read` folder but not write it, write a `--write` folder, cannot read an ungranted folder, runs rootless Docker with container root mapped to an unprivileged user, and reaches HTTPS but not SSH with `--outbound web`, from the job and from inside a rootless container; after removal every folder's ACL is exactly as before (including an entry another tool set) and no firewall table is left |
 | Shared restricted user | Two runners run as one restricted user, one with write and one with read access to the same folder, both with rootless Docker and `--outbound web`; each job runs as that user with only its own access, cannot read an ungranted folder and cannot use sudo; SSH and SFTP with a valid key for the user are refused and sshd logs the manager's `DenyGroups` policy as the reason; an encrypted `backup runners` file does not reveal runner, user or folder names; with the peer's journal made unreadable, removing the other runner is refused and changes nothing, and after the damaged journal is set aside `backup restore-runners` brings it back; removing one runner leaves the user, folder access, Docker and policies the other's next job needs; removing the last restores every ACL exactly, deletes the user and leaves no SSH policy or firewall table |
 | Roles, audit and fleet operations | `access grant` writes a sudoers rule that `visudo` accepts, for the operator and not the viewer; a second person with the operator role restarts a runner they did not set up (typing their own password at sudo's prompt) but cannot grant themselves a role; a viewer cannot stop it; the audit trail names both, `audit verify` passes, fails after one entry is edited and passes once it is restored; after `access revoke` the operator is refused; `backup rotate-key` keeps the account working; `runner reconfigure --read` grants a folder in place (proved by a job) and `--no-folders` restores its ACL exactly; `runner clone` gets its own user and the source's folders and runs a job; `runner bulk stop` stops both and `monitor --fail-on-alert` fails naming them, `bulk start --all` brings them back online with no alert; `fleet export` plans as unchanged, and dropping the clone with `prune` plans and applies exactly its removal: the service is gone and GitHub no longer lists it, while its user and workspace stay as with a plain `runner remove` |
+| Interactive CLI Manager | `ghrunner manager` runs in a real pseudo-terminal (60 columns) and is answered as a person types: with the saved App account it adds a repository runner through the Add a runner questions and its review, a job runs on it as the runner user; from Runners on this computer it stops and starts the runner (the service state follows each step) and another job runs; *Remove from this computer* unregisters it and deletes the work folder and user setup created, and neither `runner list` nor GitHub lists it afterwards. Without a terminal `ghrunner manager` exits 2, under `sudo` it refuses to run, Ctrl-C at a menu exits 130 and Ctrl-D leaves cleanly; `runner list` still prints JSON and `runner add --dry-run` still prints its review without asking |
 
 ## Desktop click-through
 
@@ -53,7 +54,7 @@ native backend:
 | Logs and security controls | The Logs dialog shows runner diagnostics and nothing shaped like a token; Security controls opens for the runner |
 | Change the runner version and roll back | Switch to another official version and roll back from the menu; GitHub reports each version; a job runs |
 | Remove with a removal token | Remove, with a pasted removal token, the work folder and the user: gone locally and from GitHub, the user deleted, both folders' ACLs exactly as before |
-| Add runner with a saved account | A GitHub App account saved with the CLI (the app reads the same profile store) is preselected; setup, a job, and removal through that account |
+| Add runner with a saved account | Opened from Runners on GitHub → Add runner. A GitHub App account saved with the CLI (the app reads the same profile store) is preselected; setup and a job; Remove… with *Also remove it from GitHub* cleared removes it locally and leaves it registered; Runners on GitHub → the runner → Delete on GitHub removes the registration |
 
 Administrator authorization is the platform's own: on Linux the app runs
 `pkexec`, which a polkit rule approves for the test account, as an

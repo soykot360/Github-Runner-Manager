@@ -1,3 +1,51 @@
+## GitHub Runner Manager 0.1.0-beta.5
+
+This is the first beta that sets up and removes self-hosted runners. Desktop
+and CLI register repository and organization runners on github.com with a
+pasted registration token or a saved account, run each one as a dedicated
+restricted user, and manage, repair, update and remove it again.
+
+Desktop fixes and additions in this beta:
+
+- **Add runner** is on both Runners and Runners on GitHub. *Add runner with a
+  token* opens token mode even when accounts are saved, and saved-account
+  setup starts with the account chosen in the top bar.
+- Add runner can create a just-in-time runner with a saved account; start at
+  boot and ephemeral are turned off for it, and a JIT runner can't continue
+  with a pasted token.
+- Operations › Runners edits extra read-only and read/write folders in place,
+  and turning Docker off also drops rootful mode.
+- Recent jobs is off for organization runners, and an unfinished runner on a
+  host this version no longer manages can't be resumed; it can still be
+  removed from this computer.
+- Removal is easy to find and confirmed first: Runners → Actions → Remove…
+  separates removing from this computer from unregistering on GitHub, and
+  Runners on GitHub → runner → Delete on GitHub… names the runner ID and the
+  repository or organization it is deleted from.
+- Clone works without a saved account: the review asks for a registration
+  token, used once and never saved, and can run the clone as another user.
+  Clone and adopt now open their review (before, the review never appeared).
+- Adopt offers the existing user, profile and rootless Docker choices of
+  `ghrunner runner adopt`, and a busy runner needs explicit consent to cancel
+  its job.
+- Operations › Health › *Runner libraries* lists the missing runtime packages
+  and installs them only after confirmation and OS authorization.
+
+New in the CLI: **`ghrunner manager`**, a keyboard-driven terminal interface
+for accounts, adding runners (with a saved account or a registration token),
+runners on this computer and on GitHub, and operations. It runs the same
+commands as the CLI, shows each change's review first, reads tokens without
+echo, works over `ssh -t` and never runs elevated: each change asks for
+administrator approval on its own. `ghrunner runner deps --dry-run` lists the
+missing runner libraries. Existing commands, flags, JSON output and exit codes
+are unchanged.
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
 ## GitHub Runner Manager: github.com runners only, redesigned Desktop
 
 **Changed:** the application now manages repository and organization runners

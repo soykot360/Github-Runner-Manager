@@ -74,11 +74,11 @@ SSO and organization approval failures are reported with GitHub's hint.
 
 | Area | Operation | Desktop | CLI | Credential | Linux | macOS | Windows | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Add | Registration-token path, no account | Runners → Add runner → *Paste a registration token*; Accounts empty state | `ghrunner runner add --url URL --registration-token-stdin` | Registration token | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), Go, UI |
-| Add | Account path, searchable targets, default account preselected | Add runner → *Use a saved account* | `ghrunner [--account ID] runner add --url URL` | Account | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), UI |
+| Add | Registration-token path, no account | Runners → Add runner → *Paste a registration token*; *Add runner with a token* (empty Runners page and Accounts) opens this mode even when accounts are saved | `ghrunner runner add --url URL --registration-token-stdin` | Registration token | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), Go, UI |
+| Add | Account path, searchable targets, the account chosen in the top bar preselected | Runners → Add runner, or Runners on GitHub → Add runner → *Use a saved account* | `ghrunner [--account ID] runner add --url URL` | Account | Yes | Yes | Yes (1) | Live (Ubuntu, Fedora, macOS, Windows; x64 and ARM64), UI |
 | Add | Organization target, runner group | Add runner, group list from the account | `--url https://github.com/ORG --group NAME` | Either | Yes | Yes | Yes (1) | Live (organization runner on every acceptance host), Go, UI |
 | Add | Name, labels, workspace, ephemeral, no auto-update, start at boot | Runner settings step | `--name --labels --workspace --ephemeral --disable-update --no-start-at-boot` | — | Yes | Yes | Yes (1) | Live, Go, UI |
-| Add | JIT configuration | Operations › Runners (serve jobs) | `ghrunner runner add --jit`, `ghrunner runner jit NAME [--jobs N]` | Account | Yes | Yes | Yes | Live (2) |
+| Add | JIT configuration | Add runner → *Use a saved account* → *Use just-in-time registration* (start at boot and ephemeral are off); Operations › Runners › *Serve jobs just in time* | `ghrunner runner add --jit`, `ghrunner runner jit NAME [--jobs N]` | Account | Yes | Yes | Yes | Live (2) |
 | Add | Review and dry run (no token, no change) | Review step | `--dry-run` | None | Yes | Yes | Yes | Live, Go, UI, CI smoke |
 | Users | New dedicated non-admin user (default) | User and permissions step | `--create-user NAME` (default `ghr-NAME`) | OS authorization | `useradd --system`, no shell, locked password | Hidden account, own group | Yes (1) | Live on every acceptance host, Live R |
 | Users | Existing non-admin user (admins, your own account, login shells, usable passwords and sudo rules refused for the restricted profile) | User and permissions step | `--existing-user NAME` | OS authorization | Yes | Yes | Yes (1) | Live, Live R, Go |
@@ -92,11 +92,11 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Folders | Existing ACLs kept: prior entries and masks saved before the first change and restored on removal; a grant that would widen a masked entry is refused | — | — | OS authorization | Yes | Top folder only (7) | Yes (1) | Live R (byte-identical after refusal and after removal), Go |
 | Docker | Rootless Docker (default when Docker is on): the user's own daemon, set up, verified and removed by the manager | *Docker for jobs: Rootless* | `--docker` | OS authorization | Docker CE rootless extras, subordinate IDs, linger | No (3) | No (3) | Live R (`docker run`, container job, service container) |
 | Docker | Rootful Docker (`docker` group): standard profile only, with explicit consent and risk shown | *Docker for jobs: Rootful* | `--profile standard --docker-rootful` | OS authorization | `docker` group, verified, revoked on removal | No (3) | No (3) | Live (earlier build), Go |
-| Dependencies | Detect and install runtime libraries from apt | Review lists them; installed during setup | Automatic in `runner add`; `ghrunner runner deps` | OS authorization | apt hosts | None needed | Yes (1) | Live (libicu, acl) |
+| Dependencies | Detect and install runtime libraries from apt, during setup or on their own (the standalone check lists missing packages first and installs after confirmation and OS authorization) | Add runner review lists them and setup installs them; Operations › Health › *Runner libraries*: Check, then Install missing libraries… | Automatic in `runner add`; `ghrunner runner deps` | OS authorization | apt hosts | None needed | Yes (1) | Live (libicu, acl) |
 | Setup | Progress, cancel, retry from the failed step, idempotent | Progress view: Stop after this step, Retry | Ctrl+C; rerun the same command (exit code 3) | Token only if not yet registered | Yes | Yes | Yes (1) | Live (interrupt + retry; also macOS 26 and Windows Server 2025, recovery jobs), Go, UI |
 | Inventory | Runners set up on this computer | Runners → On this computer | `ghrunner runner list [--github]` | None; account for GitHub state | Yes | Yes | Yes | Live, UI |
 | Inventory | Runners on GitHub | Runners → On GitHub | `ghrunner runners SCOPE TARGET` | Account | Yes | Yes | Yes | Earlier releases, UI |
-| Inventory | Adopt an existing installation | Operations › Runners | `ghrunner runner adopt FOLDER` | OS authorization | Yes | Yes | Yes | Live on Ubuntu (4) |
+| Inventory | Adopt an existing installation | Operations › Runners › *Adopt a runner set up by hand* | `ghrunner runner adopt FOLDER` | OS authorization | Yes | Yes | Yes | Live on Ubuntu (4) |
 | States | Running/stopped, starts at boot or not, GitHub online/offline/busy as separate columns | Runner table | `runner list --github` | Account for GitHub state | Yes | Yes | Yes (1) | Live, UI |
 | Service | Start, stop, restart (busy guard asks before cancelling a job) | Runner actions | `ghrunner runner start\|stop\|restart NAME [--force]` | OS authorization | systemd | LaunchDaemon | Yes (1) | Live (busy guard during a real job), Go, UI |
 | Service | Start at boot on or off | Runner actions | `ghrunner runner enable\|disable NAME` | OS authorization | systemd | launchd | Yes (1) | Live |
@@ -104,15 +104,15 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Labels | Replace custom labels; built-in labels kept | Runner actions → Edit labels | `ghrunner runner labels SCOPE TARGET RUNNER_ID LABEL...` | Account | Yes | Yes | Yes | Live, Go |
 | Groups | Move a runner between groups | GitHub runner details → Move to runner group | `ghrunner groups add-runner\|remove-runner SCOPE TARGET GROUP_ID RUNNER_ID` | Account | Yes | Yes | Yes | Go, UI |
 | Groups | Repository access of a selected-repositories group | Runner groups → group → Allow or Remove repository | `ghrunner groups allow-repo\|deny-repo ORG GROUP_ID OWNER/REPO` | Account | Yes | Yes | Yes | Go, UI |
-| Reconfigure | Shared folders, Docker, start at boot, outbound limit, labels and group change in place; what is no longer asked for is undone as removal undoes it; user, workspace, profile and registration settings are refused (clone instead) | Operations › Runners | `ghrunner runner reconfigure NAME [--read P] [--write P] [--no-folders] [--docker=BOOL] [--start-at-boot=BOOL] [--outbound any\|web] [--labels L] [--group G] [--dry-run]` | OS authorization; account for labels and group | Yes | Yes | Yes | Go (grant and Docker undo, refusal, clean removal after); Playwright with a mocked backend |
-| Clone | New runner with a managed runner's settings, its own workspace and (for a dedicated user) its own user | Operations › Runners | `ghrunner runner clone SOURCE --name NEW [--user U] [--dry-run]` | Same as add | Yes | Yes | Yes | Go |
-| Adopt | Take over a runner set up by hand: keeps its registration, labels and history; moves .runner/.credentials into a managed install for a restricted user; removes the svc.sh/config.cmd service; deletes the old registration files | Operations › Runners | `ghrunner runner adopt FOLDER [--user U] [--offline] [--dry-run]` | OS authorization; account for labels and busy check (optional) | systemd unit | LaunchAgent of the folder owner | SCM service (the runner key is machine-scope DPAPI, so it survives the change of service account) | Go (no re-registration, work folder repointed, old files removed, links refused); live on Ubuntu, macOS 26 and Windows Server 2025 (recovery jobs; on Windows configured by the administrator, then run by the restricted service account) |
+| Reconfigure | Shared folders, Docker, start at boot, outbound limit, labels and group change in place; what is no longer asked for is undone as removal undoes it; turning Docker off also drops rootful mode; user, workspace, profile and registration settings are refused (clone instead) | Operations › Runners › *Reconfigure in place* (labels, group, start at boot, Docker, outbound, *Extra folders the runner can use*: add, edit read-only or read/write, remove) | `ghrunner runner reconfigure NAME [--read P] [--write P] [--no-folders] [--docker=BOOL] [--start-at-boot=BOOL] [--outbound any\|web] [--labels L] [--group G] [--dry-run]` | OS authorization; account for labels and group | Yes | Yes | Yes | Go (grant and Docker undo, refusal, clean removal after); Playwright with a mocked backend |
+| Clone | New runner with a managed runner's settings, its own workspace and (for a dedicated user) its own user | Operations › Runners › *Clone*: name, optional user, review; with no account chosen the review asks for a registration token (used once, not saved); a JIT source needs an account | `ghrunner runner clone SOURCE --name NEW [--user U] [--registration-token-stdin] [--dry-run]` | Same as add | Yes | Yes | Yes | Go; Playwright (token and user sent, Apply disabled without a token) |
+| Adopt | Take over a runner set up by hand: keeps its registration, labels and history; moves .runner/.credentials into a managed install for a restricted user; removes the svc.sh/config.cmd service; deletes the old registration files | Operations › Runners › *Adopt a runner set up by hand*: folder, existing user, profile, rootless Docker, review; with an account it reads labels and the busy state (without one it runs offline and says so); a busy runner needs *Cancel the running job and adopt now* | `ghrunner runner adopt FOLDER [--user U] [--profile P] [--docker] [--offline] [--force] [--dry-run]` | OS authorization; account for labels and busy check (optional) | systemd unit | LaunchAgent of the folder owner | SCM service (the runner key is machine-scope DPAPI, so it survives the change of service account) | Go (no re-registration, work folder repointed, old files removed, links refused); live on Ubuntu, macOS 26 and Windows Server 2025 (recovery jobs; on Windows configured by the administrator, then run by the restricted service account) |
 | Updates | Upstream automatic runner updates (default) | On unless *Turn off automatic updates* | default; `--disable-update` | — | Yes | Yes | Yes (1) | Live (installed 2.338.2, GitHub reports version) |
 | JIT | A managed install with no standing registration; the supervisor registers a single-use runner per job (generate-jitconfig), places it in the install, starts the sandboxed service, waits until GitHub removes it after the job; interrupt stops the service and removes an unused registration | Operations › Runners (serve jobs) | `ghrunner runner add --jit ...`, `ghrunner runner jit NAME [--jobs N]` | Account (Administration or organization self-hosted runners write); one OS authorization per run | Yes | Yes | Yes | Go (fresh registration per job, unexpected files refused, cancel cleanup); Live (one job on every acceptance host) |
 | Updates | Manager-controlled version: install a chosen or the latest official version beside the current one, switch while stopped (busy guard), keep the replaced version, roll back | Runner actions → Change runner version…, Roll back to … | `ghrunner runner update NAME [--version V\|latest] [--force] [--dry-run]`, `ghrunner runner rollback NAME` | OS authorization; none for the release lookup | Yes | Yes | Yes (1) | Go (swap, rollback, busy refusal, registration kept), UI; live on Ubuntu (recovery job) and on all six desktop platforms (Desktop click-through) |
 | Repair | Reinstall service, reapply user, folder, Docker, login and outbound settings, recheck; never restarts other runners | Runner actions → Repair; *Finish setup* for unfinished runners | `ghrunner runner repair NAME [--dry-run] [--force]` | OS authorization | Yes | Yes | Yes (1) | Live (deleted unit and stripped ACL restored), Live R (peer job unaffected); live on macOS 26 and Windows Server 2025 (deleted launchd daemon or SCM service restored, recovery jobs) |
 | Jobs | Busy guard: repair, stop, restart and removal refuse while a job runs or when it can't be told; force is explicit | Confirmation dialog | exit 1 without `--force`; `--dry-run` shows *Running job* | — | Yes | Yes | Yes (1) | Live R, Go, UI |
-| Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted | Runner actions → Stop, Don't start at boot, Remove… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | Yes (1) | Live (both credential paths), Go, UI |
+| Removal | Stop; Don't start at boot; Remove local; Unregister; delete work folder; delete user, as separate choices; only what setup created is deleted; a user or grant another runner still uses is kept | Runners → Actions → Stop, Don't start at boot, Remove…; runner details → Lifecycle → Remove from this computer… | `stop`, `disable`, `remove NAME [--unregister] [--delete-workspace] [--delete-user]` | Removal token or account for unregister | Yes | Yes | Yes (1) | Live (both credential paths), Go, UI |
 | Removal | Delete from GitHub when the computer is gone | GitHub runner details → Delete on GitHub | `ghrunner runner delete-remote SCOPE TARGET RUNNER_ID` | Account | Yes | Yes | Yes | Live, Go, UI |
 | Fleet plan/apply | A JSON or YAML fleet file (`fleet export` writes the current runners as one): a template (`defaults`) every runner starts from, per-runner overrides, optional `prune`; plan lists add, reconfigure in place, remove, unchanged and conflicts (changes that need a new setup); apply refuses a plan with conflicts before changing anything, then runs each step on its own and reports each result | Operations › Fleet | `ghrunner fleet plan\|apply FILE`, `ghrunner fleet export` | Account (tokens, labels, groups, unregistering); OS authorization per step | Yes | Yes | Yes | Go (template merge, unknown fields refused, plan actions, conflict refusal); live on Ubuntu (operations job: export plans unchanged, prune removes exactly the dropped runner); Playwright with a mocked backend |
 | Bulk actions | Start, stop, restart, enable, disable, repair or update several runners (or `--all`) under one authorization; each operation is checked against roles and ownership and audited on its own; one failure does not stop the rest | Operations › Health | `ghrunner runner bulk ACTION NAME... \| --all [--dry-run]` | OS authorization once | Yes | Yes | Yes | Go (per-operation authorization and audit, nested batches refused); live on Ubuntu (operations job: bulk stop and start); Playwright with a mocked backend |
@@ -123,7 +123,7 @@ SSO and organization approval failures are reported with GitHub's hint.
 | Audit | Hash-chained trail of every helper change and refusal (who, when, what, result); verify detects edited, missing or reordered entries; export as JSON Lines | Operations › Audit and roles | `ghrunner audit list\|verify\|export FILE` | OS authorization (administrators, admin or auditor role) | Yes | Yes | Yes | Go (chain, tamper detection, refusals recorded) |
 | State backup | Runner journals (settings, created resources), roles, saved folder permissions and recorded OS rights; encrypted and authenticated (Argon2id, AES-256-GCM), at most 8 MiB; every entry validated before anything is applied; restore only fills in missing journals for runners still installed whose owner is here; version 1 (checksummed) files still read | Operations › Audit and roles › Back up / Restore runner state | `ghrunner backup runners FILE`, `ghrunner backup restore-runners FILE` | OS authorization (administrators, admin role) | Yes | Yes | Yes | Go (round trip, wrong passphrase, tampering, null and invalid entries, version 1 migration, interrupted restore, restore then exact ACL cleanup, helper transport limit); Playwright (Desktop dialog) |
 | Roles | admin, operator, auditor, viewer for OS users or groups, enforced by the helper; without a role people manage only their own runners; non-administrators get a sudo rule for the helper alone | Operations › Audit and roles | `ghrunner access list\|grant\|revoke ROLE --user U\|--group G` | OS authorization | sudoers.d rule checked by visudo | sudoers.d rule | Administrators only | Go (scoping, refusals), visudo syntax |
-| Jobs | Recent jobs a runner ran in a repository | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
+| Jobs | Recent jobs a runner ran in a repository (repository runners only; off for organization runners) | Runner actions → Recent jobs | `ghrunner runner jobs OWNER/REPO NAME` | Account | Yes | Yes | Yes | Live, Go |
 
 CLI commands print JSON on success. Exit codes: 0 success, 1 failure, 2 invalid
 request (nothing changed), 3 setup or removal stopped partway (run the same
@@ -134,16 +134,79 @@ Commands that change runners, GitHub settings or roles have `--dry-run`
 (`fleet apply` previews with `fleet plan`; `runner jit` serves jobs and has
 none). Account, profile backup and application update commands do not. Commands that work out
 a plan (runner add, clone, adopt, reconfigure, remove, update, control, bulk,
-toolchains, `fleet plan`) show it; commands that send exactly what they are
-given (groups, labels, delete-remote, deps, workflow, access, restore-runners,
+toolchains, `fleet plan`) show it, and `runner deps --dry-run` lists the
+missing libraries; commands that send exactly what they are
+given (groups, labels, delete-remote, workflow, access, restore-runners,
 rotate-key) show the request and send nothing. Shell completion
 (`ghrunner completion bash|zsh|fish|powershell`) completes commands, flags,
 managed runner names and toolchain names.
 
-Desktop and CLI differences: CSV output, `--watch` and `--fail-on-alert` for
-monitoring, `doctor` and completion are CLI only, because they serve scripts
-and terminals. The
-Desktop shows the same operations as the CLI; it has no feature the CLI lacks.
+Desktop and CLI differences: CSV and JSON output, exit codes, `--watch` and
+`--fail-on-alert` for monitoring, `--dry-run` on commands that send exactly
+what they are given, `doctor` and shell completion are CLI only, because they
+serve scripts and terminals. Desktop shows the same reviews in its dialogs
+before anything changes. Every other operation above has a Desktop control at
+the path given; Desktop has no feature the CLI lacks.
+
+## Interactive CLI Manager
+
+`ghrunner manager` is a menu-driven terminal interface for the same work. It
+runs each CLI command in-process with the person's answers, so validation,
+reviews, exit codes, the privileged helper and the audit trail are the CLI's.
+It needs an interactive terminal (it also works over `ssh -t`), refuses to
+run as root or as an elevated administrator, and asks for administrator
+approval per change, as the CLI does. Numbers choose, `/text` searches a list,
+`b` goes back, `q` quits; in a question Enter keeps the default, `:b` returns
+to the previous step and `:c` cancels the task. Ctrl-C stops a running action
+after its current step and otherwise leaves; Ctrl-D leaves. Tokens and
+passphrases are read without echo after the review and go to the command on
+standard input, never as arguments. Every change shows the command's
+`--dry-run` review first (or, for commands without one, the command line) and
+needs a *y*; a review that reports a running job asks separately before adding
+`--force`. Scripts keep using the plain commands; nothing about their flags,
+JSON or exit codes changed.
+
+| Area | Desktop | CLI Manager | CLI |
+| --- | --- | --- | --- |
+| Account for the session | The account chosen in the top bar | Accounts › an account › *Use for this session* (the default or only account is chosen at start) | `--account ID` |
+| Connect accounts | Accounts | Accounts › *Add a personal access token*, *Connect a GitHub CLI session*, *Add a GitHub App installation* | `account add`, `account connect-gh`, `account app-installations`, `account add-app` |
+| Manage accounts | Accounts | Accounts › an account › Make it the default, Verify, Check access, Rename, Replace its token or App key, Remove | `account default\|verify\|check-access\|rename\|rotate\|rotate-app-key\|remove` |
+| Account settings backup | Accounts | Accounts › *Back up or restore account settings* | `backup create\|restore\|rotate-key` |
+| Add a runner | Runners → Add runner, or Runners on GitHub → Add runner | Home or Runners on this computer › *Add a runner*; Runners on GitHub › *Add a runner here*: credential (saved account or token pasted after the review), target (my repositories or organizations, or a URL), name, labels, group, just-in-time, boot, ephemeral, auto-update, new or existing user, profile, work folder, extra folders, Docker, outbound filter, review | `runner add` |
+| Local runners | Runners (runner table) | Runners on this computer: each with scope, target, running or stopped, boot policy, GitHub online/busy (with an account) and problems | `runner list [--github]` |
+| Control | Runner actions | Runner › Start, Stop, Restart, Start at boot, Don't start at boot | `runner start\|stop\|restart\|enable\|disable` |
+| Repair, finish setup | Runner actions → Repair; *Finish setup* | Runner › Repair, or Finish setup for an unfinished runner | `runner repair`; `runner add` again |
+| Version | Runner actions → Change runner version…, Roll back to … | Runner › Change runner version, Roll back version | `runner update`, `runner rollback` |
+| Reconfigure | Operations › Runners › *Reconfigure in place* | Runner › Reconfigure: labels, group, boot, Docker, outbound, extra folders | `runner reconfigure` |
+| Clone, adopt | Operations › Runners › *Clone*, *Adopt a runner set up by hand* | Runner › Clone (account or token, optional user); Runners on this computer › *Adopt a runner folder* (user, profile, Docker; offline without an account) | `runner clone`, `runner adopt` |
+| Just-in-time jobs | Operations › Runners › *Serve jobs just in time* | Runner › *Serve just-in-time jobs* | `runner jit` |
+| Logs, jobs, labels | Runner actions → Logs, Recent jobs, Edit labels | Runner › Logs, Recent jobs, Edit labels | `runner logs`, `runner jobs`, `runner labels` |
+| Remove from this computer | Runners → Actions → Remove (*Also remove it from GitHub*) | Runner › *Remove from this computer*: asks whether to unregister (removal token after the review when there is no account) and whether to delete the work folder and user setup created | `runner remove [--unregister] [--delete-workspace] [--delete-user]` |
+| Runners on GitHub | Runners on GitHub; Repositories; Organizations | Runners on GitHub: repository or organization, from my list or typed; each runner's OS, online/offline, busy | `runners SCOPE TARGET`, `repos`, `orgs` |
+| GitHub runner actions | GitHub runner details → Edit labels, Move to runner group, Delete on GitHub | Details, Recent jobs, Edit labels, Move to a runner group, Return to the default group, *Delete on GitHub* (unregister only; it names the runner, ID and target) | `runner inspect`, `runner jobs`, `runner labels`, `groups add-runner\|remove-runner`, `runner delete-remote` |
+| Group permissions | Runner groups → group → Allow or Remove repository | Runners on GitHub (organization) › *Runner groups and repository access* | `groups list\|allow-repo\|deny-repo` |
+| Health | Operations › Health | Operations › Health, Preflight, *Check this installation* | `monitor [--github]`, `preflight`, `version`, `database check`, `doctor` |
+| Runner libraries | Operations › Health › *Runner libraries* | Operations › *Runner libraries*: lists missing packages, installs after a *y* | `runner deps [--dry-run]` |
+| Several runners | Operations › Health | Operations › *Change several runners* | `runner bulk` |
+| Toolchains | Operations › Toolchains | Operations › Toolchains: installed, versions, install, update, pin, roll back, repair, remove | `toolchain list\|versions\|install\|update\|pin\|rollback\|repair\|remove` |
+| Fleet file | Operations › Fleet | Operations › Fleet file: export, plan, apply | `fleet export\|plan\|apply` |
+| Workflow runs | Operations › Workflows | Operations › Workflow runs: list, running, dispatch, cancel, re-run, re-run failed | `workflow runs\|dispatch\|cancel\|rerun` |
+| Audit and roles | Operations › Audit and roles | Operations › Audit trail and roles | `audit list\|verify\|export`, `access list\|grant\|revoke` |
+| Runner state backup | Operations › Audit and roles › Back up / Restore runner state | Operations › Runner state backup | `backup runners\|restore-runners` |
+| Runner packages | Runner packages | Operations › Runner packages | `runner package download\|stage` |
+| Application updates | Application updates | Operations › Application updates: check, preferences, channel and interval, download, verify, install | `update check\|preferences\|preferences set\|download\|verify\|install` |
+
+CLI only, by design: `completion` (shell scripts), `helper` (started by the
+CLI itself), `setup` (a printed guide; the manager's Accounts menu does the
+work), CSV output, `--watch` and `--fail-on-alert`. A Go test
+(`cmd/ghrunner/manager_test.go`) fails when a new command is neither in the
+manager nor on this list. Evidence: Go tests with a scripted terminal and a
+fake command runner (review before change, tokens after the review and only on
+standard input, consent before `--force`, back, cancel, search, end of input);
+live acceptance job *Interactive CLI Manager* drives the real binary in a
+pseudo-terminal on a disposable Ubuntu host: adds a runner with the saved
+account, a job runs, stop and start, another job, removal with unregister,
+then checks that it refuses scripts and root and leaves on Ctrl-C and Ctrl-D.
 
 ## Unsupported or limited
 

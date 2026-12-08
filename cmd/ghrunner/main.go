@@ -62,6 +62,7 @@ func command() *cobra.Command {
 		}},
 		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
 		setupCommand(),
+		managerCommand(),
 		accountCommand(&profile),
 		preflightCommand(),
 		monitorCommand(&profile),

@@ -197,6 +197,10 @@ func RunnerLogs(ctx context.Context, name string, lines int) (string, error) {
 	return res.Text, err
 }
 
+// Privileged reports whether this process already runs as root or as an
+// elevated administrator.
+func Privileged() bool { return privileged() }
+
 // InstallDependencies installs missing runner libraries from the system's
 // package sources.
 func InstallDependencies(ctx context.Context) (string, error) {

@@ -102,7 +102,7 @@ def stable_jobs():
             | {f"Recovery and upgrades ({host})" for host in ("macos-26", "macos-26-intel", "windows-2025", "windows-11-arm",
                                                               "fedora-45-amd64")}
             | {"Privilege and permissions", "Recovery and upgrades", "Shared restricted user",
-               "Roles, audit and fleet operations"})
+               "Roles, audit and fleet operations", "Interactive CLI Manager"})
 
 
 def evidence(version, build_id, codeql_id, acceptance_id, sha):
