@@ -1180,8 +1180,9 @@ Remove-Item -Recurse -Force $env:GHRM_BASE, (Join-Path $env:ProgramFiles 'GHRM s
             self.run("runner", "remove", name, "--unregister", "--delete-workspace", "--delete-user", "--force", "--yes",
                      elevated=True, check=False)
         # Registrations whose computer side is gone, e.g. after a failed Delete on GitHub step.
+        # The prefix is unique to this job, and GitHub may still show a just-stopped runner online.
         for runner in self.api(f"repos/{self.repo}/actions/runners?per_page=100")["runners"]:
-            if re.fullmatch(re.escape(self.prefix) + "[a-z]", runner["name"]) and runner["status"] == "offline":
+            if re.fullmatch(re.escape(self.prefix) + "[a-z]", runner["name"]):
                 self.api(f"repos/{self.repo}/actions/runners/{runner['id']}", "DELETE")
         if self.account:
             self.run("account", "remove", self.account, check=False)

@@ -172,7 +172,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   async function apply() {
     const value = request();
     if (!value || working) return;
-    const secret = token;
+    const secret = credential === 'token' ? token : ''; // an account requests its own token
     setToken('');
     setPage('progress');
     setSteps([]);
