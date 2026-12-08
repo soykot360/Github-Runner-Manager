@@ -19,7 +19,7 @@ var plainDryRun = map[string]bool{
 	"ghrunner backup restore-runners": true, "ghrunner backup rotate-key": true,
 	"ghrunner groups add-runner": true, "ghrunner groups remove-runner": true,
 	"ghrunner groups allow-repo": true, "ghrunner groups deny-repo": true,
-	"ghrunner runner delete-remote": true, "ghrunner runner labels": true, "ghrunner runner deps": true,
+	"ghrunner runner delete-remote": true, "ghrunner runner labels": true,
 	"ghrunner workflow cancel": true, "ghrunner workflow dispatch": true, "ghrunner workflow rerun": true,
 }
 

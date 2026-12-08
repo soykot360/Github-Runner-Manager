@@ -23,6 +23,17 @@ Use **Runner packages** to download or prepare the verified upstream archive.
 The CLI equivalents are `ghrunner runner package download DIRECTORY` and
 `ghrunner runner package stage DIRECTORY`.
 
+## Interactive CLI Manager
+
+`ghrunner manager` opens a keyboard-driven menu in the terminal for accounts,
+adding runners, runners on this computer and on GitHub, and operations. It
+works over `ssh -t`, never runs elevated (each change asks for administrator
+approval itself) and shows the review before every change. Type a number to
+choose, `/text` to search, `b` to go back and `q` to quit; in a question,
+Enter keeps the default, `:b` goes back a step and `:c` cancels. See the
+[capability matrix](runner-capabilities.md#interactive-cli-manager) for what
+each menu runs.
+
 ## Set up a runner on this computer
 
 The Desktop opens on **This computer → Runners**. Choose **Add runner**; with

@@ -134,8 +134,9 @@ Commands that change runners, GitHub settings or roles have `--dry-run`
 (`fleet apply` previews with `fleet plan`; `runner jit` serves jobs and has
 none). Account, profile backup and application update commands do not. Commands that work out
 a plan (runner add, clone, adopt, reconfigure, remove, update, control, bulk,
-toolchains, `fleet plan`) show it; commands that send exactly what they are
-given (groups, labels, delete-remote, deps, workflow, access, restore-runners,
+toolchains, `fleet plan`) show it, and `runner deps --dry-run` lists the
+missing libraries; commands that send exactly what they are
+given (groups, labels, delete-remote, workflow, access, restore-runners,
 rotate-key) show the request and send nothing. Shell completion
 (`ghrunner completion bash|zsh|fish|powershell`) completes commands, flags,
 managed runner names and toolchain names.
@@ -146,6 +147,66 @@ what they are given, `doctor` and shell completion are CLI only, because they
 serve scripts and terminals. Desktop shows the same reviews in its dialogs
 before anything changes. Every other operation above has a Desktop control at
 the path given; Desktop has no feature the CLI lacks.
+
+## Interactive CLI Manager
+
+`ghrunner manager` is a menu-driven terminal interface for the same work. It
+runs each CLI command in-process with the person's answers, so validation,
+reviews, exit codes, the privileged helper and the audit trail are the CLI's.
+It needs an interactive terminal (it also works over `ssh -t`), refuses to
+run as root or as an elevated administrator, and asks for administrator
+approval per change, as the CLI does. Numbers choose, `/text` searches a list,
+`b` goes back, `q` quits; in a question Enter keeps the default, `:b` returns
+to the previous step and `:c` cancels the task. Ctrl-C stops a running action
+after its current step and otherwise leaves; Ctrl-D leaves. Tokens and
+passphrases are read without echo after the review and go to the command on
+standard input, never as arguments. Every change shows the command's
+`--dry-run` review first (or, for commands without one, the command line) and
+needs a *y*; a review that reports a running job asks separately before adding
+`--force`. Scripts keep using the plain commands; nothing about their flags,
+JSON or exit codes changed.
+
+| Area | Desktop | CLI Manager | CLI |
+| --- | --- | --- | --- |
+| Account for the session | The account chosen in the top bar | Accounts › an account › *Use for this session* (the default or only account is chosen at start) | `--account ID` |
+| Connect accounts | Accounts | Accounts › *Add a personal access token*, *Connect a GitHub CLI session*, *Add a GitHub App installation* | `account add`, `account connect-gh`, `account app-installations`, `account add-app` |
+| Manage accounts | Accounts | Accounts › an account › Make it the default, Verify, Check access, Rename, Replace its token or App key, Remove | `account default\|verify\|check-access\|rename\|rotate\|rotate-app-key\|remove` |
+| Account settings backup | Accounts | Accounts › *Back up or restore account settings* | `backup create\|restore\|rotate-key` |
+| Add a runner | Runners → Add runner, or Runners on GitHub → Add runner | Home or Runners on this computer › *Add a runner*; Runners on GitHub › *Add a runner here*: credential (saved account or token pasted after the review), target (my repositories or organizations, or a URL), name, labels, group, just-in-time, boot, ephemeral, auto-update, new or existing user, profile, work folder, extra folders, Docker, outbound filter, review | `runner add` |
+| Local runners | Runners (runner table) | Runners on this computer: each with scope, target, running or stopped, boot policy, GitHub online/busy (with an account) and problems | `runner list [--github]` |
+| Control | Runner actions | Runner › Start, Stop, Restart, Start at boot, Don't start at boot | `runner start\|stop\|restart\|enable\|disable` |
+| Repair, finish setup | Runner actions → Repair; *Finish setup* | Runner › Repair, or Finish setup for an unfinished runner | `runner repair`; `runner add` again |
+| Version | Runner actions → Change runner version…, Roll back to … | Runner › Change runner version, Roll back version | `runner update`, `runner rollback` |
+| Reconfigure | Operations › Runners › *Reconfigure in place* | Runner › Reconfigure: labels, group, boot, Docker, outbound, extra folders | `runner reconfigure` |
+| Clone, adopt | Operations › Runners › *Clone*, *Adopt a runner set up by hand* | Runner › Clone (account or token, optional user); Runners on this computer › *Adopt a runner folder* (user, profile, Docker; offline without an account) | `runner clone`, `runner adopt` |
+| Just-in-time jobs | Operations › Runners › *Serve jobs just in time* | Runner › *Serve just-in-time jobs* | `runner jit` |
+| Logs, jobs, labels | Runner actions → Logs, Recent jobs, Edit labels | Runner › Logs, Recent jobs, Edit labels | `runner logs`, `runner jobs`, `runner labels` |
+| Remove from this computer | Runners → Actions → Remove (*Also remove it from GitHub*) | Runner › *Remove from this computer*: asks whether to unregister (removal token after the review when there is no account) and whether to delete the work folder and user setup created | `runner remove [--unregister] [--delete-workspace] [--delete-user]` |
+| Runners on GitHub | Runners on GitHub; Repositories; Organizations | Runners on GitHub: repository or organization, from my list or typed; each runner's OS, online/offline, busy | `runners SCOPE TARGET`, `repos`, `orgs` |
+| GitHub runner actions | GitHub runner details → Edit labels, Move to runner group, Delete on GitHub | Details, Recent jobs, Edit labels, Move to a runner group, Return to the default group, *Delete on GitHub* (unregister only; it names the runner, ID and target) | `runner inspect`, `runner jobs`, `runner labels`, `groups add-runner\|remove-runner`, `runner delete-remote` |
+| Group permissions | Runner groups → group → Allow or Remove repository | Runners on GitHub (organization) › *Runner groups and repository access* | `groups list\|allow-repo\|deny-repo` |
+| Health | Operations › Health | Operations › Health, Preflight, *Check this installation* | `monitor [--github]`, `preflight`, `version`, `database check`, `doctor` |
+| Runner libraries | Operations › Health › *Runner libraries* | Operations › *Runner libraries*: lists missing packages, installs after a *y* | `runner deps [--dry-run]` |
+| Several runners | Operations › Health | Operations › *Change several runners* | `runner bulk` |
+| Toolchains | Operations › Toolchains | Operations › Toolchains: installed, versions, install, update, pin, roll back, repair, remove | `toolchain list\|versions\|install\|update\|pin\|rollback\|repair\|remove` |
+| Fleet file | Operations › Fleet | Operations › Fleet file: export, plan, apply | `fleet export\|plan\|apply` |
+| Workflow runs | Operations › Workflows | Operations › Workflow runs: list, running, dispatch, cancel, re-run, re-run failed | `workflow runs\|dispatch\|cancel\|rerun` |
+| Audit and roles | Operations › Audit and roles | Operations › Audit trail and roles | `audit list\|verify\|export`, `access list\|grant\|revoke` |
+| Runner state backup | Operations › Audit and roles › Back up / Restore runner state | Operations › Runner state backup | `backup runners\|restore-runners` |
+| Runner packages | Runner packages | Operations › Runner packages | `runner package download\|stage` |
+| Application updates | Application updates | Operations › Application updates: check, preferences, channel and interval, download, verify, install | `update check\|preferences\|preferences set\|download\|verify\|install` |
+
+CLI only, by design: `completion` (shell scripts), `helper` (started by the
+CLI itself), `setup` (a printed guide; the manager's Accounts menu does the
+work), CSV output, `--watch` and `--fail-on-alert`. A Go test
+(`cmd/ghrunner/manager_test.go`) fails when a new command is neither in the
+manager nor on this list. Evidence: Go tests with a scripted terminal and a
+fake command runner (review before change, tokens after the review and only on
+standard input, consent before `--force`, back, cancel, search, end of input);
+live acceptance job *Interactive CLI Manager* drives the real binary in a
+pseudo-terminal on a disposable Ubuntu host: adds a runner with the saved
+account, a job runs, stop and start, another job, removal with unregister,
+then checks that it refuses scripts and root and leaves on Ctrl-C and Ctrl-D.
 
 ## Unsupported or limited
 

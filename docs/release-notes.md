@@ -31,6 +31,15 @@ Desktop fixes and additions in this beta:
 - Operations › Health › *Runner libraries* lists the missing runtime packages
   and installs them only after confirmation and OS authorization.
 
+New in the CLI: **`ghrunner manager`**, a keyboard-driven terminal interface
+for accounts, adding runners (with a saved account or a registration token),
+runners on this computer and on GitHub, and operations. It runs the same
+commands as the CLI, shows each change's review first, reads tokens without
+echo, works over `ssh -t` and never runs elevated: each change asks for
+administrator approval on its own. `ghrunner runner deps --dry-run` lists the
+missing runner libraries. Existing commands, flags, JSON output and exit codes
+are unchanged.
+
 Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
 Windows packages have no publicly trusted Authenticode signature. Verify the
 download with the published SHA-256 checksums and `gh attestation verify`,

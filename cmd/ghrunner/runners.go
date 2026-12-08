@@ -746,14 +746,23 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	rf.BoolVarP(&yes, "yes", "y", false, "Remove without asking")
 	rf.BoolVar(&removeDry, "dry-run", false, "Show what would be removed or kept, without changing anything or requesting a token")
 
+	var depsDry bool
 	deps := &cobra.Command{Use: "deps", Short: "Install libraries the runner needs from the system's package sources", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if depsDry {
+				missing, err := runners.NativeHost().MissingDependencies(nil)
+				if err != nil {
+					return err
+				}
+				return output(cmd, map[string]any{"dry_run": true, "missing": append([]string{}, missing...)})
+			}
 			text, err := runners.InstallDependencies(cmd.Context())
 			if err != nil {
 				return err
 			}
 			return output(cmd, map[string]string{"result": firstNonEmpty(text, "All runner libraries are present")})
 		}}
+	deps.Flags().BoolVar(&depsDry, "dry-run", false, "List the missing libraries without installing anything")
 
 	labels := &cobra.Command{Use: "labels SCOPE TARGET RUNNER_ID [LABEL...]", Short: "Replace a runner's custom labels on GitHub; built-in labels stay",
 		Args: cobra.MinimumNArgs(3), RunE: func(cmd *cobra.Command, args []string) error {
