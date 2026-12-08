@@ -67,6 +67,12 @@ smallest window.
 Stable releases no longer have an Enterprise acceptance job; every remaining
 acceptance job must pass for the exact commit.
 
+Rootless Docker keeps working after Ubuntu's latest dbus update, which
+installs dbus-broker: the runner user's session bus, like its Docker daemon,
+now always uses that user's own runtime folder, even on hosts that set XDG
+folders for every user (as GitHub's hosted images do). Run `ghrunner runner
+repair NAME` for a rootless Docker runner set up with an earlier version.
+
 Dependency updates: `golang.org/x/crypto` 0.60.0 and
 `github.com/sigstore/rekor-tiles/v2` 2.4.9 (with refreshed `genproto`
 modules), and the compatible Go module updates of #34.

@@ -376,6 +376,10 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 		}
 		done.SubIDs = r
 	}
+	// Before linger starts the user's systemd, so its bus and Docker start with these folders.
+	if out, err := pinUserDirs(ctx, a); err != nil {
+		return done, fmt.Errorf("could not configure rootless Docker for %s: %s", a.Name, failure(out, err))
+	}
 	if out, _ := command(ctx, "/usr/bin/loginctl", "show-user", a.Name, "-p", "Linger"); !strings.Contains(out, "Linger=yes") {
 		if _, err := command(ctx, "/usr/bin/loginctl", "enable-linger", a.Name); err != nil {
 			return done, err
@@ -391,11 +395,12 @@ func (linuxHost) EnableRootless(ctx context.Context, a Account) (RootlessState, 
 			return done, err
 		}
 	}
-	if out, err := pinDockerDirs(ctx, a); err != nil {
-		return done, fmt.Errorf("could not configure rootless Docker for %s: %s", a.Name, failure(out, err))
-	}
 	// Already set up for another runner of this user: leave its daemon, and the jobs using it, alone.
 	if !exists(filepath.Join(a.Home, ".config", "systemd", "user", "docker.service")) {
+		// A user manager that was already running reads the pinned folders only after a reload.
+		if out, err := runAs(ctx, a, a.Home, userBus(a), "/usr/bin/systemctl", "--user", "daemon-reload"); err != nil {
+			return done, fmt.Errorf("could not reload the user services of %s: %s", a.Name, tail(out, 4))
+		}
 		if out, err := runAs(ctx, a, a.Home, userBus(a), rootlessTool, "install"); err != nil {
 			return done, fmt.Errorf("Docker's rootless setup failed: %s", tail(out, 6))
 		}
@@ -422,9 +427,11 @@ func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessSt
 			errs = append(errs, fmt.Errorf("Docker's rootless uninstall failed: %s", tail(out, 4)))
 		}
 	}
-	if exists(dockerDropIn(a)) {
-		if out, err := runAs(ctx, a, a.Home, nil, "/bin/rm", "-f", "--", dockerDropIn(a)); err != nil {
-			errs = append(errs, fmt.Errorf("could not delete %s: %s", dockerDropIn(a), failure(out, err)))
+	for _, unit := range pinnedUnits {
+		if drop := userDropIn(a, unit); exists(drop) {
+			if out, err := runAs(ctx, a, a.Home, nil, "/bin/rm", "-f", "--", drop); err != nil {
+				errs = append(errs, fmt.Errorf("could not delete %s: %s", drop, failure(out, err)))
+			}
 		}
 	}
 	if data := filepath.Join(a.Home, ".local", "share", "docker"); exists(data) && exists("/usr/bin/rootlesskit") {
@@ -458,23 +465,34 @@ func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessSt
 	return errors.Join(errs...)
 }
 
-func dockerDropIn(a Account) string {
-	return filepath.Join(a.Home, ".config", "systemd", "user", "docker.service.d", "github-runner-manager.conf")
+// pinnedUnits are the user services that must use the user's own folders:
+// Docker, and the session bus runc reaches it through (dbus-daemon, or
+// dbus-broker, which Ubuntu's dbus updates install and which exits when its
+// runtime folder belongs to someone else).
+var pinnedUnits = []string{"docker.service", "dbus.service", "dbus-broker.service"}
+
+func userDropIn(a Account, unit string) string {
+	return filepath.Join(a.Home, ".config", "systemd", "user", unit+".d", "github-runner-manager.conf")
 }
 
-// pinDockerDirs makes the user's Docker daemon use only this user's folders.
-// systemd gives user services the XDG variables a host sets for everyone in
-// /etc/environment; GitHub's images point them at their own user, whose
-// daemon.json the runner's daemon would then read. Written as the user, in
-// the user's home, before Docker's setup starts the daemon.
-func pinDockerDirs(ctx context.Context, a Account) (string, error) {
+// pinUserDirs makes the user's Docker daemon and session bus use only this
+// user's folders. systemd gives user services the XDG variables a host sets
+// for everyone in /etc/environment; GitHub's images point them at their own
+// user, whose daemon.json and runtime folder the runner's services would then
+// use. Written as the user, in the user's home.
+func pinUserDirs(ctx context.Context, a Account) (string, error) {
 	if strings.ContainsAny(a.Home, "\"\\\n") {
 		return "", fmt.Errorf("the home folder %q cannot be written into a systemd unit", a.Home)
 	}
 	home := strings.ReplaceAll(a.Home, "%", "%%")
 	unit := fmt.Sprintf("[Service]\nEnvironment=\"XDG_RUNTIME_DIR=/run/user/%d\" \"XDG_CONFIG_HOME=%s/.config\" \"XDG_DATA_HOME=%s/.local/share\" \"XDG_CACHE_HOME=%s/.cache\" \"XDG_STATE_HOME=%s/.local/state\"\n",
 		a.UID, home, home, home, home)
-	return runAs(ctx, a, a.Home, nil, "/bin/sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && printf '%s' "$2" > "$1"`, "sh", dockerDropIn(a), unit)
+	for _, name := range pinnedUnits {
+		if out, err := runAs(ctx, a, a.Home, nil, "/bin/sh", "-c", `umask 077 && mkdir -p "$(dirname "$1")" && printf '%s' "$2" > "$1"`, "sh", userDropIn(a, name), unit); err != nil {
+			return out, err
+		}
+	}
+	return "", nil
 }
 
 // rootlessInUse reports whether another managed account still runs rootless Docker.
