@@ -103,7 +103,8 @@ class Terminal:
     def pick(self, label, timeout=180):
         """Choose the menu entry with exactly this label by its number, as shown on screen."""
         menu = self.expect(self.PROMPT, timeout=timeout)
-        menu = menu[menu.rfind("\n== "):]
+        cut = menu.rfind("\n== ")  # this menu only; the header may already be matched by an earlier expect
+        menu = menu[cut:] if cut >= 0 else menu
         found = re.search(r"^\s*(\d+)  " + re.escape(label) + r"( — .*| \(unavailable\))?$", menu, re.M)
         if not found:
             raise Failed(f"no {label!r} in the menu:\n{menu}")
