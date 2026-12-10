@@ -56,6 +56,9 @@ func ownedByAdminOr(_ string, info fs.FileInfo, owner *user.User) bool {
 	return owner == nil || uid == 0 || strconv.Itoa(uid) == owner.Uid
 }
 
+// sharedOwner owns the shared runner files; tests change it.
+var sharedOwner = 0
+
 func giveTo(path string, a Account) error { return os.Chown(path, a.UID, a.GID) }
 
 // handedOver reports whether a staged tree already belongs to the runner user.
@@ -63,10 +66,15 @@ func handedOver(info fs.FileInfo, _ Account) bool { return ownerOf(info) != 0 }
 
 // handOverTree hands a freshly staged, root-only tree to the runner user. The top
 // folder goes last: until then the runner cannot reach inside to swap paths.
+// Shared runner files stay root's. Never run this, or any recursive chown, on a
+// live runner folder: it would give one runner the files every runner shares.
 func handOverTree(root string, a Account) error {
-	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == root {
 			return err
+		}
+		if info, err := d.Info(); err == nil && info.Mode().IsRegular() && ownerOf(info) == sharedOwner && shared(p) > 1 {
+			return nil // a shared runner file stays root's, so no runner can change it
 		}
 		return os.Lchown(p, a.UID, a.GID)
 	})
