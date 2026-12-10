@@ -480,6 +480,10 @@ func (m *manager) addRunner(url string) error {
 				return err
 			}
 			q.profile = []string{"restricted", "standard"}[p]
+			if note, skip := defaultWorkspace(i == 0, q.profile, q.workspace, firstNonEmpty(q.name, defaultRunnerName())); skip {
+				fmt.Fprintln(m.out, "  "+note)
+				return nil
+			}
 			q.workspace, err = m.ask("Work folder (empty: the default under the manager's folder)", q.workspace)
 			return err
 		},

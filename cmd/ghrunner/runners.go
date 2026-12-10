@@ -198,7 +198,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 					return err
 				}
 				labels = l
-				if err := askUserSettings(cmd, in, &createUser, &existingUser, &workspace, &reads, &writes, &docker, &outbound, firstNonEmpty(name, defaultRunnerName())); err != nil {
+				if err := askUserSettings(cmd, in, &createUser, &existingUser, &workspace, &reads, &writes, &docker, &outbound, userProfile, firstNonEmpty(name, defaultRunnerName())); err != nil {
 					return err
 				}
 			}
@@ -302,7 +302,7 @@ func submitRunner(cmd *cobra.Command, profile string, req runners.Request, useAc
 	return output(cmd, rec)
 }
 
-func askUserSettings(cmd *cobra.Command, in *bufio.Reader, createUser, existingUser, workspace *string, reads, writes *[]string, docker *bool, outbound *string, name string) error {
+func askUserSettings(cmd *cobra.Command, in *bufio.Reader, createUser, existingUser, workspace *string, reads, writes *[]string, docker *bool, outbound *string, profile, name string) error {
 	choice, err := ask(cmd, in, "Runner user: 1 = create a dedicated restricted user, 2 = reuse an existing restricted user", "1")
 	if err != nil {
 		return err
@@ -314,7 +314,9 @@ func askUserSettings(cmd *cobra.Command, in *bufio.Reader, createUser, existingU
 	} else if *createUser, err = ask(cmd, in, "New user name", firstNonEmpty(*createUser, runners.DefaultUser(name))); err != nil {
 		return err
 	}
-	if *workspace, err = ask(cmd, in, "Work folder (empty for the default under "+runners.Base+"/work)", *workspace); err != nil {
+	if note, skip := defaultWorkspace(choice != "2", profile, *workspace, name); skip {
+		fmt.Fprintln(cmd.ErrOrStderr(), note+"; pass --workspace to choose another")
+	} else if *workspace, err = ask(cmd, in, "Work folder (empty for the default under "+runners.Base+"/work)", *workspace); err != nil {
 		return err
 	}
 	r, err := ask(cmd, in, "Folders the runner may read, comma separated", strings.Join(*reads, ","))
@@ -333,6 +335,16 @@ func askUserSettings(cmd *cobra.Command, in *bufio.Reader, createUser, existingU
 	*docker = strings.HasPrefix(strings.ToLower(d), "r")
 	*outbound, err = ask(cmd, in, "Outbound network: any, or web (DNS, HTTP and HTTPS only; Linux)", *outbound)
 	return err
+}
+
+// defaultWorkspace reports whether the work folder question can be skipped: a
+// new dedicated user with the restricted profile and no folder given always
+// gets the default work folder. note says which folder that is.
+func defaultWorkspace(newUser bool, profile, workspace, name string) (note string, skip bool) {
+	if !newUser || workspace != "" || (profile != "" && profile != runners.Restricted) {
+		return "", false
+	}
+	return "Work folder: " + runners.DefaultWorkspace(name) + " (the default for a new dedicated user with the restricted profile)", true
 }
 
 func firstNonEmpty(values ...string) string {

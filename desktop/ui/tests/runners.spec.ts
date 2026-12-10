@@ -268,6 +268,21 @@ test('a new runner defaults to the restricted profile without rootful Docker', a
   await dialog.getByRole('button', { name: 'Next' }).click();
   await expect(dialog.getByRole('radio', { name: /Restricted service user/ })).toBeChecked();
   await expect(dialog.getByText(/Inbound: the runner user can’t sign in/)).toBeVisible();
+  // A new dedicated user with the restricted profile gets the default work folder without being asked.
+  await expect(dialog.getByLabel('Work folder (optional)')).toHaveCount(0);
+  await expect(dialog.getByText(/^Work folder: .*\/work\//)).toBeVisible();
+  await dialog.getByText(/^Standard: no SSH denial/).click();
+  await expect(dialog.getByLabel('Work folder (optional)')).toBeVisible();
+  await dialog.getByText(/^Restricted service user/).click();
+  await expect(dialog.getByLabel('Work folder (optional)')).toHaveCount(0);
+  await dialog.getByText(/^An existing user/).click();
+  // A folder the user typed stays editable after switching back to the defaults, even when cleared.
+  const folder = dialog.getByLabel('Work folder (optional)');
+  await folder.fill('/srv/ci');
+  await dialog.getByText('A new dedicated user (recommended)').click();
+  await expect(folder).toHaveValue('/srv/ci');
+  await folder.fill('');
+  await expect(folder).toBeVisible();
   await dialog.getByRole('button', { name: 'Next' }).click();
   const docker = dialog.getByLabel('Docker for jobs');
   await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
