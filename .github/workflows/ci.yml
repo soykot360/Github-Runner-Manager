@@ -169,6 +169,15 @@ jobs:
       - name: Linux Secret Service and desktop integration
         if: runner.os == 'Linux'
         run: |
+          if grep -qx 'VERSION_ID="24.04"' /etc/os-release; then
+            # Ubuntu 24.04 blocks WebKit's sandbox without an AppArmor profile: give the smoke binary,
+            # which lives outside /usr/bin, a copy of the profile the 24.04 DEB ships.
+            profile="$RUNNER_TEMP/ghrunner-desktop-smoke.apparmor"
+            sed -e "s#^profile ghrunner-desktop /usr/bin/ghrunner-desktop #profile ghrunner-desktop-smoke $RUNNER_TEMP/ghrunner-desktop-smoke #" \
+              -e 's#<local/ghrunner-desktop>#<local/ghrunner-desktop-smoke>#' packaging/ubuntu/ghrunner-desktop.apparmor > "$profile"
+            grep -q '^profile ghrunner-desktop-smoke ' "$profile"
+            sudo apparmor_parser -r "$profile"
+          fi
           dbus-run-session -- bash -e -s <<'SCRIPT'
             export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
             mkdir -m 700 "$XDG_DATA_HOME"

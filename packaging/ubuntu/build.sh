@@ -41,6 +41,26 @@ make_package() {
     dependencies=$(dpkg-shlibdeps -O "$stage/usr/bin/$executable")
     [[ "$dependencies" == shlibs:Depends=?* ]]
     mkdir -p "$stage/DEBIAN"
+    if [[ "$name" = ghrunner-desktop && "$ubuntu" = 24.04 ]]; then
+        install -Dm644 "$repository/packaging/ubuntu/ghrunner-desktop.apparmor" "$stage/etc/apparmor.d/ghrunner-desktop"
+        echo /etc/apparmor.d/ghrunner-desktop > "$stage/DEBIAN/conffiles"
+        # Load and unload the profile the way dh_apparmor does; never fail where AppArmor is off (containers).
+        cat > "$stage/DEBIAN/postinst" <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && aa-enabled --quiet 2>/dev/null; then
+    apparmor_parser -r -T -W /etc/apparmor.d/ghrunner-desktop || true
+fi
+SCRIPT
+        cat > "$stage/DEBIAN/prerm" <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && aa-enabled --quiet 2>/dev/null; then
+    apparmor_parser -R /etc/apparmor.d/ghrunner-desktop || true
+fi
+SCRIPT
+        chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/prerm"
+    fi
     cat > "$stage/DEBIAN/control" <<CONTROL
 Package: $name
 Version: $package_version
@@ -61,6 +81,10 @@ CONTROL
     install -m644 "$repository/LICENSE" "$dist/third-party-notices.tar.gz" "$work/$artifact/"
     printf 'Ubuntu %s %s native runtime dependencies:\n%s, ca-certificates\n\nAccount commands require Secret Service in the user session.\n' \
         "$ubuntu" "$architecture" "${dependencies#shlibs:Depends=}" > "$work/$artifact/INSTALL.txt"
+    if [[ "$name" = ghrunner-desktop && "$ubuntu" = 24.04 ]]; then
+        printf '\nOn Ubuntu 24.04 the desktop app needs the AppArmor profile the DEB installs\n(/etc/apparmor.d/ghrunner-desktop): without it WebKit cannot start its sandbox. Install the DEB.\n' \
+            >> "$work/$artifact/INSTALL.txt"
+    fi
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -czf "$work/$artifact.tar.gz" "$artifact"
 }
 

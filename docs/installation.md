@@ -68,6 +68,12 @@ ghrunner doctor
 sudo apt remove ghrunner-desktop ghrunner-cli
 ```
 
+On Ubuntu 24.04 the Desktop DEB also installs an AppArmor profile,
+`/etc/apparmor.d/ghrunner-desktop`. It only allows the user namespace WebKit's
+sandbox needs, which Ubuntu 24.04 restricts by default; without it the app
+stops at launch. The portable 24.04 Desktop tarball has no profile, so use
+the DEB there. The CLI needs no profile.
+
 The CLI DEB also works as the standalone headless package. Account access
 requires Secret Service in the user's session. Portable Linux archives use
 the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships

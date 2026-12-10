@@ -38,7 +38,14 @@ for component in cli desktop; do
 done
 test "$("$state/ghrunner-cli_${version}_${series}${architecture}/ghrunner" version)" = "$version"
 test "$("$state/ghrunner-desktop_${version}_${series}${architecture}/ghrunner-desktop" --version)" = "$version"
+if [[ "$series" = ubuntu2404_ ]]; then
+    # The launch below proves the shipped AppArmor profile only while Ubuntu's restriction is on.
+    test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+fi
 sudo apt-get -y install --no-install-recommends "$cli" "$desktop"
+if [[ "$series" = ubuntu2404_ ]]; then
+    sudo grep -q '^ghrunner-desktop (unconfined)$' /sys/kernel/security/apparmor/profiles
+fi
 cmp "$(dirname "$0")/../../desktop/branding/icon-256.png" /usr/share/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png
 desktop-file-validate /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
 test "$(/usr/bin/ghrunner-desktop --version)" = "$version"
@@ -76,3 +83,4 @@ test ! -e /usr/bin/ghrunner
 test ! -e /usr/bin/ghrunner-desktop
 test ! -e /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
 test -d "$XDG_CONFIG_HOME/GitHubRunnerManager"
+test ! -e /etc/apparmor.d/ghrunner-desktop
