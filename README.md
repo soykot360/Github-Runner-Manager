@@ -13,7 +13,7 @@ Development preview of a cross-platform, local-first GitHub Actions runner admin
 
 ## Build and test
 
-The CLI requires Go 1.27.4, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` on Ubuntu 24.04, `sqlcipher` and `pkgconf` from Homebrew on macOS, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows.
+The CLI requires Go 1.27.5, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` on Ubuntu 24.04, `sqlcipher` and `pkgconf` from Homebrew on macOS, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows.
 
 ```sh
 go build -o ghrunner ./cmd/ghrunner
