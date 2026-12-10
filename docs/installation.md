@@ -53,21 +53,31 @@ user PATH if desired. To uninstall, remove the app and the CLI copy.
 
 ![The mounted macOS beta DMG in Finder showing the app, Applications shortcut and drag-and-drop instructions](images/macos-dmg-finder.png)
 
-## Ubuntu 26.04
+## Ubuntu 26.04 and 24.04 LTS
 
-Choose both DEBs for your architecture, `amd64` or `arm64`. Install the
+Choose both DEBs for your Ubuntu release and architecture, `amd64` or `arm64`:
+`ghrunner-*_VERSION_ARCH.deb` on Ubuntu 26.04, and
+`ghrunner-*_VERSION_ubuntu2404_ARCH.deb` on Ubuntu 24.04. Each links that
+release's own SQLCipher 4, GTK 4 and WebKitGTK 6.0. Install the
 Desktop and CLI separately or together.
 
 ```sh
-sudo apt install ./ghrunner-cli_*.deb ./ghrunner-desktop_*.deb
+sudo apt install ./ghrunner-cli_*.deb ./ghrunner-desktop_*.deb   # the files for your release only
 ghrunner version
 ghrunner doctor
 sudo apt remove ghrunner-desktop ghrunner-cli
 ```
 
+On Ubuntu 24.04 the Desktop DEB also installs an AppArmor profile,
+`/etc/apparmor.d/ghrunner-desktop`. It only allows the user namespace WebKit's
+sandbox needs, which Ubuntu 24.04 restricts by default; without it the app
+stops at launch. The portable 24.04 Desktop tarball has no profile, so use
+the DEB there. The CLI needs no profile.
+
 The CLI DEB also works as the standalone headless package. Account access
 requires Secret Service in the user's session. Portable Linux archives use
-the matching Ubuntu system libraries. Other Debian-based distributions
+the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships
+SQLCipher 3, and the encrypted state requires SQLCipher 4. Other Debian-based distributions
 require separate native validation.
 
 ## Fedora 45

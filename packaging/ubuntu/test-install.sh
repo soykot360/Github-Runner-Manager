@@ -5,8 +5,13 @@ set -euo pipefail
 output=$(realpath "$1")
 version=$2
 architecture=$(dpkg --print-architecture)
-cli="$output/ghrunner-cli_${version}_${architecture}.deb"
-desktop="$output/ghrunner-desktop_${version}_${architecture}.deb"
+case "$(sed -n "s/^VERSION_ID=//p" /etc/os-release | tr -d '"')" in
+    26.04) series= ;;
+    24.04) series=ubuntu2404_ ;;
+    *) echo "Unsupported Ubuntu release" >&2; exit 1 ;;
+esac
+cli="$output/ghrunner-cli_${version}_${series}${architecture}.deb"
+desktop="$output/ghrunner-desktop_${version}_${series}${architecture}.deb"
 
 for package in "$cli" "$desktop"; do
     test "$(dpkg-deb -f "$package" Version)" = "${version/-/\~}"
@@ -26,14 +31,21 @@ cleanup() {
 }
 trap cleanup EXIT
 for component in cli desktop; do
-    name="ghrunner-${component}_${version}_${architecture}"
+    name="ghrunner-${component}_${version}_${series}${architecture}"
     tar -xf "$output/$name.tar.gz" -C "$state"
     test -s "$state/$name/INSTALL.txt"
     test -s "$state/$name/third-party-notices.tar.gz"
 done
-test "$("$state/ghrunner-cli_${version}_${architecture}/ghrunner" version)" = "$version"
-test "$("$state/ghrunner-desktop_${version}_${architecture}/ghrunner-desktop" --version)" = "$version"
+test "$("$state/ghrunner-cli_${version}_${series}${architecture}/ghrunner" version)" = "$version"
+test "$("$state/ghrunner-desktop_${version}_${series}${architecture}/ghrunner-desktop" --version)" = "$version"
+if [[ "$series" = ubuntu2404_ ]]; then
+    # The launch below proves the shipped AppArmor profile only while Ubuntu's restriction is on.
+    test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+fi
 sudo apt-get -y install --no-install-recommends "$cli" "$desktop"
+if [[ "$series" = ubuntu2404_ ]]; then
+    sudo grep -q '^ghrunner-desktop (unconfined)$' /sys/kernel/security/apparmor/profiles
+fi
 cmp "$(dirname "$0")/../../desktop/branding/icon-256.png" /usr/share/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png
 desktop-file-validate /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
 test "$(/usr/bin/ghrunner-desktop --version)" = "$version"
@@ -71,3 +83,4 @@ test ! -e /usr/bin/ghrunner
 test ! -e /usr/bin/ghrunner-desktop
 test ! -e /usr/share/applications/io.github.soykot360.GitHubRunnerManager.desktop
 test -d "$XDG_CONFIG_HOME/GitHubRunnerManager"
+test ! -e /etc/apparmor.d/ghrunner-desktop

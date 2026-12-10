@@ -17,6 +17,8 @@ BASE = rf"{NUM}\.{NUM}\.{NUM}"
 PLATFORMS = {
     "ubuntu-26.04": "linux_amd64",
     "ubuntu-26.04-arm": "linux_arm64",
+    "ubuntu-24.04": "ubuntu2404_amd64",
+    "ubuntu-24.04-arm": "ubuntu2404_arm64",
     "windows-2025": "windows_amd64",
     "windows-11-arm": "windows_arm64",
     "macos-26": "macos_arm64",
@@ -126,6 +128,8 @@ def packages(platform, version):
     family, arch = platform.split("_")
     if family == "linux":
         return {f"ghrunner-{part}_{version}_{arch}.{ext}" for part in ("desktop", "cli") for ext in ("deb", "tar.gz")}
+    if family.startswith("ubuntu"):
+        return {f"ghrunner-{part}_{version}_{platform}.{ext}" for part in ("desktop", "cli") for ext in ("deb", "tar.gz")}
     if family.startswith("fedora"):
         return {f"ghrunner-{part}_{version}_{platform}.rpm" for part in ("desktop", "cli")}
     if family == "macos":
