@@ -88,6 +88,33 @@ func (r *Record) step(name string) *Step {
 	return &r.Steps[len(r.Steps)-1]
 }
 
+type removalState int
+
+const (
+	removalNone       removalState = iota // never removed
+	removalUnfinished                     // remove started and stopped partway
+	removalDone                           // removed; the record stays for a kept workspace or user
+)
+
+// removal tells whether Remove ran on this record. A finished removal leaves
+// install steps marked done that no longer hold.
+func (r *Record) removal() removalState {
+	state := removalNone
+	for _, s := range r.Steps {
+		if !strings.HasPrefix(s.Name, "remove: ") {
+			continue
+		}
+		if s.Status != Done && s.Status != Skipped {
+			return removalUnfinished
+		}
+		state = removalDone
+	}
+	if state == removalDone && r.Installed {
+		return removalUnfinished
+	}
+	return state
+}
+
 // managed reports whether setup got far enough to run jobs: registered, or a
 // JIT runner, which registers for each job.
 func (r *Record) managed() bool { return r.Registered || r.Request.JIT }

@@ -798,3 +798,61 @@ func TestCloneRequest(t *testing.T) {
 		t.Fatal("a clone must have a new name")
 	}
 }
+
+// A runner removed with its workspace kept leaves its record behind; adding it
+// again must reinstall it, not replay the old steps as done.
+func TestReinstallAfterRemoveKeepingWorkspace(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	const owner = 0 // root, as on a server; a non-root owner may not reuse its own account
+	if _, err := Install(context.Background(), h, req, token, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Remove(context.Background(), h, req.Name, RemoveOptions{Unregister: true, Token: token}, owner, nil)
+	if err != nil || rec.Installed || rec.Registered {
+		t.Fatalf("remove = %v, installed=%v registered=%v", err, rec.Installed, rec.Registered)
+	}
+	if _, err := LoadRecord(req.Name); err != nil {
+		t.Fatalf("record of a kept workspace must stay: %v", err)
+	}
+	rec, err = Install(context.Background(), h, req, token, owner, nil)
+	// config.sh runs three times: register, remove, register again.
+	if err != nil || !rec.Installed || !rec.Registered || len(h.registered) != 3 {
+		t.Fatalf("reinstall = %v, installed=%v registered=%v config.sh runs=%d", err, rec.Installed, rec.Registered, len(h.registered))
+	}
+	if _, err := os.Stat(InstallDir(req.Name)); err != nil {
+		t.Fatalf("reinstall left no runner files: %v", err)
+	}
+	for _, s := range rec.Steps {
+		if strings.HasPrefix(s.Name, "remove: ") {
+			t.Fatalf("old removal step kept after reinstall: %+v", s)
+		}
+	}
+}
+
+func TestRemovalState(t *testing.T) {
+	step := func(name, s string) Step { return Step{Name: name, Status: s} }
+	for _, c := range []struct {
+		name      string
+		steps     []Step
+		installed bool
+		want      removalState
+	}{
+		{"never removed", []Step{step(StepUser, Done)}, true, removalNone},
+		{"removed", []Step{step(StepUser, Done), step("remove: runner files", Done), step("remove: workspace", Skipped)}, false, removalDone},
+		{"stopped partway", []Step{step("remove: stop service", Done), step("remove: runner files", Failed)}, false, removalUnfinished},
+		{"steps done, not saved as removed", []Step{step("remove: runner files", Done)}, true, removalUnfinished},
+	} {
+		if got := (&Record{Steps: c.steps, Installed: c.installed}).removal(); got != c.want {
+			t.Errorf("%s: removal() = %d, want %d", c.name, got, c.want)
+		}
+	}
+	req := setupBase(t)
+	rec := &Record{Request: req, Steps: []Step{step("remove: runner files", Failed)}}
+	if err := rec.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(context.Background(), newFake(), req, token, 0, nil); err == nil || !strings.Contains(err.Error(), "did not finish") {
+		t.Fatalf("setup over an unfinished removal: %v", err)
+	}
+}
