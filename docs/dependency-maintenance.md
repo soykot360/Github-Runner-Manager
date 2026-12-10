@@ -1,6 +1,6 @@
 # Dependency maintenance
 
-The developer build tracks Go 1.27.4 and Node.js 26.13.1 LTS, which bundles
+The developer build tracks Go 1.27.5 and Node.js 26.13.1 LTS, which bundles
 npm 11.20.0. CI reads the Go version from `go.mod` and uses the exact Node.js
 version in its workflows. Run `go mod verify`, then use `npm ci --ignore-scripts`
 in `desktop/ui` to install the locked frontend dependencies. Follow the
