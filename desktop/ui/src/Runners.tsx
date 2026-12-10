@@ -94,6 +94,8 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   const [existing, setExisting] = useState(initial ? !initial.create_user : false);
   const [user, setUser] = useState(initial?.user ?? '');
   const [workspace, setWorkspace] = useState(initial?.workspace ?? '');
+  // Once a folder is given, keep its field even when cleared, so it can't vanish mid-edit.
+  const [folderGiven, setFolderGiven] = useState(Boolean(initial?.workspace));
   const [folders, setFolders] = useState<FolderGrant[]>(initial?.folders ?? []);
   const [profile, setProfile] = useState<'restricted' | 'standard'>(initial?.profile === 'standard' ? 'standard' : 'restricted');
   const [docker, setDocker] = useState<'none' | 'rootless' | 'rootful'>(initial?.docker ? (initial.docker_rootful ? 'rootful' : 'rootless') : 'none');
@@ -283,9 +285,11 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
         {existing && <p className="description">Runners that share a user share its folder access, Docker access and login and outbound policies. Removing one of them keeps the user and that access until the last runner using it is removed. Use separate users for different policies, and separate virtual machines for jobs that must be isolated from each other.</p>}
         <TextInput id="runner-user-name" labelText={existing ? 'Existing user name' : 'New user name'} value={user}
           placeholder={existing ? '' : info.default_user} onChange={(event) => setUser(event.target.value)} />
-        <TextInput id="runner-workspace" labelText="Work folder (optional)" value={workspace} placeholder={`${defaults?.base ?? ''}/work/${runnerName}`}
-          helperText="Any folder outside home folders and system locations, including another drive. It becomes private to the runner user."
-          onChange={(event) => setWorkspace(event.target.value)} />
+        {!existing && profile === 'restricted' && !folderGiven
+          ? <p className="helper" id="runner-workspace-default">Work folder: {`${defaults?.base ?? ''}/work/${runnerName}`} (the default for a new dedicated user with the Restricted profile; choose Standard or an existing user to pick another).</p>
+          : <TextInput id="runner-workspace" labelText="Work folder (optional)" value={workspace} placeholder={`${defaults?.base ?? ''}/work/${runnerName}`}
+            helperText="Any folder outside home folders and system locations, including another drive. It becomes private to the runner user."
+            onChange={(event) => { setWorkspace(event.target.value); setFolderGiven(true); }} />}
       </>}
       {page === 'access' && info && <>
         <fieldset className="stack-tight"><legend className="cds--label">Extra folders the runner can use</legend>
