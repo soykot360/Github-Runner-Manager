@@ -13,6 +13,13 @@ fi
 test "$("$dist/ghrunner-desktop" --version)" = "$version"
 package_version=${version/-/\~}
 architecture=$(dpkg --print-architecture)
+# Each supported Ubuntu LTS links its own libraries: 26.04 keeps the untagged names, 24.04 is tagged ubuntu2404.
+ubuntu=$(sed -n "s/^VERSION_ID=//p" /etc/os-release | tr -d '"')
+case "$ubuntu" in
+    26.04) series= ;;
+    24.04) series=ubuntu2404_ ;;
+    *) echo "Unsupported Ubuntu release: $ubuntu (supported: 24.04, 26.04)" >&2; exit 1 ;;
+esac
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -47,13 +54,13 @@ Homepage: https://github.com/soykot360/Github-Runner-Manager
 Description: $description
  Development preview for account discovery and verified runner staging.
 CONTROL
-    local artifact="${name}_${version}_${architecture}"
+    local artifact="${name}_${version}_${series}${architecture}"
     dpkg-deb --root-owner-group --build "$stage" "$work/$artifact.deb"
     mkdir -p "$work/$artifact"
     install -m755 "$dist/$executable" "$work/$artifact/"
     install -m644 "$repository/LICENSE" "$dist/third-party-notices.tar.gz" "$work/$artifact/"
-    printf 'Ubuntu 26.04 %s native runtime dependencies:\n%s, ca-certificates\n\nAccount commands require Secret Service in the user session.\n' \
-        "$architecture" "${dependencies#shlibs:Depends=}" > "$work/$artifact/INSTALL.txt"
+    printf 'Ubuntu %s %s native runtime dependencies:\n%s, ca-certificates\n\nAccount commands require Secret Service in the user session.\n' \
+        "$ubuntu" "$architecture" "${dependencies#shlibs:Depends=}" > "$work/$artifact/INSTALL.txt"
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -czf "$work/$artifact.tar.gz" "$artifact"
 }
 

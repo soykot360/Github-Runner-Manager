@@ -32,6 +32,10 @@ jobs:
         include:
           - {os: ubuntu-26.04, arch: amd64}
           - {os: ubuntu-26.04-arm, arch: arm64}
+          # Ubuntu 24.04 LTS gets its own DEBs, linked against its own SQLCipher 4, GTK 4 and WebKitGTK 6.0.
+          # 22.04 is not supported: it ships SQLCipher 3, and the encrypted state requires SQLCipher 4.
+          - {os: ubuntu-24.04, arch: amd64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
           - {os: windows-2025, arch: amd64}
           - {os: windows-11-arm, arch: arm64}
           - {os: macos-26, arch: arm64}
@@ -505,7 +509,7 @@ jobs:
       - name: Verify artifact checksums
         shell: bash
         run: |
-          for platform in ubuntu-26.04 ubuntu-26.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel fedora-45-amd64 fedora-45-arm64; do
+          for platform in ubuntu-26.04 ubuntu-26.04-arm ubuntu-24.04 ubuntu-24.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel fedora-45-amd64 fedora-45-arm64; do
             (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
           done
       - id: attest

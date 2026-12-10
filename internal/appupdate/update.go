@@ -109,7 +109,19 @@ func platformKey(goos, arch string) string {
 	if goos == "darwin" {
 		goos = "macos"
 	}
+	if series := ubuntuSeries(goos); series != "" {
+		return series + "_" + arch
+	}
 	return goos + "_" + arch
+}
+
+// ubuntuSeries names the Ubuntu LTS packages built for an older release: 24.04 has its own DEBs
+// (ubuntu2404_ARCH). Ubuntu 26.04 keeps the untagged names (ARCH.deb, platform linux_ARCH).
+func ubuntuSeries(goos string) string {
+	if goos == "linux" && ubuntuRelease() == "24.04" {
+		return "ubuntu2404"
+	}
+	return ""
 }
 
 func packageFor(goos, arch, product, version string) string {
@@ -134,6 +146,9 @@ func packageFor(goos, arch, product, version string) string {
 		}
 		return name + "windows_" + arch + ext
 	case "linux":
+		if series := ubuntuSeries(goos); series != "" {
+			return name + series + "_" + arch + ".deb"
+		}
 		return name + arch + ".deb"
 	default:
 		return ""

@@ -10,8 +10,10 @@ import release
 class ReleaseTests(unittest.TestCase):
     def test_stable_needs_desktop_click_through_everywhere(self):
         jobs = release.stable_jobs()
-        for host in ("ubuntu-26.04", "ubuntu-26.04-arm", "windows-2025", "windows-11-arm", "macos-26", "macos-26-intel"):
+        for host in ("ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm",
+                     "macos-26", "macos-26-intel"):
             self.assertIn(f"Desktop click-through ({host})", jobs)
+            self.assertIn(f"Native lifecycle ({host})", jobs)
         self.assertNotIn("Desktop click-through (fedora-45-amd64)", jobs)
         self.assertIn("Shared restricted user", jobs)
         for host in ("ubuntu-26.04", "macos-26", "macos-26-intel", "windows-2025", "windows-11-arm", "fedora-45-amd64"):
@@ -48,9 +50,10 @@ class ReleaseTests(unittest.TestCase):
 
     def test_build_jobs_match_ci_job_names(self):
         workflow = (Path(__file__).parents[1] / "workflows" / "ci.yml").read_text()
-        matrix = re.findall(r"\{os: ([\w.-]+), arch: (\w+)\}", workflow)
-        names = {f"Native tests ({os})" for os, _ in matrix[:6]}
-        names |= {f"Fedora RPM packages ({arch})" for _, arch in matrix[6:]}
+        native, fedora = workflow.split("\n  fedora:\n", 1)
+        entry = r"\{os: ([\w.-]+), arch: (\w+)\}"
+        names = {f"Native tests ({os})" for os, _ in re.findall(entry, native)}
+        names |= {f"Fedora RPM packages ({arch})" for _, arch in re.findall(entry, fedora.split("\n  security:\n", 1)[0])}
         self.assertIn("name: Native tests (${{ matrix.os }})", workflow)
         self.assertIn("name: Fedora RPM packages (${{ matrix.arch }})", workflow)
         self.assertEqual(release.build_jobs() - {"CI passed", "Vulnerability and workflow checks", "Attest preview artifacts"}, names)

@@ -256,6 +256,7 @@ toolchain state live under the root-owned manager folder and hold no secrets.
 | Host | Verified paths |
 | --- | --- |
 | Ubuntu 26.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, DEB install, live runner acceptance (x64 also recovery and privilege) |
+| Ubuntu 24.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher 4.5, staging, own DEB install; live runner setup (restricted profile) on a 24.04 x64 server; stable acceptance and Desktop click-through jobs |
 | Fedora 45 x64 and ARM64 | Native build, RPM install, desktop WebView, Secret Service, SQLCipher, live runner acceptance |
 | Windows Server 2025 x64, Windows 11 ARM64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging, x64 and ARM64 installers, runner account host test, live runner acceptance |
 | macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG, live runner acceptance |

@@ -16,7 +16,7 @@ access and use no account credentials.
 | --- | --- |
 | macOS Desktop | Replaces the bundle in Applications or your personal Applications folder. Run the app from one of those folders, with permission to write to it. |
 | macOS CLI | Replaces the running executable in place. |
-| Ubuntu DEB | APT installs the verified package. Ubuntu asks for administrator approval. |
+| Ubuntu DEB | APT installs the verified package built for this Ubuntu release (26.04 or 24.04). Ubuntu asks for administrator approval. |
 | Ubuntu portable | Replaces the running executable in place. |
 | Windows installer | Runs the verified installer silently for your user. The CLI in that folder updates Desktop with it. |
 | Windows portable | Replaces the executables and DLLs together. |

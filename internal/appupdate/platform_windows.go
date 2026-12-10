@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func ubuntuRelease() string { return "" }
+
 func compatibleHost(_ context.Context) bool {
 	info := windows.RtlGetVersion()
 	if runtime.GOARCH == "arm64" {
