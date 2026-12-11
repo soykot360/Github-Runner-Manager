@@ -94,7 +94,18 @@ func TestCLIReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.ReplaceAll(string(want), "\r\n", "\n") != got {
-		t.Fatal("docs/guide/cli-reference.md is out of date: run UPDATE_CLI_REFERENCE=1 go test ./cmd/ghrunner -run TestCLIReference")
+	if have := strings.ReplaceAll(string(want), "\r\n", "\n"); have != got {
+		a, b := strings.Split(have, "\n"), strings.Split(got, "\n")
+		i := 0
+		for i < len(a) && i < len(b) && a[i] == b[i] {
+			i++
+		}
+		line := func(l []string) string {
+			if i < len(l) {
+				return l[i]
+			}
+			return "(end of file)"
+		}
+		t.Fatalf("docs/guide/cli-reference.md is out of date at line %d:\n file: %q\n code: %q\nrun UPDATE_CLI_REFERENCE=1 go test ./cmd/ghrunner -run TestCLIReference", i+1, line(a), line(b))
 	}
 }
