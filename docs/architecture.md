@@ -82,7 +82,13 @@ only the user who set up a runner can operate it.
 
 Runner files live in `/opt/github-runner-manager/runners/<name>` (owned by the
 runner user, mode 0700), the default work folder in `.../work/<name>`, and
-dedicated users' homes in `.../home/<user>`. Services are named
+dedicated users' homes in `.../home/<user>`. On Linux the files under `bin` and
+`externals` (about 650 MB per runner version) are hard links to one copy per
+version in `.../packages/<version>`. Root owns that copy, nobody can write it,
+and it is shared while the staged tree is still root's, never in a live runner
+folder. A runner owns its folders, so GitHub's self-update can still replace
+them. The last runner of a version to go takes the copy with it. Existing
+runners switch to the shared copy at their next `runner update`. Services are named
 `io.github.soykot360.runner.<name>`: a systemd unit with the same settings as
 upstream's `svc.sh`, or a LaunchDaemon with `UserName` so it runs without a
 signed-in session. Status and the runner list are read without privileges.

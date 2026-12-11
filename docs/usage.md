@@ -49,7 +49,10 @@ in the bar at the top of the window. The wizard asks for:
 2. **Runner settings**: name, extra labels, runner group, ephemeral, automatic
    updates and start at boot.
 3. **Operating-system user and work folder**: the profile, a new dedicated user
-   (default) or an existing non-admin user, and the work folder. The
+   (default) or an existing non-admin user, and the work folder. A new
+   dedicated user with the restricted profile gets the default work folder
+   (`.../work/<name>`) without being asked; choose the standard profile or an
+   existing user, or pass `--workspace`, to pick another. The
    **restricted** profile is the default: the runner user cannot log in, use
    SSH or SFTP (inbound), or gain root through sudo; its service runs in a
    systemd sandbox; Docker is rootless. Runners that share a user share its
