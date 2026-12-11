@@ -15,6 +15,13 @@ for package in "$cli" "$desktop"; do
     rpm -qp --requires "$package" | grep -q sqlcipher
     grep -qx libicu <<<"$(rpm -qp --recommends "$package")"
 done
+# A headless server must not get a keyring and its desktop stack with the CLI.
+if grep -q gnome-keyring <<<"$(rpm -qp --recommends "$cli")"; then
+    echo "The CLI RPM must not recommend gnome-keyring" >&2
+    exit 1
+fi
+grep -qx gnome-keyring <<<"$(rpm -qp --suggests "$cli")"
+grep -qx gnome-keyring <<<"$(rpm -qp --recommends "$desktop")"
 if rpm -q ghrunner-cli ghrunner-desktop >/dev/null 2>&1; then
     echo "Run package tests on a host without ghrunner packages" >&2
     exit 1

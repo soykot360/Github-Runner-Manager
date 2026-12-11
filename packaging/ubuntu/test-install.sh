@@ -17,6 +17,10 @@ for package in "$cli" "$desktop"; do
     test "$(dpkg-deb -f "$package" Version)" = "${version/-/\~}"
     test "$(dpkg-deb -f "$package" Architecture)" = "$architecture"
 done
+# A headless server must not get a keyring and its desktop stack with the CLI.
+test -z "$(dpkg-deb -f "$cli" Recommends)"
+test "$(dpkg-deb -f "$cli" Suggests)" = gnome-keyring
+grep -q gnome-keyring <<<"$(dpkg-deb -f "$desktop" Recommends)"
 for name in ghrunner-cli ghrunner-desktop; do
     if [[ $(dpkg-query -W -f='${Status}' "$name" 2>/dev/null) == 'install ok installed' ]]; then
         echo "Package already installed: $name" >&2
