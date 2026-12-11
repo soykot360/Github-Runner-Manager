@@ -79,9 +79,9 @@ func TestCLIReference(t *testing.T) {
 		}
 	}
 	walk(root, 0)
-	got := referenceHeader + index.String() + "\n" + strings.TrimRight(body.String(), "\n") + "\n"
-	// The only platform-dependent text: Windows keeps runner data under ProgramData.
-	got = strings.ReplaceAll(got, runners.Base, "/opt/github-runner-manager")
+	// The only platform-dependent help text: Windows keeps runner data under ProgramData.
+	commands := strings.ReplaceAll(index.String()+"\n"+strings.TrimRight(body.String(), "\n")+"\n", runners.Base, "/opt/github-runner-manager")
+	got := referenceHeader + commands
 
 	path := filepath.Join("..", "..", "docs", "guide", "cli-reference.md")
 	if os.Getenv("UPDATE_CLI_REFERENCE") != "" {
