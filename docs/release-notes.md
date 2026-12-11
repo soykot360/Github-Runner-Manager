@@ -1,3 +1,31 @@
+## GitHub Runner Manager 0.1.0-beta.7
+
+This beta keeps headless Linux servers free of desktop packages.
+
+- **The CLI package no longer pulls in GNOME Keyring.** `ghrunner-cli` is
+  also the headless server package, and its `Recommends: gnome-keyring` made
+  a plain `apt install` or `dnf install` on a server add a desktop stack
+  (more than 100 packages on Ubuntu) and a `pam_gnome_keyring` rule. The CLI
+  DEB and RPM now only suggest the keyring; the Desktop packages still
+  recommend it. A server that needs account commands can add just the
+  keyring with `sudo apt install --no-install-recommends gnome-keyring`.
+
+Dependency update: `github.com/go-openapi/runtime` 0.33.6.
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
+includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
 ## GitHub Runner Manager 0.1.0-beta.6
 
 This beta fixes setting a runner up again, asks less when adding one, saves
