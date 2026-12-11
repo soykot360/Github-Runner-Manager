@@ -5,11 +5,26 @@
   <img src="assets/branding/wordmark-light.svg" alt="GitHub Runner Manager" width="440">
 </picture>
 
-[Download the preview](https://github.com/soykot360/Github-Runner-Manager/releases) · [Installation and verification](docs/installation.md) · [Brand assets](assets/branding/README.md)
+[**User guide**](docs/guide/README.md) · [Download the preview](https://github.com/soykot360/Github-Runner-Manager/releases) · [Installation and verification](docs/installation.md) · [CLI reference](docs/guide/cli-reference.md) · [Brand assets](assets/branding/README.md)
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
 Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md), [live acceptance](docs/acceptance.md)).
+
+## Get started
+
+The [user guide](docs/guide/README.md) walks through every task with the Desktop app and the CLI:
+
+1. [Install](docs/guide/1-install.md) the Desktop app or the `ghrunner` CLI from [Releases](https://github.com/soykot360/Github-Runner-Manager/releases).
+2. [Connect GitHub](docs/guide/2-connect-github.md), or use a one-hour registration token instead.
+3. [Add a runner](docs/guide/3-add-runner.md) and send it jobs with `runs-on: [self-hosted, LABEL]`.
+4. [Operate](docs/guide/4-operate.md), [check health and diagnose](docs/guide/5-diagnostics.md), [maintain](docs/guide/6-maintain.md) and [remove](docs/guide/7-remove.md) runners.
+
+```sh
+ghrunner preflight --url https://github.com/OWNER/REPO   # disk, network, libraries
+ghrunner runner add --url https://github.com/OWNER/REPO  # asks for the registration token and settings
+ghrunner monitor --format csv                            # one health line per runner
+```
 
 ## Build and test
 
@@ -24,11 +39,11 @@ On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory 
 
 ## Connect a GitHub Cloud account
 
-See [GitHub CLI and PAT setup, permissions and troubleshooting](docs/authentication.md), [Desktop quick start](docs/usage.md), and [application updates](docs/updates.md).
+See [GitHub CLI and PAT setup, permissions and troubleshooting](docs/authentication.md), [connect GitHub](docs/guide/2-connect-github.md), and [application updates](docs/updates.md).
 
 ```sh
 ./ghrunner account gh-sessions
-./ghrunner account connect-gh github.com LOGIN
+./ghrunner account connect-gh LOGIN
 ./ghrunner account list
 ./ghrunner --account ID repos
 ./ghrunner --account ID orgs
@@ -85,7 +100,7 @@ described above.
 Run `ghrunner database check` or choose **Check local database** under **Accounts**
 to verify SQLCipher page authentication and the SQLite structure.
 
-See the [desktop and CLI guide](docs/usage.md), [administrator guide](docs/administration.md),
+See the [user guide](docs/guide/README.md), [administrator guide](docs/administration.md),
 [developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
 [threat model](docs/threat-model.md), [troubleshooting](docs/troubleshooting.md),
 [migration](docs/migration.md) (including from versions that managed GitHub Enterprise),

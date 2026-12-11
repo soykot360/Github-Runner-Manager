@@ -18,7 +18,7 @@ import (
 func setupCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "setup", Short: "Check encrypted local storage and guide the first account connection", Args: cobra.NoArgs,
-		Example: "ghrunner setup\nghrunner account connect-gh github.com octocat",
+		Example: "ghrunner setup\nghrunner account connect-gh octocat",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			input, terminal := cmd.InOrStdin().(*os.File)
 			if !terminal || !term.IsTerminal(int(input.Fd())) {

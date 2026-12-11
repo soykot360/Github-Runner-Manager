@@ -1,5 +1,8 @@
 # Troubleshooting
 
+For a step-by-step checkup and the most common problems, see
+[health check and diagnostics](guide/5-diagnostics.md) in the user guide.
+
 Start with `ghrunner doctor` (tools this computer has) and `ghrunner monitor`
 (services, disk, memory and alerts; add `--github` for GitHub's view). Every
 command that changes something reports what it did; exit code 2 means the
@@ -11,7 +14,7 @@ partway.
 | `administrator authorization` error, or the helper refuses to start | The helper runs only from an executable that root (or SYSTEM) owns and nobody else can write, in folders with the same protection | Use the installed package (`/usr/bin`, `/Applications`, `%LOCALAPPDATA%\Programs`), not a copy in your home folder or `go install` output |
 | Setup stopped with exit code 3 | A step failed; the journal kept every finished step | Fix the cause shown, then run the same command again: it resumes at the failed step. A different request for the same name is refused until the runner is removed |
 | `belongs to another user` | Only the person who set up a runner, an administrator, or someone with a role may change it | An administrator grants a role: `ghrunner access grant operator --user NAME` |
-| Account commands fail on Linux | The Secret Service collection is locked or missing | Unlock the login keyring in your session; on a server, start `gnome-keyring-daemon --unlock` inside a D-Bus session |
+| Account commands fail on Linux | The Secret Service collection is locked or missing | Unlock the login keyring in your session; on a server, use registration tokens or [run a keyring](guide/1-install.md#linux-the-account-vault) |
 | `database check` fails or the key is missing | The vault entry for the database key was removed, or a key rotation was interrupted | An interrupted rotation finishes the next time the database opens. If the key is gone, restore a profile backup (`ghrunner backup restore`) and reconnect accounts |
 | Runner runs here but GitHub shows it offline | Network or proxy, an expired registration, or the service cannot reach every GitHub host | `ghrunner preflight --url URL` checks each host; `ghrunner runner logs NAME` shows diagnostics with secrets removed; `ghrunner runner repair NAME` re-applies setup |
 | `a job is running` when stopping, updating or removing | The runner is busy; the change would cancel the job | Wait, or pass `--force` (Desktop asks first) to cancel the job |

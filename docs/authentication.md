@@ -59,7 +59,7 @@ and is never sent to github.com; see
 
 ```sh
 ghrunner account gh-sessions
-ghrunner account connect-gh github.com LOGIN
+ghrunner account connect-gh LOGIN
 ghrunner account list
 ghrunner account rename ID "On-call account"
 ghrunner account default ID

@@ -77,8 +77,8 @@ the DEB there. The CLI needs no profile.
 The CLI DEB also works as the standalone headless package. It only suggests
 `gnome-keyring`, so a server gets no desktop packages or PAM changes with it;
 the Desktop DEB recommends it. Account access requires Secret Service in the
-user's session; a server that needs it can add only the keyring with
-`sudo apt install --no-install-recommends gnome-keyring`. Portable Linux
+user's session; on a server, add runners with registration tokens instead, or
+see [the account vault on servers](guide/1-install.md#linux-the-account-vault). Portable Linux
 archives use the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships
 SQLCipher 3, and the encrypted state requires SQLCipher 4. Other Debian-based distributions
 require separate native validation.
