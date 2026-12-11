@@ -74,9 +74,12 @@ sandbox needs, which Ubuntu 24.04 restricts by default; without it the app
 stops at launch. The portable 24.04 Desktop tarball has no profile, so use
 the DEB there. The CLI needs no profile.
 
-The CLI DEB also works as the standalone headless package. Account access
-requires Secret Service in the user's session. Portable Linux archives use
-the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships
+The CLI DEB also works as the standalone headless package. It only suggests
+`gnome-keyring`, so a server gets no desktop packages or PAM changes with it;
+the Desktop DEB recommends it. Account access requires Secret Service in the
+user's session; a server that needs it can add only the keyring with
+`sudo apt install --no-install-recommends gnome-keyring`. Portable Linux
+archives use the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships
 SQLCipher 3, and the encrypted state requires SQLCipher 4. Other Debian-based distributions
 require separate native validation.
 

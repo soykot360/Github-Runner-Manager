@@ -27,7 +27,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 make_package() {
-    local name=$1 executable=$2 summary=$3 recommends=$4 extra_install='' extra_files=''
+    local name=$1 executable=$2 summary=$3 recommends=$4 suggests=${5:-} extra_install='' extra_files=''
     if [[ "$name" = ghrunner-desktop ]]; then
         extra_install="install -Dm644 '$repository/desktop/branding/icon-256.png' %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/io.github.soykot360.GitHubRunnerManager.png
 install -Dm644 '$repository/packaging/ubuntu/io.github.soykot360.GitHubRunnerManager.desktop' %{buildroot}%{_datadir}/applications/io.github.soykot360.GitHubRunnerManager.desktop"
@@ -44,6 +44,7 @@ License: Apache-2.0
 URL: https://github.com/soykot360/Github-Runner-Manager
 Requires: ca-certificates
 Recommends: $recommends
+${suggests:+Suggests: $suggests}
 
 %description
 Development preview for account discovery, verified runner staging and
@@ -68,5 +69,6 @@ SPEC
 # What the .NET-based Actions runner (it loads libssl.so.3, not Fedora 45's OpenSSL 4) and folder
 # grants need; on apt systems the app installs these itself.
 runner='libicu, krb5-libs, openssl3-libs, zlib-ng-compat, acl'
-make_package ghrunner-cli ghrunner 'GitHub Runner Manager command-line interface' "gnome-keyring, $runner"
+# The CLI is also the headless server package: only suggest a keyring, which would pull in a desktop stack.
+make_package ghrunner-cli ghrunner 'GitHub Runner Manager command-line interface' "$runner" gnome-keyring
 make_package ghrunner-desktop ghrunner-desktop 'GitHub Runner Manager desktop application' "gnome-keyring, polkit, $runner"
