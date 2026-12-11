@@ -19,11 +19,14 @@ import (
 // survives crashes; changes to shared resources happen under one host lock.
 
 // lockHost waits for other setup, repair and removal operations to finish.
-func lockHost(ctx context.Context) (func(), error) {
+func lockHost(ctx context.Context) (func(), error) { return waitLock(ctx, "host.lock") }
+
+// waitLock takes the named lock in the state folder, waiting up to 30 minutes.
+func waitLock(ctx context.Context, file string) (func(), error) {
 	if err := ensureStateDir(); err != nil {
 		return nil, err
 	}
-	l := flock.New(filepath.Join(stateDir(), "host.lock"))
+	l := flock.New(filepath.Join(stateDir(), file))
 	if ok, err := l.TryLock(); err != nil || ok {
 		return func() { _ = l.Unlock() }, err
 	}

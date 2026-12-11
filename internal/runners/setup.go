@@ -202,6 +202,11 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 			return "", err
 		}
 		rec.Version = runnerpkg.Version
+		if sharePackages { // before the handover, while only root can reach the files
+			if err := shareRunnerFiles(ctx, InstallDir(req.Name), runnerpkg.Version); err != nil {
+				return "", err
+			}
+		}
 		return "Verified official runner " + runnerpkg.Version, handOverTree(InstallDir(req.Name), acct)
 	case StepDependencies:
 		missing, err := h.MissingDependencies(req)
@@ -729,7 +734,14 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		}
 		return releaseGrants(h, rec, acct)
 	case "runner files":
-		return "Deleted " + InstallDir(req.Name), os.RemoveAll(InstallDir(req.Name))
+		if err := os.RemoveAll(InstallDir(req.Name)); err != nil {
+			return "", err
+		}
+		detail := "Deleted " + InstallDir(req.Name)
+		if err := pruneSharedFiles(ctx); err != nil { // only leaves unused files: not worth stopping the removal
+			detail += "; unused shared runner files stay until the next update or removal: " + err.Error()
+		}
+		return detail, nil
 	case "workspace":
 		ws := firstSet(rec.Workspace, req.WorkspaceFor())
 		if !opts.DeleteWorkspace {

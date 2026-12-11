@@ -54,7 +54,7 @@ func TestManagerAddsWithATokenAskedAfterTheReview(t *testing.T) {
 		"https://github.com/acme/app", // URL (no account: token path)
 		"r1", "",                      // name, labels
 		"", "", "", // boot, ephemeral, auto-update
-		"1", "", "1", "", // new user, its name, restricted, workspace
+		"1", "", "1", // new user, its name, restricted: the default work folder, not asked
 		"", "1", "", // folders done, no Docker, any outbound
 		"y", "TOKEN123", // agree, then the token
 	), map[string]string{"runner add": quietReview})
@@ -70,6 +70,26 @@ func TestManagerAddsWithATokenAskedAfterTheReview(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "TOKEN123") {
 		t.Fatal("the token was printed")
+	}
+	if !strings.Contains(out.String(), "Work folder: "+runners.DefaultWorkspace("r1")) || strings.Contains(out.String(), "Work folder (empty") {
+		t.Fatalf("a new user with the restricted profile must get the default work folder without the question:\n%s", out)
+	}
+}
+
+func TestManagerAsksForAWorkFolderOutsideTheDefaults(t *testing.T) {
+	m, calls, out := fakeManager(lines(
+		"https://github.com/acme/app",
+		"r1", "",
+		"", "", "",
+		"2", "ci", "2", "/srv/ci-work", // existing user, standard profile, then the work folder is asked
+		"", "1", "",
+		"n",
+	), map[string]string{"runner add": quietReview})
+	if err := m.addRunner(""); err != nil {
+		t.Fatalf("add: %v\n%s", err, out)
+	}
+	if len(*calls) != 1 || !strings.Contains((*calls)[0].args, "--workspace /srv/ci-work") || !strings.Contains(out.String(), "Work folder (empty") {
+		t.Fatalf("calls %q\n%s", *calls, out)
 	}
 }
 

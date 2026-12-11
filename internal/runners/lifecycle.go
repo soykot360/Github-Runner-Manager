@@ -49,12 +49,24 @@ func UpdateRunner(ctx context.Context, h Host, name, version string, owner int, 
 	if err := os.RemoveAll(staged); err != nil {
 		return rec, err
 	}
-	defer os.RemoveAll(staged)
+	defer func() {
+		_ = os.RemoveAll(staged)
+		// Also after a failed update, whose staged links just went. A failed
+		// prune only leaves unused files behind: report it, don't fail on it.
+		if err := pruneSharedFiles(ctx); err != nil {
+			note(progress, "Files", "Unused shared runner files stay until the next update or removal: "+err.Error())
+		}
+	}()
 	if err := os.Mkdir(staged, 0o700); err != nil {
 		return rec, err
 	}
 	if err := h.Stage(ctx, staged, asset); err != nil {
 		return rec, err
+	}
+	if sharePackages {
+		if err := shareRunnerFiles(ctx, staged, target); err != nil {
+			return rec, err
+		}
 	}
 	if err := handOverTree(staged, acct); err != nil {
 		return rec, err
