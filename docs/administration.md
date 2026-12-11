@@ -33,7 +33,7 @@ Do not move or copy a database while using the application. An existing
 database requires its original key from the OS vault. The documented portable
 backup exports profile metadata and encrypts it under a passphrase. Restore
 metadata through the application and reconnect tokens per profile afterwards.
-See [backup and recovery commands](usage.md#local-administration-and-recovery).
+See [backups](guide/6-maintain.md#backups).
 
 If you see an error about a locked vault, unlock the user's active session
 vault and retry. If the database key is missing, preserve the state files

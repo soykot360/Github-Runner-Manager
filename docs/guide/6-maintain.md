@@ -1,0 +1,188 @@
+# 6. Maintain
+
+[User guide](README.md) › Maintain
+
+## App updates
+
+Releases are signed; the app checks the signature, the build provenance and
+the checksum before it installs anything, and refuses older versions.
+
+**Channels:** **stable** takes stable releases only; **beta** also takes
+beta, alpha and release-candidate versions. While the app is in preview,
+releases are betas, so choose beta.
+
+**Desktop:** **Application updates** (or **About → Check for updates**).
+Choose the channel and how often to check, then **Install update**: the app
+downloads, verifies, replaces itself and restarts. **Download only** saves
+the verified package instead; **Verify downloaded package** checks a file
+you already have.
+
+![Application updates](images/updates.png)
+
+**CLI:** each updates its own package.
+
+```sh
+ghrunner update preferences set beta 24      # channel, and hours between Desktop checks: 0 (manual), 6 or 24
+ghrunner update check                         # "status": "up_to_date" or "available"
+ghrunner update install                       # Ubuntu asks for administrator approval
+ghrunner update install --channel beta        # one-off, without changing the preference
+```
+
+On Ubuntu the update goes through APT; on Fedora install the newer RPMs with
+`dnf`. Updating the app never touches your runners, accounts or settings.
+Update the CLI and the Desktop to the same release.
+
+## Toolchains
+
+Install Node.js, Python, Go, Java and .NET once and give them to runners, so
+`actions/setup-node`, `setup-python`, `setup-go` and `setup-java` find them
+without downloading on every job. Each download is
+checked against the checksum its publisher gives, and each install is proven
+by running the tool as the runner user.
+
+```sh
+ghrunner toolchain versions node                     # what the publisher offers
+ghrunner toolchain install node 22 --runner build-01 # 22 = newest 22.x; also lts, latest or an exact version
+ghrunner toolchain install python 3.13 --all         # every runner (administrators)
+ghrunner toolchain list                              # what each runner has, pins and history
+ghrunner toolchain pin node 22 --runner build-01     # updates stay on 22.x ("" removes the pin)
+ghrunner toolchain update node --runner build-01     # newest the pin allows, beside the current one
+ghrunner toolchain rollback node --runner build-01   # removes what the last update added
+ghrunner toolchain remove node 20.18.0 --runner build-01 --purge
+ghrunner toolchain repair node 22.11.0 --runner build-01
+```
+
+`TOOL` is `node`, `python`, `go`, `java` or `dotnet`. Desktop: **Operations
+→ Toolchains**, or the **Toolchains** tab in a runner's details.
+
+## Backups
+
+There are two backups, both encrypted with a passphrase you choose (keep it
+somewhere safe: without it the file can't be opened).
+
+| Backup | Holds | Desktop | CLI |
+| --- | --- | --- | --- |
+| **Profiles** | Your saved accounts' names and logins, never their tokens | **Accounts → Back up profiles** | `ghrunner backup create profiles.grmbackup` |
+| **Runner state** (administrator) | Each runner's setup record, roles, and the folder permissions setup changed; never registration credentials | **Operations → Audit and roles → Back up runner state** | `ghrunner backup runners state.grmstate` |
+
+Restore:
+
+```sh
+ghrunner backup restore profiles.grmbackup        # adds missing accounts; then reconnect each with `account rotate ID`
+ghrunner backup restore-runners state.grmstate --dry-run
+ghrunner backup restore-runners state.grmstate    # brings back lost records of runners still installed here
+```
+
+The passphrase is asked with hidden input; in scripts pipe one line with
+`--passphrase-stdin`. Restoring never replaces what is already here. A
+runner lost together with its computer is not in any backup: set it up again
+on the new computer.
+
+**Rotate the database key** (**Accounts → Rotate database key**, or
+`ghrunner backup rotate-key`) re-encrypts your saved-accounts database with a
+new key; tokens and existing backups are unaffected.
+
+## Roles
+
+Without a role, people manage only the runners they set up themselves.
+Administrators of the computer give roles to OS users or groups:
+
+| Role | May |
+| --- | --- |
+| `admin` | Every operation on every runner, roles and the audit trail |
+| `operator` | Start, stop, restart, repair, update, roll back, logs and libraries, on every runner |
+| `auditor` | Logs of every runner and the audit trail |
+| `viewer` | Listing only (needs no role; recorded for your records) |
+
+```sh
+ghrunner access grant operator --user alice
+ghrunner access grant auditor --group security
+ghrunner access list
+ghrunner access revoke operator --user alice
+```
+
+On Linux and macOS a role lets a non-administrator approve only this app's
+helper, with their own password. On Windows only administrators can approve
+it. Desktop: **Operations → Audit and roles → Roles**.
+
+## Audit trail
+
+Every change the app makes as administrator is recorded: who asked, when,
+what, and the result. The entries form a hash chain, so an edited, missing or
+reordered entry shows up.
+
+```sh
+ghrunner audit list --limit 50
+ghrunner audit verify               # "ok": true; note the "head" hash somewhere else
+ghrunner audit export trail.jsonl   # the entries exactly as recorded
+```
+
+Desktop: **Operations → Audit and roles → Show recent entries** and
+**Verify the chain**.
+
+## Fleet files
+
+Describe a computer's runners in one JSON or YAML file and let the app make
+them match. `defaults` applies to every runner; each entry overrides it.
+
+```yaml
+defaults:
+  url: https://github.com/ORG
+  labels: [build]
+  docker: true
+runners:
+  - name: build-01
+  - name: build-02
+    labels: [build, gpu]
+    folders:
+      - {path: /srv/data, access: read}     # access: read or write
+prune: false        # true removes managed runners the file does not list
+```
+
+```sh
+ghrunner fleet export > fleet.json   # start from the runners you have (JSON; YAML files work too)
+ghrunner fleet plan fleet.json       # what apply would add, change, remove or leave
+ghrunner fleet apply fleet.json      # asks first; --yes to skip the question
+```
+
+A change that needs a new runner (user, work folder, profile, registration)
+is a **conflict**: `apply` changes nothing until you resolve it. `apply`
+uses the saved account for registration tokens, labels and groups. Desktop:
+**Operations → Fleet**.
+
+## Runner groups
+
+For organization runners: a group decides which repositories may use its
+runners.
+
+```sh
+ghrunner groups list org ORG                                     # group IDs
+ghrunner groups add-runner org ORG GROUP_ID RUNNER_ID
+ghrunner groups remove-runner org ORG GROUP_ID RUNNER_ID         # back to the default group
+ghrunner groups allow-repo ORG GROUP_ID OWNER/REPO
+ghrunner groups deny-repo ORG GROUP_ID OWNER/REPO
+```
+
+Desktop: **Runner groups** (under **GitHub**).
+
+## Workflow runs
+
+```sh
+ghrunner workflow runs OWNER/REPO --status failure
+ghrunner workflow dispatch OWNER/REPO build.yml --ref main --input target=staging
+ghrunner workflow rerun OWNER/REPO RUN_ID --failed
+ghrunner workflow cancel OWNER/REPO RUN_ID
+```
+
+Needs a saved account with **Actions** access. Desktop: **Operations →
+Workflows**.
+
+## Runner libraries and packages
+
+Setup installs the system libraries a runner needs. To check or install them
+on their own: `ghrunner runner deps --dry-run`, then `ghrunner runner deps`
+(Desktop: **Operations → Health → Runner libraries**). **Runner packages**
+(Desktop) and `ghrunner runner package download DIRECTORY` fetch and verify
+GitHub's official runner archive, for inspection or offline use.
+
+Next: [remove and uninstall](7-remove.md).

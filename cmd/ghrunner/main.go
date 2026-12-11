@@ -56,11 +56,11 @@ func command() *cobra.Command {
 		auditCommand(),
 		toolchainCommand(),
 		accessCommand(),
-		&cobra.Command{Use: "version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		&cobra.Command{Use: "version", Short: "Print the application version", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintln(cmd.OutOrStdout(), buildinfo.Version)
 			return err
 		}},
-		&cobra.Command{Use: "doctor", Args: cobra.NoArgs, RunE: doctor},
+		&cobra.Command{Use: "doctor", Short: "Report this computer's OS, architecture and the tools runners use (git, Docker, service manager)", Args: cobra.NoArgs, RunE: doctor},
 		setupCommand(),
 		managerCommand(),
 		accountCommand(&profile),
@@ -68,8 +68,8 @@ func command() *cobra.Command {
 		monitorCommand(&profile),
 		workflowCommand(&profile),
 		fleetCommand(&profile),
-		discoveryCommand("repos", (*githubapi.Client).Repositories, &profile),
-		discoveryCommand("orgs", (*githubapi.Client).Organizations, &profile),
+		discoveryCommand("repos", "List repositories the account can see", (*githubapi.Client).Repositories, &profile),
+		discoveryCommand("orgs", "List organizations the account belongs to", (*githubapi.Client).Organizations, &profile),
 		runnerCommand(&profile),
 		groupsCommand(&profile),
 		databaseCommand(),
@@ -378,10 +378,11 @@ func githubClient(ctx context.Context, profile string) (*githubapi.Client, error
 	return p.Client(ctx, profile)
 }
 
-func discoveryCommand(use string, list func(*githubapi.Client, context.Context) ([]json.RawMessage, error), selected *string) *cobra.Command {
+func discoveryCommand(use, short string, list func(*githubapi.Client, context.Context) ([]json.RawMessage, error), selected *string) *cobra.Command {
 	return &cobra.Command{
-		Use:  use,
-		Args: cobra.NoArgs,
+		Use:   use,
+		Short: short,
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 			defer cancel()
