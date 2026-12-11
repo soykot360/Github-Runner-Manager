@@ -47,6 +47,12 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 	case !sameRequest(rec.Request, req):
 		return nil, fmt.Errorf("a runner named %s already exists with different settings; remove it or choose another name", req.Name)
 	}
+	switch rec.removal() {
+	case removalUnfinished:
+		return nil, fmt.Errorf("removing %s did not finish; run remove again before setting it up", req.Name)
+	case removalDone:
+		rec.Steps = nil // the old steps describe a runner that is gone: set it up again from the start
+	}
 	if _, err := peers(rec); err != nil { // a shared user's needs must be known before anything changes
 		return nil, err
 	}
