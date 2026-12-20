@@ -38,6 +38,8 @@ updates:
     open-pull-requests-limit: 5
     labels: [dependencies, github_actions]
     groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
       routine-build-actions:
         patterns: ["actions/setup-*", "actions/upload-artifact", "actions/download-artifact"]
         update-types: [minor, patch]
