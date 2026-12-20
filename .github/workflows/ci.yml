@@ -84,7 +84,7 @@ jobs:
             echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
             echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
           } >> "$GITHUB_ENV"
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows' && matrix.arch == 'amd64'
         id: msys2
         with:
@@ -100,7 +100,7 @@ jobs:
         run: |
           Join-Path $env:MSYS2_LOCATION 'ucrt64/bin' >> $env:GITHUB_PATH
           'CC=gcc' >> $env:GITHUB_ENV
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows' && matrix.arch == 'arm64'
         id: msys2-arm
         with:
