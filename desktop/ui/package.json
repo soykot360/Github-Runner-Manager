@@ -10,8 +10,8 @@
     "test:visual": "docker run --rm --ipc=host -v \"$PWD\":/work -v /work/node_modules -w /work -e PLAYWRIGHT_VISUAL=1 mcr.microsoft.com/playwright@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 sh -c 'npm ci --ignore-scripts --no-audit --no-fund && npm run build && npx playwright test tests/visual.spec.ts \"$@\"' sh"
   },
   "dependencies": {
-    "@carbon/icons-react": "11.93.0",
-    "@carbon/react": "1.122.1",
+    "@carbon/icons-react": "11.94.0",
+    "@carbon/react": "1.123.0",
     "@ibm/plex-mono": "2.5.0",
     "@ibm/plex-sans": "2.0.0",
     "@wailsio/runtime": "3.1.0",
@@ -21,12 +21,12 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.65.2",
-    "@types/react": "19.3.3",
+    "@playwright/test": "1.66.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "sass": "1.108.2",
     "typescript": "7.0.2",
-    "vite": "8.4.1"
+    "vite": "8.4.4"
   }
 }
