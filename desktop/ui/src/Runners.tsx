@@ -230,7 +230,8 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
       {page === 'target' && <>
         <RadioButtonGroup legendText="Credential" name="credential" valueSelected={credential} orientation="vertical"
           onChange={(value) => { setCredential(value as 'token' | 'account'); if (value === 'token' && !initial) setJit(false); }}>
-          <RadioButton id="credential-account" value="account" labelText="Use a saved account" disabled={!profiles.length} />
+          <RadioButton id="credential-account" value="account" labelText="Use a saved account" disabled={!profiles.length}
+            data-modal-primary-focus={credential === 'account' || undefined} />
           <RadioButton id="credential-token" value="token" labelText="Paste a registration token from GitHub (no account needed)" />
         </RadioButtonGroup>
         {jit && credential === 'token' && <InlineNotification kind="info" lowContrast hideCloseButton title="This is a just-in-time runner"
@@ -244,7 +245,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           onChange={(value) => { if (value) setURL(`https://github.com/${value}`); }} />}
         <TextInput id="runner-url" labelText="Repository or organization URL" value={url} placeholder="https://github.com/OWNER/REPO"
           helperText="Or enter it here: https://github.com/OWNER/REPO for a repository, https://github.com/ORG for an organization."
-          onChange={(event) => setURL(event.target.value)} data-modal-primary-focus />
+          onChange={(event) => setURL(event.target.value)} data-modal-primary-focus={credential === 'token' || undefined} />
         {credential === 'account' && <p className="helper">The account needs administrator access to the target: Administration (write) on a repository, or Self-hosted runners (write) on an organization.</p>}
         {tokenKinds}
       </>}
@@ -690,7 +691,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const unsupported = defaults ? !defaults.supported : false;
   return <section className="stack" aria-label="Runners on this computer">
     <div className="toolbar">
-      <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>
+      {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
       <Button size="md" kind="ghost" renderIcon={Renew} onClick={reload}>Refresh</Button>
     </div>
     {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
@@ -722,7 +723,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
           const canRemote = Boolean(profile && runner.github && !legacy);
           const others = sharedWith(r.name, r.user);
           return <TableRow key={r.name}>
-            <TableCell><button type="button" className="link-button runner-name" onClick={() => setAction({ kind: 'details', runner })}>{r.name}</button>
+            <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => setAction({ kind: 'details', runner })}>{r.name}</button>
               <span className="cell-detail">{legacy ? r.target.host + '/' : ''}{r.target.name} · runs as {r.user}
               {r.profile === 'standard' ? ' · standard profile' : ' · restricted'}{others.length ? ' · user shared with ' + others.join(', ') : ''}{runner.record.runner_version ? ' · v' + runner.record.runner_version : ''}</span>
               {runner.problem && <span className="cell-detail cell-detail--warning">{runner.problem}</span>}
@@ -731,7 +732,10 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
             <TableCell>{githubState(runner, profile)}</TableCell>
             <TableCell className="actions-cell">
               <div className="toolbar" role="group" aria-label={'Actions for ' + r.name}>
-              <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end">
+              {!runner.record.registered && runner.problem && !legacy &&
+                <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
+              <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" ref={(element: HTMLDivElement | null) =>
+                element?.querySelector('.cds--menu-button__trigger')?.setAttribute('aria-describedby', 'runner-' + r.name)}>
                 <MenuItem label="Details" onClick={() => setAction({ kind: 'details', runner })} />
                 <MenuItemDivider />
                 {runner.service.running ? <MenuItem label="Stop…" onClick={() => control(runner, 'stop')} />
