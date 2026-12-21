@@ -505,7 +505,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
                   <TableCell className="actions-cell">
                     <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                       {!legacy && <Button size="sm" kind="ghost" disabled={busy || account.id === current} onClick={() => { select(account.id); setFeedback(account.login + ' is now the current account.'); }}>Use</Button>}
-                      <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={busy}>
+                      <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="top-end" disabled={busy}>
                         {legacy ? <MenuItem label="Migration guide" onClick={() => void Browser.OpenURL(migrationGuide)} /> : <>
                           <MenuItem label="Verify identity" onClick={() => void verifyIdentity(account)} />
                           <MenuItem label="Check access" onClick={() => setPermissionAccount(account.id)} />
