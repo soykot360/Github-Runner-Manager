@@ -244,3 +244,4 @@ go.work.sum
 /docs/IMPLEMENTATION_STATUS.md
 
 .DS_Store
+.unslop-anything/
