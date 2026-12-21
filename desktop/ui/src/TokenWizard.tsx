@@ -177,7 +177,7 @@ export function TokenWizard({ token, onToken, account, onValidated }: {
         <div><Button size="sm" kind="ghost" disabled={!token || checking} onClick={() => reset(() => { onToken(''); setClears(clears + 1); })}>Clear token</Button></div>
       </>}
       {account && <p>For permission requirements and SSO troubleshooting, see the <button type="button" className="link-button" onClick={() => void Browser.OpenURL('https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/authentication.md')}>GitHub authentication guide</button>.</p>}
-      {!account && <p>Validate the token to discover your account and check basic access. You can check a specific runner scope after connecting.</p>}
+      {!account && <p>Connect account checks the token with GitHub before saving it. Validate first to see your account and basic access; you can check a specific runner scope after connecting.</p>}
       <div className="toolbar">
         <Button size="sm" kind="tertiary" disabled={!canProbe || checking} onClick={() => void probe()}>Validate connection and access</Button>
         {checking && <InlineLoading description="Checking GitHub access…" />}

@@ -278,3 +278,35 @@ test('row actions stay inside the smallest window, with long names and legacy ro
     expect(await layoutProblems(page, 'light')).toEqual([]);
   }
 });
+
+for (const [name, viewport] of Object.entries({ 'default window at 200% zoom': { width: 560, height: 380 }, 'minimum window at 200% zoom': { width: 380, height: 260 } })) {
+  test(`the ${name} keeps the header readable and gives the content the window`, async ({ app: page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+    const boxes = await page.evaluate(() => ['.app-brand', '.account-switcher', '.topbar-actions .cds--menu-button__trigger']
+      .map((selector) => document.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect));
+    const [brand, ...rest] = boxes;
+    for (const box of rest) expect(box.x >= brand.x + brand.width || box.y >= brand.y + brand.height, 'header items overlap the name').toBe(true);
+    const select = await page.locator('#profile').boundingBox();
+    expect(select!.width).toBeGreaterThanOrEqual(144);
+    const nav = await page.locator('nav').boundingBox();
+    expect(nav!.width).toBeLessThan(viewport.width * 0.2);
+    await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
+    expect(await layoutProblems(page, 'light')).toEqual([]);
+  });
+}
+
+test('Back and Forward move between views', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Accounts');
+  await openView(page, 'Runner packages');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
+});

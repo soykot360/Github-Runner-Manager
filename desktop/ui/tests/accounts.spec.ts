@@ -115,3 +115,27 @@ test('the database key is rotated only after confirmation', async ({ page }) => 
   await expect(page.getByRole('status')).toContainText('new encryption key');
   expect(rotations).toBe(1);
 });
+
+test('Connect account checks and saves a token in one step, and keeps the dialog open when GitHub rejects it', async ({ page }) => {
+  const carol = { id: 'g1', login: 'carol', github_id: 9, host: 'github.com', method: 'pat' };
+  const added: unknown[][] = [];
+  await mockBackend(page, {
+    AddAccount: (args) => { added.push(args); if (args[0] === 'github_pat_bad') throw new Error('Bad credentials'); return carol; },
+    Accounts: (args) => [...(fixtures.Accounts(args) as object[]), ...(added.some((call) => call[0] !== 'github_pat_bad') ? [carol] : [])],
+  });
+  await page.goto('/');
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
+  await page.getByRole('button', { name: 'Use a personal access token' }).click();
+  const dialog = page.getByRole('dialog');
+  const token = dialog.getByLabel('Personal access token', { exact: true });
+  await token.fill('github_pat_bad');
+  await dialog.getByRole('button', { name: 'Connect account' }).click();
+  await expect(dialog.getByText('Bad credentials')).toBeVisible();
+  await expect(token).toHaveValue('github_pat_bad');
+  await token.fill('github_pat_good');
+  await expect(dialog.getByText('Bad credentials')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Connect account' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByLabel('GitHub account')).toHaveValue('g1');
+});
