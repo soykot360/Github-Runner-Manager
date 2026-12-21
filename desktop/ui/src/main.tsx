@@ -971,7 +971,7 @@ function Packages() {
 
   return (
     <>
-      <p className="description">Download the official runner package for this machine. The download is checked against its pinned size and SHA-256 digest.</p>
+      <p className="description">Download the official runner package for this machine.</p>
       <div className="toolbar">
         <Button size="md" disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive(false)}>Download archive</Button>
         <Button size="md" disabled={loading} kind="secondary" onClick={() => void fetchArchive(true)}>Prepare directory</Button>
