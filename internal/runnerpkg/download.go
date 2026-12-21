@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const Version = "2.338.2"
+const Version = "2.339.1"
 
 type Asset struct {
 	Version string // empty means the pinned Version
@@ -25,18 +25,18 @@ type Asset struct {
 	SHA256  [sha256.Size]byte
 }
 
-// These sizes and digests are from the official actions/runner v2.338.2 release.
+// These sizes and digests are from the official actions/runner v2.339.1 release.
 var packages = map[string]struct {
 	platform string
 	size     int64
 	digest   string
 }{
-	"linux/amd64":   {"linux-x64", 228071396, "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"},
-	"linux/arm64":   {"linux-arm64", 140231317, "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945"},
-	"darwin/amd64":  {"osx-x64", 132966038, "109fff505a34014a7e8d1acb850c33d404811102f572b8fb9788e2fff013cc49"},
-	"darwin/arm64":  {"osx-arm64", 128748638, "25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388"},
-	"windows/amd64": {"win-x64", 104210683, "a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc"},
-	"windows/arm64": {"win-arm64", 95289164, "0790e3f586c2c5388ed8e293e7cef01bd0e8a2c5c68dd0a628f848b61da4b3a7"},
+	"linux/amd64":   {"linux-x64", 142750439, "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f"},
+	"linux/arm64":   {"linux-arm64", 93126792, "e281e58381a03c67a5f4387b0323ac57c879e24872a46e14570b1ef0690f49d0"},
+	"darwin/amd64":  {"osx-x64", 90205283, "f959dbe3ace5e5a606cddbdd3ea71f0fedaffcb9b65e1d1e12732a4282287c35"},
+	"darwin/arm64":  {"osx-arm64", 87173018, "7858ee3f0b31047857e4d2a5ab1858ac57dc585152033cc3c806434376826962"},
+	"windows/amd64": {"win-x64", 74973562, "f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d"},
+	"windows/arm64": {"win-arm64", 69834229, "98e8d2782cdd2eb0738d58c721df71dd27bc2fd291c2fc322420d982424f4541"},
 }
 
 func ForPlatform(goos, goarch string) (Asset, error) {

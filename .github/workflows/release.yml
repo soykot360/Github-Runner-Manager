@@ -60,8 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tool="$RUNNER_TEMP/cosign-linux-amd64"
-          gh release download v3.1.6 --repo sigstore/cosign --pattern cosign-linux-amd64 --output "$tool"
-          printf '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  %s\n' "$tool" | sha256sum --check --strict
+          gh release download v3.1.7 --repo sigstore/cosign --pattern cosign-linux-amd64 --output "$tool"
+          printf '51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  %s\n' "$tool" | sha256sum --check --strict
           chmod 755 "$tool"
           "$tool" sign-blob --yes --bundle release-assets/manifest.cosign.bundle.json release-assets/release-manifest.json
           "$tool" verify-blob --bundle release-assets/manifest.cosign.bundle.json \

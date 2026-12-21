@@ -62,7 +62,7 @@ and size before returning the path. Run it with an existing directory.
 
 ## Build the desktop preview
 
-Use Node.js 26.13.1 and the CLI build prerequisites above. On Linux also install
+Use Node.js 26.15.1 and the CLI build prerequisites above. On Linux also install
 `libgtk-4-dev` and `libwebkitgtk-6.0-dev`. On Windows the desktop preview uses
 the Microsoft Edge WebView2 runtime.
 

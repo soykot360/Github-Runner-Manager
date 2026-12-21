@@ -1,21 +1,38 @@
 import json
 import unittest
 
-from dependency_maintenance import Decision, assess, bot_pull, checks_pass
+from dependency_maintenance import Decision, assess, bot_pull, checks_pass, verified_bot_commit
 
 
-def npm(version, license_name="MIT", scripts=None):
+def npm(version, license_name="MIT", scripts=None, pw_digest=None):
     manifest = {"name": "app", "dependencies": {"library": version}}
-    if scripts:
-        manifest["scripts"] = scripts
-    package = {
-        "version": version, "license": license_name,
+    if pw_digest:
+        manifest["devDependencies"] = {"@playwright/test": version}
+        manifest["scripts"] = {
+            "test:visual": (
+                'docker run --rm --ipc=host -v "$PWD":/work -v /work/node_modules -w /work '
+                f"-e PLAYWRIGHT_VISUAL=1 mcr.microsoft.com/playwright@sha256:{pw_digest} "
+                "sh -c 'npm ci --ignore-scripts --no-audit --no-fund && npm run build && npx playwright test tests/visual.spec.ts \"$@\"' sh"
+            )
+        }
+    pkg_entry = {
+        "version": version,
+        "license": license_name,
         "resolved": f"https://registry.npmjs.org/library/-/library-{version}.tgz",
         "integrity": "sha512-example",
     }
-    return json.dumps(manifest), json.dumps({"lockfileVersion": 3, "packages": {
-        "": manifest, "node_modules/library": package,
-    }})
+    if scripts:
+        pkg_entry["scripts"] = scripts
+    packages = {"": {k: v for k, v in manifest.items() if k != "scripts"}, "node_modules/library": pkg_entry}
+    if pw_digest:
+        packages["node_modules/@playwright/test"] = {
+            "version": version,
+            "license": "Apache-2.0",
+            "resolved": f"https://registry.npmjs.org/@playwright/test/-/test-{version}.tgz",
+            "integrity": "sha512-pw",
+            "dev": True,
+        }
+    return json.dumps(manifest), json.dumps({"lockfileVersion": 3, "packages": packages})
 
 
 def npm_change(before, after):
@@ -23,12 +40,26 @@ def npm_change(before, after):
 
 
 class PolicyTests(unittest.TestCase):
-    def test_npm_admits_compatible_updates_and_rejects_major_or_scripts(self):
+    def test_npm_admits_compatible_updates_and_new_optional_subpackages_but_rejects_major_or_scripts(self):
         self.assertEqual(assess(npm_change(npm("1.1.0"), npm("1.2.0"))), Decision())
         self.assertTrue(assess(npm_change(npm("1.1.0"), npm("2.0.0"))).reason)
         self.assertTrue(assess(npm_change(npm("1.1.0"), npm("1.2.0", "GPL-3.0"))).reason)
         self.assertTrue(assess(npm_change(npm("1.1.0"), npm("1.2.0", scripts={"install": "unexpected"}))).reason)
         self.assertTrue(assess({"desktop/ui/src/main.tsx": ("old", "new")}).reason)
+
+        # Adding a verified platform-specific optional transitive package (e.g. @typescript/typescript-android-arm64) passes.
+        m_old, l_old = npm("1.1.0")
+        m_new, l_new = npm("1.2.0")
+        after_lock = json.loads(l_new)
+        after_lock["packages"]["node_modules/@typescript/typescript-android-arm64"] = {
+            "version": "7.1.2",
+            "license": "Apache-2.0",
+            "resolved": "https://registry.npmjs.org/@typescript/typescript-android-arm64/-/typescript-android-arm64-7.1.2.tgz",
+            "integrity": "sha512-ts",
+            "optional": True,
+            "dev": True,
+        }
+        self.assertEqual(assess(npm_change((m_old, l_old), (m_new, json.dumps(after_lock)))), Decision())
 
     def test_npm_security_update_can_change_only_a_transitive_lock_entry(self):
         _, old = npm("1.1.0")
@@ -43,40 +74,115 @@ class PolicyTests(unittest.TestCase):
         after["packages"]["node_modules/library"] = before["packages"]["node_modules/library"]
         self.assertEqual(assess({"desktop/ui/package-lock.json": (json.dumps(before), json.dumps(after))}), Decision())
 
-    def test_go_keeps_native_and_cryptography_updates_for_review(self):
-        def change(module, version, extra=""):
-            return {"go.mod": (
-                f"module example.invalid/project\n\ngo 1.27.4\n\nrequire {module} v1.1.0\n",
-                f"module example.invalid/project\n\ngo 1.27.4\n\nrequire {module} v{version}\n{extra}",
-            ), "go.sum": (f"{module} v1.1.0 h1:old\n", f"{module} v{version} h1:new\n")}
-        self.assertEqual(assess(change("example.org/tool", "1.1.1")), Decision())
-        self.assertTrue(assess(change("golang.org/x/crypto", "1.1.1")).reason)
-        self.assertTrue(assess(change("example.org/tool", "1.2.0", "\nreplace example.org/tool => ./other\n")).reason)
-        changed = change("example.org/tool", "1.1.1")
-        changed["go.sum"] = ("example.org/tool v1.1.0 h1:old\n",
-                             "example.org/tool v1.1.0 h1:changed\nexample.org/tool v1.1.1 h1:new\n")
-        self.assertTrue(assess(changed).reason)
+    def test_coupled_playwright_and_wails_invariants(self):
+        d1, d2 = "a" * 64, "b" * 64
+        old_npm, new_npm = npm("1.66.0", pw_digest=d1), npm("1.66.1", pw_digest=d2)
+        files = npm_change(old_npm, new_npm)
+        # Missing ci.yml Playwright container digest update is rejected.
+        self.assertTrue(assess(files).reason)
+        files[".github/workflows/ci.yml"] = (
+            f"      image: mcr.microsoft.com/playwright@sha256:{d1}\n",
+            f"      image: mcr.microsoft.com/playwright@sha256:{d2}\n",
+        )
+        self.assertEqual(assess(files), Decision(checks=(("playwright_image", "1.66.1", d2),)))
 
-    def test_actions_require_exact_pin_only_and_provenance(self):
-        prefix = "      - uses: actions/setup-go@"
-        old = prefix + "a"*40 + " # v7.1.0\n"
-        new = prefix + "b"*40 + " # v7.1.1\n"
-        self.assertEqual(assess({".github/workflows/ci.yml": (old, new)}),
-                         Decision(pins=(("actions/setup-go", "v7.1.1", "b"*40),)))
+        # Uncoupled Wails Go module bump without @wailsio/runtime is rejected.
+        wails_only = {
+            "go.mod": (
+                "module example.invalid/project\n\ngo 1.27.5\n\nrequire github.com/wailsapp/wails/v3 v3.1.0\n",
+                "module example.invalid/project\n\ngo 1.27.5\n\nrequire github.com/wailsapp/wails/v3 v3.1.1\n",
+            ),
+            "go.sum": (
+                "github.com/wailsapp/wails/v3 v3.1.0 h1:" + "A" * 43 + "=\n",
+                "github.com/wailsapp/wails/v3 v3.1.1 h1:" + "B" * 43 + "=\n",
+            ),
+        }
+        self.assertTrue(assess(wails_only).reason)
+
+    def test_go_admits_compatible_security_and_pseudo_versions_and_rejects_tampering(self):
+        h_old = "h1:" + "A" * 43 + "="
+        h_new = "h1:" + "B" * 43 + "="
+        h_bad = "h1:" + "C" * 43 + "="
+
+        def change(module, old_v, new_v, extra="", indirect=False):
+            suffix = " // indirect" if indirect else ""
+            return {
+                "go.mod": (
+                    f"module example.invalid/project\n\ngo 1.27.5\n\nrequire {module} v{old_v}{suffix}\n",
+                    f"module example.invalid/project\n\ngo 1.27.5\n\nrequire {module} v{new_v}{suffix}\n{extra}",
+                ),
+                "go.sum": (f"{module} v{old_v} {h_old}\n", f"{module} v{new_v} {h_new}\n"),
+            }
+
+        self.assertEqual(assess(change("golang.org/x/crypto", "0.61.0", "0.62.0")), Decision())
+        self.assertEqual(
+            assess(change("google.golang.org/genproto", "0.0.0-20261118221215-c8830f628b3f",
+                          "0.0.0-20261202194610-22e8acf14972", indirect=True)),
+            Decision(),
+        )
+        self.assertTrue(assess(change("example.org/tool", "1.1.0", "2.0.0")).reason)
+        self.assertTrue(assess(change("example.org/tool", "1.1.0", "1.2.0", "\nreplace example.org/tool => ./other\n")).reason)
+        tampered = change("example.org/tool", "1.1.0", "1.1.1")
+        tampered["go.sum"] = (f"example.org/tool v1.1.0 {h_old}\n",
+                              f"example.org/tool v1.1.0 {h_bad}\nexample.org/tool v1.1.1 {h_new}\n")
+        self.assertTrue(assess(tampered).reason)
+
+    def test_actions_toolchains_pip_sqlcipher_and_runner_pins(self):
+        prefix = "      - uses: github/codeql-action/init@"
+        old = prefix + "a" * 40 + " # v4.39.5\n"
+        new = prefix + "b" * 40 + " # v4.39.7\n"
+        self.assertEqual(
+            assess({".github/workflows/codeql.yml": (old, new)}),
+            Decision(pins=(("github/codeql-action/init", "v4.39.7", "b" * 40),)),
+        )
         self.assertTrue(assess({".github/workflows/ci.yml": (old, new + "        run: unexpected\n")}).reason)
 
-    def test_trusted_identity_and_exact_required_results(self):
+        # Pip requirements with sha256 hashes.
+        h1, h2 = "1" * 64, "2" * 64
+        self.assertEqual(
+            assess({"packaging/macos/requirements.txt": (
+                f"ds-store==1.3.4 --hash=sha256:{h1}\n",
+                f"ds-store==1.3.5 --hash=sha256:{h2}\n",
+            )}),
+            Decision(checks=(("pypi", "ds-store", "1.3.5", (h2,)),)),
+        )
+
+        # SQLCipher macOS source pin.
+        self.assertEqual(
+            assess({"packaging/macos/build-sqlcipher.sh": (
+                f"version=4.20.0\narchive_sha={h1}\n",
+                f"version=4.22.0\narchive_sha={h2}\n",
+            )}),
+            Decision(checks=(("sqlcipher_macos", "4.22.0", h2),)),
+        )
+
+    def test_trusted_identities_and_exact_required_results(self):
         repo = "soykot360/Github-Runner-Manager"
-        pull = {"state": "open", "draft": False, "user": {"id": 49699333, "login": "dependabot[bot]", "type": "Bot"},
-                "base": {"ref": "production", "repo": {"full_name": repo}},
-                "head": {"ref": "dependabot/npm_and_yarn/example", "repo": {"full_name": repo}}}
-        self.assertTrue(bot_pull(pull))
-        pull["head"]["repo"]["full_name"] = "someone/other"
-        self.assertFalse(bot_pull(pull))
+        dep_pull = {
+            "state": "open", "draft": False,
+            "user": {"id": 49699333, "login": "dependabot[bot]", "type": "Bot"},
+            "base": {"ref": "production", "repo": {"full_name": repo}},
+            "head": {"ref": "dependabot/npm_and_yarn/example", "repo": {"full_name": repo}},
+        }
+        tc_pull = {
+            "state": "open", "draft": False,
+            "user": {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"},
+            "base": {"ref": "production", "repo": {"full_name": repo}},
+            "head": {"ref": "ci/toolchain-15aab3b51e02", "repo": {"full_name": repo}},
+        }
+        self.assertTrue(bot_pull(dep_pull))
+        self.assertTrue(bot_pull(tc_pull))
+        self.assertTrue(verified_bot_commit(tc_pull, {
+            "commit": {"verification": {"verified": True}},
+            "author": {"id": 41898282},
+            "committer": {"id": 19864447},
+        }))
+        dep_pull["head"]["repo"]["full_name"] = "someone/other"
+        self.assertFalse(bot_pull(dep_pull))
         safe = [{"name": "CI passed", "state": "SUCCESS"}, {"name": "CodeQL", "state": "SUCCESS"}]
         self.assertTrue(checks_pass(safe))
         self.assertFalse(checks_pass(safe[:1]))
-        self.assertFalse(checks_pass(safe+[{"name": "CodeQL", "state": "FAILURE"}]))
+        self.assertFalse(checks_pass(safe + [{"name": "CodeQL", "state": "FAILURE"}]))
 
 
 if __name__ == "__main__":

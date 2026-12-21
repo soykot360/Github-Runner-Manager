@@ -5,8 +5,8 @@ umask 022
 install_dir=$1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-version=4.20.0
-archive_sha=38705f51b61ac0636a5fd064f9a77fafabc7227b2aa2513f1b14c8bb1102affc
+version=4.22.0
+archive_sha=da37fa00352b7f95fbea49edbe564bceb6279ba780fe011caf6c3bf4d9807089
 source_url="https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v$version.tar.gz"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
     --retry 2 --max-time 180 "$source_url" -o "$work/source.tar.gz"
