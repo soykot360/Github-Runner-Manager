@@ -43,6 +43,11 @@ const items = [
 ] as const;
 const groups = ['This computer', 'GitHub', 'Settings'] as const;
 
+function viewFromHash(): View {
+  const id = location.hash.slice(1);
+  return items.find((item) => item.id === id)?.id ?? 'local';
+}
+
 type ThemeChoice = 'system' | 'light' | 'dark';
 const themeLabels: Record<ThemeChoice, string> = { system: 'Match system', light: 'Light', dark: 'Dark' };
 const themeKey = 'grm.theme';
@@ -86,11 +91,21 @@ function App() {
   function openUpdates() {
     returnFocusToHeading();
     setAbout(false);
-    setView('updates');
+    navigate('updates');
     requestUpdate((value) => value + 1);
   }
   useEffect(() => Events.On('application:update-check', openUpdates), []);
-  const [view, setView] = useState<View>('local');
+  const [view, setView] = useState<View>(viewFromHash);
+  // Each view is a history entry, so Back and Forward move between views.
+  function navigate(next: View) {
+    if (location.hash !== '#' + next) history.pushState(null, '', '#' + next);
+    setView(next);
+  }
+  useEffect(() => {
+    const restore = () => { setView(viewFromHash()); requestAddRunner(undefined); };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
   const [connectRequest, requestConnect] = useState(0);
   const [version, setVersion] = useState('');
   const [profiles, setProfiles] = useState<Account[]>([]);
@@ -125,8 +140,10 @@ function App() {
 
   const channel = 'Development preview' + (version && version !== 'development' ? ' · ' + version : '');
   const usable = profiles.filter((account) => !legacyAccount(account));
+  const switcherLabel = (account: Account) =>
+    accountLabel(account) + (usable.filter((other) => other.login === account.login).length > 1 ? ' · ' + account.id.slice(0, 8) : '');
   const page = items.find((item) => item.id === view)!;
-  function open(next: View) { setView(next); requestAddRunner(undefined); }
+  function open(next: View) { navigate(next); requestAddRunner(undefined); }
   const connect = () => { open('accounts'); requestConnect((value) => value + 1); };
   const showAddRunner = (mode: 'default' | 'token') => { open('local'); requestAddRunner(mode); };
   const addWithToken = () => showAddRunner('token');
@@ -136,10 +153,10 @@ function App() {
         <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
         <div className="topbar-actions">
           {usable.length > 0 && <Select id="profile" className="account-switcher" size="sm" inline labelText="GitHub account" value={profile}
+            title={usable.some((account) => account.id === profile) ? switcherLabel(usable.find((account) => account.id === profile)!) : undefined}
             onChange={(event) => setProfile(event.target.value)}>
             {!profile && <SelectItem value="" text="Choose an account" />}
-            {usable.map((account) => <SelectItem key={account.id} value={account.id}
-              text={accountLabel(account) + (usable.filter((other) => other.login === account.login).length > 1 ? ' · ' + account.id.slice(0, 8) : '')} />)}
+            {usable.map((account) => <SelectItem key={account.id} value={account.id} text={switcherLabel(account)} />)}
           </Select>}
           {updateAvailable && <Button kind="ghost" size="sm" onClick={() => open('updates')}>Update available</Button>}
           <MenuButton label="Theme" kind="ghost" size="sm" menuAlignment="bottom-end">
@@ -162,12 +179,12 @@ function App() {
         {groups.map((group) => <div key={group} className="nav-group" role="group" aria-labelledby={'nav-' + group}>
           <span id={'nav-' + group} className="nav-group__label">{group}</span>
           {items.filter((item) => item.group === group).map(({id, title, icon: Icon}) => (
-            <button key={id} type="button" aria-current={id === view ? 'page' : undefined} onClick={() => open(id)}>
-              <Icon size={16} aria-hidden="true" />{title}
+            <button key={id} type="button" title={title} aria-current={id === view ? 'page' : undefined} onClick={() => open(id)}>
+              <Icon size={16} aria-hidden="true" /><span className="nav-label">{title}</span>
             </button>
           ))}
         </div>)}
-        <span className="release-channel" title={channel}>{channel}</span>
+        <span className="release-channel">{channel}</span>
       </nav>
       <main className="workspace">
         <header className="page-header">
@@ -299,7 +316,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
 }) {
   const [action, setAction] = useState<AccountAction>();
   const [token, setToken] = useState('');
-  const [validated, setValidated] = useState(false);
+  const [tokenError, setTokenError] = useState('');
   const [browserConfigured, setBrowserConfigured] = useState(false);
   useEffect(() => { void api.browserConfigured().then(setBrowserConfigured, () => {}); }, []);
   useEffect(() => { if (connectRequest) setAction({kind: 'connect'}); }, [connectRequest]);
@@ -322,7 +339,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
     setSession('');
     setSessions(undefined);
     setSessionError('');
-    setValidated(false);
+    setTokenError('');
     setAction(undefined);
   }
 
@@ -348,9 +365,11 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
   }
 
   async function perform() {
-    if (!action || busy || (action.kind === 'gh' ? !session : action.kind === 'add' || action.kind === 'rotate' ? !token || !validated : action.kind !== 'remove')) return;
+    // AddAccount and RotateAccount verify the token with GitHub before saving it, so validating first is optional.
+    if (!action || busy || (action.kind === 'gh' ? !session : action.kind === 'add' || action.kind === 'rotate' ? !token : action.kind !== 'remove')) return;
     const credential = token;
     setBusy(true);
+    setTokenError('');
     setError('');
     setFailed(undefined);
     setFeedback('');
@@ -377,6 +396,8 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
       close();
       await reload();
     } catch (failure) {
+      // A rejected token keeps the dialog open with the token, so it can be corrected.
+      if (action.kind === 'add' || action.kind === 'rotate') { setTokenError(message(failure)); return; }
       close();
       setError(message(failure));
     } finally {
@@ -484,7 +505,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
                   <TableCell className="actions-cell">
                     <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                       {!legacy && <Button size="sm" kind="ghost" disabled={busy || account.id === current} onClick={() => { select(account.id); setFeedback(account.login + ' is now the current account.'); }}>Use</Button>}
-                      <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={busy}>
+                      <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="top-end" disabled={busy}>
                         {legacy ? <MenuItem label="Migration guide" onClick={() => void Browser.OpenURL(migrationGuide)} /> : <>
                           <MenuItem label="Verify identity" onClick={() => void verifyIdentity(account)} />
                           <MenuItem label="Check access" onClick={() => setPermissionAccount(account.id)} />
@@ -561,7 +582,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
         modalLabel={action.kind === 'rotate' || action.kind === 'remove' ? action.account.login : undefined}
         primaryButtonText={verb}
         secondaryButtonText="Cancel"
-        primaryButtonDisabled={busy || (action.kind === 'gh' ? !session : action.kind !== 'remove' && (!token || !validated))}
+        primaryButtonDisabled={busy || (action.kind === 'gh' ? !session : action.kind !== 'remove' && !token)}
         onRequestClose={close}
         onRequestSubmit={() => void perform()}
       >
@@ -584,7 +605,10 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
               {sessions.map(item => <SelectItem key={item.login} value={item.login} text={item.login} />)}
             </Select>}
             {sessions && !sessions.length && <p>No signed-in account was found. Open Terminal and run <code>gh auth login</code>, then refresh. You can also go back and use a personal access token.</p>}
-          </div> : <TokenWizard token={token} onToken={setToken} onValidated={setValidated} />}
+          </div> : <>
+            <ErrorNotice error={tokenError} title="GitHub didn’t accept the token" />
+            <TokenWizard token={token} onToken={(value) => { setTokenError(''); setToken(value); }} />
+          </>}
       </Dialog>}
     </>
   );
