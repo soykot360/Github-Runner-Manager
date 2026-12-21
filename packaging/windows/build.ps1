@@ -31,7 +31,7 @@ $objdump = if ($Arch -eq 'amd64') {
 $nsis = Join-Path $MSYS2 'ucrt64'
 $makensis = Join-Path $nsis 'bin/makensis.exe'
 $nsisPackage = & $pacman -Q mingw-w64-ucrt-x86_64-nsis
-if ($LASTEXITCODE -ne 0 -or $nsisPackage -ne 'mingw-w64-ucrt-x86_64-nsis 3.13-2') {
+if ($LASTEXITCODE -ne 0 -or $nsisPackage -notmatch '^mingw-w64-ucrt-x86_64-nsis 3\.[0-9]+(?:\.[0-9]+)?-[0-9]+$') {
     throw "Unexpected NSIS package: $nsisPackage"
 }
 

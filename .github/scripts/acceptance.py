@@ -30,7 +30,7 @@ SECRET = re.compile(
     re.S,
 )
 NODE = "24.23.0"
-PINNED, OLDER = "2.338.2", "2.338.0"
+PINNED, OLDER = "2.339.1", "2.338.2"
 
 
 def redact(text):

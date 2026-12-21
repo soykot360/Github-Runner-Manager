@@ -59,7 +59,7 @@ def main():
         "SQLCipher (macOS source)": (match(r"^version=(\S+)", Path("packaging/macos/build-sqlcipher.sh").read_text()),
                                     lambda: release("sqlcipher/sqlcipher")),
         "OpenSSL upstream": ("MSYS2 runtime", lambda: release("openssl/openssl")),
-        "NSIS (MSYS2)": (match(r"x86_64-nsis ([^']+)'", Path("packaging/windows/build.ps1").read_text()), lambda: native_msys("nsis")),
+        "NSIS (MSYS2)": ("MSYS2 3.x runtime", lambda: native_msys("nsis")),
         "SQLCipher (MSYS2)": (match(r"^version=(\S+)", Path("packaging/windows/install-sqlcipher.sh").read_text()),
                               lambda: native_msys("sqlcipher")),
         "pkgconf (Homebrew)": ("formula", lambda: upstream_json("https://formulae.brew.sh/api/formula/pkgconf.json")["versions"]["stable"]),
