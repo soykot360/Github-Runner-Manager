@@ -41,6 +41,11 @@ html, body, #root {
   overscroll-behavior: none;
 }
 
+// The window is a container, so its narrow layout follows zoom and the root text size, not only pixels.
+#root {
+  container: window / inline-size;
+}
+
 html {
   background-color: carbon.$background;
 }
@@ -63,8 +68,9 @@ code {
 .topbar {
   grid-area: header;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: carbon.$spacing-05;
+  column-gap: carbon.$spacing-05;
   min-block-size: 3rem;
   padding-inline: carbon.$spacing-05 carbon.$spacing-03;
   border-block-end: 1px solid carbon.$border-subtle;
@@ -86,16 +92,18 @@ code {
   color: carbon.$text-primary;
 }
 
+// The actions wrap under the name when the window is narrow or zoomed, instead of overlapping it.
 .topbar-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  flex: 1;
+  flex: 1 1 auto;
   min-inline-size: 0;
   gap: carbon.$spacing-02;
 }
 
-// The current account: every GitHub action uses it, so it stays in view.
+// The current account: every GitHub action uses it, so it stays in view and readable.
 .account-switcher {
   flex: 0 1 18rem;
   min-inline-size: 0;
@@ -104,7 +112,7 @@ code {
 .account-switcher .cds--select-input__wrapper,
 .account-switcher .cds--select-input {
   inline-size: 100%;
-  min-inline-size: 0;
+  min-inline-size: 9rem;
   max-inline-size: none;
   text-overflow: ellipsis;
 }
@@ -116,12 +124,10 @@ code {
 
 .release-channel {
   display: block;
-  overflow: hidden;
   margin-block-start: auto;
   padding: carbon.$spacing-05 carbon.$spacing-05 0;
   color: carbon.$text-secondary;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 
   @include carbon.type-style('helper-text-01');
 }
@@ -193,8 +199,43 @@ code {
   background-color: carbon.$background;
 }
 
+// On wide monitors the content keeps a readable width and the window grows the margin.
 .workspace > * {
   flex-shrink: 0;
+  max-inline-size: 84rem;
+}
+
+// Narrow, zoomed or large-text windows: the navigation becomes an icon rail with the same
+// destinations, and each label stays the button's accessible name.
+@container window (max-width: 44rem) {
+  .shell {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  // Anchors the visually hidden labels, so they stay inside the scrolling navigation.
+  .navigation button, .nav-group {
+    position: relative;
+  }
+
+  .navigation button {
+    justify-content: center;
+    padding-inline: carbon.$spacing-04;
+  }
+
+  .nav-group + .nav-group {
+    border-block-start: 1px solid carbon.$border-subtle-01;
+    margin-block-start: carbon.$spacing-03;
+    padding-block-start: carbon.$spacing-03;
+  }
+
+  .nav-group__label, .nav-label, .release-channel {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    white-space: nowrap;
+  }
 }
 
 // The heading takes focus when a dialog's opener is gone; it is not in the tab order.
@@ -395,8 +436,14 @@ code {
   text-decoration: underline;
 }
 
-.link-button:focus-visible {
-  outline: 1px solid carbon.$focus;
+.link-button:focus-visible, .log-view:focus-visible {
+  outline: 2px solid carbon.$focus;
+}
+
+.runner-name {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
 }
 
 // Runners on this computer.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { ComboBox, InlineNotification, Modal, Tag } from '@carbon/react';
 import { createPortal } from 'react-dom';
 
@@ -11,7 +11,8 @@ export function ErrorNotice({ error, title = 'Operation failed' }: { error: stri
 }
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return <section className="empty-state" aria-label={title}><p className="empty">{title}</p>{children}</section>;
+  const id = useId();
+  return <section className="empty-state" aria-labelledby={id}><h2 id={id} className="empty">{title}</h2>{children}</section>;
 }
 
 // The control a dialog returns focus to. A menu item stands for its menu button. WebKit does not focus

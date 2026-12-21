@@ -395,3 +395,25 @@ test('a just-in-time runner can’t continue with a pasted token', async ({ page
   await expect(dialog.getByText('This is a just-in-time runner')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Next' })).toBeDisabled();
 });
+
+test('a runner whose setup did not finish offers Finish setup in its row', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Runners');
+  await expect(page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Finish setup…' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' })).toHaveAccessibleDescription('shared-runner');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Finish setup…' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('the first run offers one primary Add runner action', async ({ page }) => {
+  await mockBackend(page, { LocalRunners: () => [] });
+  await page.goto('/');
+  await expect(page.getByText('No runners on this computer yet')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: /^Add runner/ })).toHaveCount(1);
+});
+
+test('Add runner with a saved account focuses the first field, not the URL below the pickers', async ({ app: page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('radio', { name: 'Use a saved account' })).toBeFocused();
+});
