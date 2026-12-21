@@ -8,6 +8,19 @@
 - Select the portable package for Windows x64 folders that were not installed
   by the installer.
 
+## [0.1.1-beta.1] - 2026-12-22
+
+### Fixed
+
+- Keep the desktop shell usable at high zoom and narrow window widths, and
+  clarify runner and account flows. [#75](https://github.com/soykot360/Github-Runner-Manager/pull/75)
+- Remove repeated runner-package verification copy while keeping the detail
+  in the page subtitle. [#77](https://github.com/soykot360/Github-Runner-Manager/pull/77)
+
+### Changed
+
+- Update Go and frontend dependencies.
+
 ## 0.1.0-beta.3
 
 - Verify updates via public GitHub release metadata when the anonymous REST
@@ -44,3 +57,5 @@
   4.20.0-1 packages for Windows x64 and ARM64.
 - Check for dependency updates daily and require both pull-request and
   production validation for automated dependency merges.
+
+[0.1.1-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.0-beta.8...v0.1.1-beta.1
