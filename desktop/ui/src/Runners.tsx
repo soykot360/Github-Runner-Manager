@@ -1,7 +1,7 @@
 import { Browser, Events } from '@wailsio/runtime';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Button, Checkbox, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, PasswordInput, RadioButton,
+  Button, Checkbox, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, Pagination, PasswordInput, RadioButton,
   RadioButtonGroup, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
 } from '@carbon/react';
@@ -667,6 +667,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const [defaults, setDefaults] = useState<RunnerDefaults>();
   const [request, setRequest] = useState(0);
   const [filter, setFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   useEffect(() => { if (addRequest) setAdding(addRequest); }, [addRequest]);
   useEffect(() => { void api.runnerDefaults().then(setDefaults, () => {}); }, []);
   useEffect(() => {
@@ -688,6 +690,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
 
   const sharedWith = (name: string, user: string) => (items ?? []).filter((item) => item.record.request.user === user && item.record.request.name !== name).map((item) => item.record.request.name);
   const shown = (items ?? []).filter((runner) => (runner.record.request.name + ' ' + runner.record.request.target.name).toLowerCase().includes(filter.trim().toLowerCase()));
+  const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
+  const currentPage = Math.min(page, lastPage);
   const unsupported = defaults ? !defaults.supported : false;
   return <section className="stack" aria-label="Runners on this computer">
     <div className="toolbar">
@@ -711,13 +715,13 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
     </EmptyState>}
     {items && items.length > 0 && <TableContainer title="Runners on this computer" description={`${items.length} on this computer · ${items.filter((runner) => runner.service.running).length} running · ${items.filter((runner) => runner.problem).length} need attention`}>
       <TableToolbar aria-label="runners table toolbar"><TableToolbarContent>
-        <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => setFilter(value ?? '')} />
+        <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => { setFilter(value ?? ''); setPage(1); }} />
       </TableToolbarContent></TableToolbar>
       <Table size="md">
         <TableHead><TableRow><TableHeader>Runner</TableHeader><TableHeader>Service</TableHeader>
           <TableHeader>GitHub</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
         <TableBody>{shown.length === 0 && <TableRow><TableCell colSpan={4}>No runners match the search.</TableCell></TableRow>}
-          {shown.map((runner) => {
+          {shown.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((runner) => {
           const r = runner.record.request;
           const legacy = legacyTarget(r.target);
           const canRemote = Boolean(profile && runner.github && !legacy);
@@ -760,6 +764,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
           </TableRow>;
         })}</TableBody>
       </Table>
+      {shown.length > 25 && <Pagination page={currentPage} pageSize={pageSize} pageSizes={[25, 50, 100]} totalItems={shown.length}
+        onChange={(next) => { setPage(next.page); setPageSize(next.pageSize); }} />}
     </TableContainer>}
     {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}

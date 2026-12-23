@@ -13,6 +13,31 @@ test('local runners show service, startup and GitHub state separately', async ({
   await expect(unfinished.getByText('Setup did not finish')).toBeVisible();
 });
 
+test('large local runner lists paginate and search across pages', async ({ page }) => {
+  const runners = Array.from({ length: 60 }, (_, index) => {
+    const base = localRunners[0];
+    const name = `linux-build-${String(index).padStart(3, '0')}`;
+    return {
+      ...base,
+      record: { ...base.record, request: { ...base.record.request, name, user: `ghr-${name}` } },
+      github: base.github ? { ...base.github, name } : undefined,
+    };
+  });
+  await mockBackend(page, { LocalRunners: () => runners });
+  await page.goto('/');
+  await openView(page, 'Runners');
+
+  const table = page.getByRole('table', { name: 'Runners on this computer' });
+  await expect(table.getByRole('row')).toHaveCount(26);
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(table.getByRole('button', { name: 'linux-build-025', exact: true })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'linux-build-000', exact: true })).toHaveCount(0);
+
+  await page.getByRole('searchbox', { name: 'Search runners' }).fill('linux-build-059');
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(table.getByRole('button', { name: 'linux-build-059', exact: true })).toBeVisible();
+});
+
 test('stopping a busy runner shows what it changes and needs consent to cancel the job', async ({ page }) => {
   const calls: unknown[][] = [];
   await mockBackend(page, { ControlRunner: (args) => { calls.push(args); return null; } });
