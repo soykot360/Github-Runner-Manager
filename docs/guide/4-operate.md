@@ -40,9 +40,14 @@ over SSH, such as a laptop or a server without a screen.
 2. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
    nothing. Ports, keys and jump hosts come from your SSH configuration.
 3. In the Desktop open **Computers**, enter the address (`laptop`,
-   `user@host` or `ssh://user@host:2222`) and choose **Add computer**.
+   `user@host` or `ssh://user@host:2222`) and choose **Add computer**. Or
+   choose **Import from SSH configuration…** and pick from the computers named
+   in `~/.ssh/config`. Only their names are read, never your keys.
 4. Choose it in the bar at the top. **Runners** and **Operations** now act on
    it: add, start, stop, update, repair, remove, logs, health and backups.
+
+**Rename…** in the list gives a computer a name of your choice. It is shown
+only in this app; the connection keeps using the address.
 
 Changing runners there needs root, or an account that can run `sudo` without a
 password; otherwise you can only look. To allow only what this app

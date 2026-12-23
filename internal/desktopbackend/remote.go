@@ -164,7 +164,7 @@ func invoke(ctx context.Context, call any, args []json.RawMessage) (json.RawMess
 // computerAddress accepts a name from the SSH configuration, user@host, or
 // ssh://user@host:port. It never starts with a dash, so ssh cannot read it as
 // an option.
-var computerAddress = regexp.MustCompile(`^(ssh://)?([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$`)
+var computerAddress = regexp.MustCompile(`^(ssh://)?([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?$`)
 
 func validComputer(address string) bool {
 	return len(address) <= 255 && computerAddress.MatchString(address) &&

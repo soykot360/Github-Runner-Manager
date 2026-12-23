@@ -181,7 +181,7 @@ func TestCancelEndsTheConnection(t *testing.T) {
 
 func TestComputerAddress(t *testing.T) {
 	for address, ok := range map[string]bool{
-		"laptop": true, "me@10.0.0.5": true, "ssh://me@host.example:2222": true, "build-01.lan": true,
+		"laptop": true, "me@10.0.0.5": true, "ssh://me@host.example:2222": true, "build-01.lan": true, "my_server": true,
 		"": false, "-oProxyCommand=sh": false, "host;id": false, "a b": false, "me@-host": false, "$(id)": false, "host:22": false, "ssh://-x": false, "a\nb": false,
 	} {
 		if validComputer(address) != ok {

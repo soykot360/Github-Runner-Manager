@@ -136,6 +136,98 @@ test('the list keeps an edit made while a computer is being added, and an update
   expect(await page.evaluate(() => localStorage.getItem('grm.computers'))).toBe('["sun","new"]');
 });
 
+test('a computer gets a name of its own, while calls keep using its address', async ({ page }) => {
+  const calls: Call[] = [];
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop","root@10.0.0.5"]'));
+  await twoComputers(page, calls);
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const picker = page.getByLabel('Computer', { exact: true });
+  await picker.selectOption('root@10.0.0.5');
+  const rename = async (from: string, to: string) => {
+    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Rename…' }).click();
+    await page.getByRole('dialog', { name: 'Rename ' + from }).getByLabel('Name').fill(to);
+  };
+  await rename('root@10.0.0.5', 'Laptop');
+  await expect(page.getByText('Another computer already uses this name.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.getByRole('dialog').getByLabel('Name').fill(' Build server ');
+  await axe(page, 'rename a computer');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Build server Current root@10.0.0.5' })).toBeVisible();
+
+  await page.getByLabel('SSH address').fill('build server');
+  await expect(page.getByText('Another computer already uses this name.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add computer' })).toBeDisabled();
+
+  await openView(page, 'Runners');
+  await expect(page.getByRole('heading', { name: 'Runners on Build server' })).toBeVisible();
+  calls.length = 0;
+  await page.reload();
+  await picker.selectOption({ label: 'Build server' });
+  await expect(page.getByRole('button', { name: 'root@10.0.0.5-runner', exact: true })).toBeVisible();
+  expect(new Set(calls.map(([computer]) => computer))).toEqual(new Set(['root@10.0.0.5']));
+
+  // An empty name brings the address back, and removing a computer forgets its name.
+  await openView(page, 'Computers');
+  await rename('Build server', '');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(picker.locator('option:checked')).toHaveText('root@10.0.0.5');
+  await rename('laptop', 'Work');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('group', { name: 'Actions for Work' }).getByRole('button', { name: 'Remove from list' }).click();
+  await expect(page.getByText('Removed Work from the list.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('grm.computer-names'))).toBe('{}');
+});
+
+test('computers are imported from the SSH configuration without connecting to them', async ({ page }) => {
+  const calls: Call[] = [];
+  let hosts = ['laptop', 'sun', 'build'];
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop"]'));
+  await twoComputers(page, calls);
+  await mockBackend(page, { SSHComputers: () => hosts, OnComputer: (raw) => { calls.push(raw as Call); return null; } });
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const open = page.getByRole('button', { name: 'Import from SSH configuration…' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Import from SSH configuration' });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(2); // laptop is in the list already
+  await expect(dialog.getByRole('button', { name: 'Add selected' })).toBeDisabled();
+  await dialog.getByText('sun', { exact: true }).click();
+  await axe(page, 'import computers');
+  await dialog.getByRole('button', { name: 'Add selected' }).click();
+  await expect(page.getByText('Added sun.')).toBeVisible();
+  await expect(page.getByLabel('Computer', { exact: true }).locator('option')).toHaveText(['This computer', 'laptop', 'sun']);
+  expect(calls).toEqual([]);
+  hosts = ['laptop', 'sun'];
+  await open.click();
+  await expect(page.getByText('names no other computers to add')).toBeVisible();
+});
+
+test('Back after swapping names never opens a runner of the wrong computer', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop","sun"]'));
+  await twoComputers(page, []);
+  await page.goto('/');
+  const picker = page.getByLabel('Computer', { exact: true });
+  const rename = async (from: string, to: string) => {
+    await openView(page, 'Computers');
+    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Rename…' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill(to);
+    await page.getByRole('button', { name: 'Save' }).click();
+  };
+  await rename('laptop', 'Work');
+  await openView(page, 'Runners');
+  await picker.selectOption('laptop');
+  await page.getByRole('button', { name: 'laptop-runner', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'laptop-runner' })).toBeVisible();
+  await rename('Work', 'Old');
+  await rename('sun', 'Work');
+  await picker.selectOption('sun');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'laptop-runner' })).toHaveCount(0);
+});
+
 for (const [size, viewport] of Object.entries(viewports)) {
   test(`the computer and account pickers fit the ${size} window`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('grm.computers', '["ssh://administrator@build-host-with-a-long-name.example.com:2222"]'));

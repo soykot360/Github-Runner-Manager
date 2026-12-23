@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Give another computer a name of your choice with **Rename…** under
+  **Computers**.
+- Import computers from your SSH configuration (`~/.ssh/config`).
 - Install verified updates from Desktop and with `ghrunner update install`,
   without a manual installation step. Replacements that fail are rolled back,
   except for DEB packages managed by APT.
