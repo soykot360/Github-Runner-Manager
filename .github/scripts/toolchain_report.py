@@ -62,7 +62,6 @@ def main():
         "NSIS (MSYS2)": ("MSYS2 3.x runtime", lambda: native_msys("nsis")),
         "SQLCipher (MSYS2)": (match(r"^version=(\S+)", Path("packaging/windows/install-sqlcipher.sh").read_text()),
                               lambda: native_msys("sqlcipher")),
-        "pkgconf (Homebrew)": ("formula", lambda: upstream_json("https://formulae.brew.sh/api/formula/pkgconf.json")["versions"]["stable"]),
         "Runner images": ("matrix platform labels", runner_images),
         "Official runner": (match(r'Version\s*=\s*"([^"]+)"', Path("internal/runnerpkg/download.go").read_text()), lambda: release("actions/runner")),
     }
