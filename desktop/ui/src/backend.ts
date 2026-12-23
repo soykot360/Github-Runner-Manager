@@ -90,10 +90,29 @@ const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopback
 let computer = '';
 export function selectComputer(address: string) { computer = address; }
 export const here = () => computer || 'this computer';
+// Names another computer in a confirmation; on this one nothing needs saying.
+export const onComputer = () => computer && ' on ' + computer;
+export const authorizes = () => computer ? `Changes are made on ${computer} as root or with sudo.` : 'You authorize as an administrator.';
+
+// While a change runs the computer can't be switched, so its result and progress stay on screen.
+const changes = new Set(['AddRunner', 'RemoveRunner', 'ReconfigureRunner', 'ControlRunner', 'RepairRunner', 'UpdateRunner', 'BulkRunners',
+  'InstallRunnerDependencies', 'RunnerState']);
+let changing = 0;
+const watchers = new Set<() => void>();
+export const watchChanges = (update: () => void) => { watchers.add(update); return () => { watchers.delete(update); }; };
+export const isChanging = () => changing > 0;
+function count(step: number) { changing += step; watchers.forEach((update) => update()); }
 
 // Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
-const host = (method: string, ...args: unknown[]) =>
-  computer ? Call.ByName(service + '.OnComputer', computer, method, args) : Call.ByName(service + '.' + method, ...args);
+const host = (method: string, ...args: unknown[]) => {
+  const call = computer ? Call.ByName(service + '.OnComputer', computer, method, args) : Call.ByName(service + '.' + method, ...args);
+  if (changes.has(method)) {
+    count(1);
+    const done = () => count(-1);
+    call.then(done, done);
+  }
+  return call;
+};
 
 export const api = {
   probeCredential: (token: string, scope: string, owner: string, repo: string) =>

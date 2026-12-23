@@ -1,6 +1,7 @@
 package desktopbackend
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,8 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "null":
+		fmt.Println(`{"done":true}`)
 	case "hang":
 		time.Sleep(time.Minute)
 	case "missing":
@@ -93,6 +96,45 @@ func TestOnlyUpdatingWorksBetweenVersions(t *testing.T) {
 	}
 	if got := ask("Inventory", "[]"); !strings.Contains(got, "update GitHub Runner Manager on both") {
 		t.Errorf("inventory: %s", got)
+	}
+}
+
+func TestADroppedConnectionDoesNotKillAChange(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "GHRUNNER_TEST_REMOTE=serve")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(stdout).ReadString('\n'); err != nil { // the greeting
+		t.Fatal(err)
+	}
+	_ = stdout.Close()
+	_, _ = fmt.Fprintf(stdin, `{"v":%d,"method":"Version","args":[]}`+"\n", remoteProtocol)
+	_ = cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code != 1 { // 1: ServeRemote returned the write error; -1: killed
+		t.Errorf("exit code %d (%v), want the process to handle the closed pipe", code, cmd.ProcessState)
+	}
+}
+
+func TestIncompleteAnswersAreRefused(t *testing.T) {
+	fakeSSH(t, "null")
+	c := &Console{}
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	for method, args := range map[string][]json.RawMessage{
+		"RemoveRunner":      {raw(`"build"`), raw(`{"unregister":true}`), raw(`"account"`), raw(`""`)},
+		"ReconfigureRunner": {raw(`{}`), raw(`"account"`), raw(`false`)},
+	} {
+		if _, err := c.OnComputer(context.Background(), "laptop", method, args); !errors.Is(err, errIncomplete) {
+			t.Errorf("%s: %v", method, err)
+		}
 	}
 }
 

@@ -6,7 +6,7 @@ import {
   TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
-import { accountLabel, api, here, legacyTarget, migrationGuide } from './backend';
+import { accountLabel, api, here, legacyTarget, migrationGuide, authorizes, onComputer } from './backend';
 import type {
   Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
 } from './backend';
@@ -338,7 +338,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
     }
   }
   const ready = !options.unregister || Boolean(account) || Boolean(token.trim());
-  return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name} modalLabel={record.request.target.name}
+  return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name + onComputer()} modalLabel={record.request.target.name}
     primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
     onRequestClose={() => !working && onClose(done || steps.length > 0, done)}
@@ -456,7 +456,7 @@ function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rol
     setBusy(true); setError('');
     try { await api.updateRunner(name, version.trim(), rollback, force); onClose(true); } catch (failure) { setError(message(failure)); setBusy(false); }
   }
-  const heading = rollback ? 'Roll back ' + name : 'Change the runner version of ' + name;
+  const heading = (rollback ? 'Roll back ' + name : 'Change the runner version of ' + name) + onComputer();
   return <Dialog modalHeading={heading} primaryButtonText={rollback ? 'Roll back' : 'Switch version'} secondaryButtonText="Cancel"
     primaryButtonDisabled={busy || !plan || (risky && !force)} onRequestClose={() => !busy && onClose(false)} onRequestSubmit={() => void apply()}>
     <div className="stack">
@@ -523,7 +523,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
       setBusy(false);
     }
   }
-  return <Dialog size="sm" danger={risky} modalHeading={verbs[verb].title + ' ' + name} modalLabel={runner.record.request.target.name}
+  return <Dialog size="sm" danger={risky} modalHeading={verbs[verb].title + ' ' + name + onComputer()} modalLabel={runner.record.request.target.name}
     primaryButtonText={verbs[verb].button} secondaryButtonText="Cancel" primaryButtonDisabled={busy || !plan || (risky && !force)}
     onRequestClose={() => !busy && onClose(false)} onRequestSubmit={() => void apply()}>
     <div className="stack">
@@ -532,7 +532,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
         {plan.map((item) => <div key={item.title} className="details-row"><dt>{item.title}</dt>
           <dd>{item.detail}{item.risk && <strong className="risk"> {item.risk}</strong>}</dd></div>)}
       </dl>}
-      {verb === 'repair' && <p className="helper">Repair reapplies this runner’s saved settings and asks for administrator authorization. GitHub registration is kept.</p>}
+      {verb === 'repair' && <p className="helper">Repair reapplies this runner’s saved settings and keeps the GitHub registration. {authorizes()}</p>}
       {risky && <>
         <InlineNotification kind="warning" lowContrast hideCloseButton title={runner.service.busy ? 'A job is running' : 'The job state is unknown'}
           subtitle={`${verbs[verb].title} now cancels a running job, and GitHub marks it as cancelled.`} />
@@ -570,7 +570,7 @@ function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; act
     }
   }
   const close = () => { if (!busy) onClose(Boolean(results || error)); };
-  return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
+  return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}${onComputer()}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
     secondaryButtonText={results ? '' : 'Cancel'} primaryButtonDisabled={busy} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
     <div className="stack">
       {results ? <dl className="details-list" role="status" aria-label="Results">
@@ -578,13 +578,13 @@ function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; act
           <dd>{item.error ? <><strong className="risk">Failed</strong> · {item.error}</> : 'Done'}</dd></div>)}
       </dl> : <>
         <p>{names.join(', ')}</p>
-        <p className="helper">You authorize once. Each runner is changed and recorded on its own, and one failure doesn’t stop the others.</p>
+        <p className="helper">{authorizes()} Each runner is changed and recorded on its own, and one failure doesn’t stop the others.</p>
         {atRisk.length > 0 && <InlineNotification kind="warning" lowContrast hideCloseButton title="Jobs may be running"
           subtitle={`${atRisk.join(', ')}: running a job, or the job state is unknown. These are left unchanged unless you cancel running jobs.`} />}
         {interruptsJobs(action) && <Checkbox id="bulk-force" labelText="Cancel any running job on these runners and continue" checked={force} disabled={busy}
           onChange={(_, { checked }) => setForce(checked)} />}
       </>}
-      {busy && <InlineLoading description="Waiting for authorization and applying…" />}
+      {busy && <InlineLoading description={waiting()} />}
       <ErrorNotice error={error} />
     </div>
   </Dialog>;
@@ -750,10 +750,10 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
       {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
       {refresh}
     </div>
-    {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
+    {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title={'Setup isn’t available on ' + here()} subtitle={defaults.reason} />}
     {messages}
     {items && items.length === 0 && <EmptyState title={'No runners on ' + here() + ' yet'}>
-      <p>A runner registers with a repository or organization on github.com and runs its jobs here, as a service under its own restricted user.</p>
+      <p>A runner registers with a repository or organization on github.com and runs its jobs on {here()}, as a service under its own restricted user.</p>
       <ul className="plain-list">
         <li><strong>Add runner with a token</strong>: copy a one-hour registration token from the runner settings page on GitHub. No account is saved.</li>
         <li><strong>Connect GitHub account</strong>: pick targets from a list, and manage labels, groups and removal from here.</li>

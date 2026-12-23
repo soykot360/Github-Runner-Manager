@@ -3,7 +3,7 @@ import {
   Button, InlineNotification, PasswordInput, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
 } from '@carbon/react';
-import { accountLabel, api, here } from './backend';
+import { accountLabel, api, here, authorizes, onComputer } from './backend';
 import type { Account, Check, Health, RestoreReport } from './backend';
 import { AdoptRunner } from './RunnerSettings';
 import { Dialog, EmptyState, Status, useOperation } from './ui';
@@ -85,7 +85,7 @@ function RunnerLibraries() {
     {done && <p role="status" className="feedback">{done}</p>}
     {confirming && missing && <Dialog size="sm" modalHeading="Install runner libraries?" primaryButtonText="Install" secondaryButtonText="Cancel"
       onRequestClose={() => setConfirming(false)} onRequestSubmit={install}>
-      <p>Installs the packages that provide {missing.join(', ')} with apt-get from the package sources configured on {here()}. You authorize as an administrator; no runner changes.</p>
+      <p>Installs the packages that provide {missing.join(', ')} with apt-get from the package sources configured on {here()}. {authorizes()} No runner changes.</p>
     </Dialog>}
     <Status {...op} />
   </>;
@@ -128,7 +128,7 @@ function RunnerStateBackup() {
     {report && <SimpleTable title="Restore result" headers={['Runner', 'Result']} empty="The backup holds no runners."
       rows={[...(report.restored ?? []).map((name) => [name, 'Restored']), ...Object.entries(report.skipped ?? {}).map(([name, why]) => [name, 'Skipped: ' + why])]} />}
     {report && <p role="status" className="feedback">Roles: {report.access_policy}.{report.format === 'ghrunner-state/1' ? ' This was a version 1 backup; make a new one.' : ''}</p>}
-    {mode && <Dialog size="sm" modalHeading={restore ? 'Restore runner state' : 'Back up runner state'} primaryButtonText="Choose file"
+    {mode && <Dialog size="sm" modalHeading={(restore ? 'Restore runner state' : 'Back up runner state') + onComputer()} primaryButtonText="Choose file"
       secondaryButtonText="Cancel" primaryButtonDisabled={!ready} onRequestClose={close} onRequestSubmit={submit}>
       <div className="stack">
         <PasswordInput id="state-passphrase" labelText="Backup passphrase" data-modal-primary-focus

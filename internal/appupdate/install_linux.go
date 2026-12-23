@@ -45,25 +45,8 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 	}
 	system := target == filepath.Join("/usr/bin", linuxExecutable(product))
 	if system && os.Geteuid() != 0 {
-		authorize := "/usr/bin/pkexec"
-		if product == "cli" {
-			authorize = "/usr/bin/sudo"
-		}
-		args := []string{target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256}
-		if Unattended {
-			authorize, args = "/usr/bin/sudo", append([]string{"-n", "--"}, args...)
-		}
-		cmd := exec.Command(authorize, args...)
-		// Stdout carries the CLI's JSON result.
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if !Unattended { // there, standard input is the other computer's request
-			cmd.Stdin = os.Stdin
-		}
-		if err := cmd.Run(); err != nil {
-			if Unattended {
-				return result, fmt.Errorf("the update did not complete; it needs root or sudo without a password on that computer: %w", err)
-			}
-			return result, fmt.Errorf("the authorized package update did not complete: %w", err)
+		if err := SystemUpdate(target, product, result); err != nil {
+			return result, err
 		}
 		if product == "desktop" && !Unattended {
 			if err := relaunch(target); err != nil {
@@ -87,7 +70,7 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 		// Let APT complete its transaction even if the window is closed.
 		cmd := exec.Command("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60", "--no-remove", "-y", "install", release.Path)
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		cmd.Stdout, cmd.Stderr = quietErrors{}, quietErrors{}
 		if err := cmd.Run(); err != nil {
 			return result, fmt.Errorf("APT could not complete the verified update: %w", err)
 		}

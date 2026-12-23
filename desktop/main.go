@@ -30,7 +30,10 @@ func main() {
 		fmt.Println(buildinfo.Version)
 		return
 	}
-	if len(os.Args) == 6 && os.Args[1] == "--system-update" {
+	if len(os.Args) > 1 && os.Args[1] == "--system-update" {
+		if len(os.Args) != 6 { // a sudo rule may allow this with any arguments: never open the window as root
+			log.Fatal("invalid system update request")
+		}
 		if err := appupdate.RunSystemUpdate(context.Background(), buildinfo.Version, os.Args[2], "desktop", os.Args[3], os.Args[4], os.Args[5]); err != nil {
 			log.Fatal(err)
 		}

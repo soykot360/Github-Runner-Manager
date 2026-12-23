@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, InlineNotification, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
-import { api } from './backend';
+import { api, here, onComputer } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, RunnerPlan, RunnerRequest } from './backend';
 import { Dialog, Status, StepList, settingsURL, useOperation, useProgress } from './ui';
 
@@ -41,14 +41,14 @@ function useSetupReview(profile: string, name: string, op: ReturnType<typeof use
     <Status {...op} />
     {done && <InlineNotification kind="success" lowContrast hideCloseButton title={done} />}
     {steps.length > 0 && <StepList steps={steps} label="Progress" />}
-    {review && <Dialog modalHeading={review.title} primaryButtonText="Apply" secondaryButtonText="Cancel" danger={review.busy}
+    {review && <Dialog modalHeading={review.title + onComputer()} primaryButtonText="Apply" secondaryButtonText="Cancel" danger={review.busy}
       primaryButtonDisabled={!review.plan.supported || (review.needsToken && !token.trim()) || (review.busy && !force)}
       onRequestClose={closeReview} onRequestSubmit={apply}>
       {review.warning && <InlineNotification kind="warning" lowContrast hideCloseButton title="Check first" subtitle={review.warning} />}
       {review.busy && <Checkbox id="life-force" labelText="Cancel the running job and adopt now" checked={force} onChange={(_, { checked }) => setForce(checked)} />}
       {review.needsToken && <PasswordInput id="life-token" labelText="Registration token" autoComplete="off" value={token}
         helperText={'Copy it from ' + settingsURL(review.request.target) + ' (New runner). It is used once and not saved.'} onChange={(event) => setToken(event.target.value)} />}
-      {!review.plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title="Not supported here" subtitle={review.plan.reason} />}
+      {!review.plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title={'Not supported on ' + here()} subtitle={review.plan.reason} />}
       <ul className="review-list">{review.plan.review.map((item) => <li key={item.title}><strong>{item.title}</strong> {item.detail}{item.risk && <em> {item.risk}</em>}</li>)}</ul>
     </Dialog>}
   </>;

@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
@@ -83,6 +85,9 @@ func (c *Console) hostCalls(product string) map[string]any {
 // the program that answers: cli or desktop.
 func ServeRemote(ctx context.Context, product string, in io.Reader, out io.Writer) error {
 	runners.Unattended, appupdate.Unattended = true, true
+	// Writing after the connection dropped must fail, not end the process in
+	// the middle of a change. Children still get the default.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	encoder := json.NewEncoder(out)
 	reader := bufio.NewReaderSize(io.LimitReader(in, maxRemoteLine), 64<<10)
 	line, err := reader.ReadBytes('\n')
@@ -244,7 +249,7 @@ func (c *Console) callHost(ctx context.Context, computer string, out any, method
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil && readErr == nil {
-		return ctx.Err()
+		return context.Cause(ctx)
 	}
 	return connectionError(computer, stderr.String(), errors.Join(err, readErr, writeErr))
 }
@@ -322,16 +327,7 @@ func updateDesktopBeside(ctx context.Context, channel, version string) error {
 	if desktop.Artifact == nil || desktop.Version != version {
 		return errors.New("the matching desktop app package is not available; nothing was updated")
 	}
-	args := []string{linuxDesktop, "--system-update", channel, version, desktop.Source, desktop.Artifact.SHA256}
-	if os.Geteuid() != 0 {
-		args = append([]string{"/usr/bin/sudo", "-n", "--"}, args...)
-	}
-	cmd := exec.Command(args[0], args[1:]...) // not tied to ctx: APT finishes what it started
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("the desktop app could not be updated; it needs root or sudo without a password on that computer: %w", err)
-	}
-	return nil
+	return appupdate.SystemUpdate(linuxDesktop, "desktop", desktop)
 }
 
 // OnComputer runs a window call on another computer instead of this one. Calls
@@ -376,7 +372,7 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 		}
 		if account != "" && (req.JIT || req.Adopt != "") {
 			token = "" // neither registers now
-		} else if account != "" {
+		} else if account != "" && !c.registered(ctx, computer, req.Name) {
 			var err error
 			if token, err = mintToken(ctx, account, req.Target, false); err != nil {
 				return nil, err
@@ -393,6 +389,9 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 		if opts.Unregister && account != "" {
 			if err := c.callHost(ctx, computer, &rec, "Record", name); err != nil {
 				return nil, err
+			}
+			if rec == nil {
+				return nil, errIncomplete
 			}
 			if rec.Registered {
 				var err error
@@ -411,6 +410,9 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 		var rec *runners.Record
 		if err := c.callHost(ctx, computer, &rec, "CheckReconfigure", req); err != nil {
 			return nil, err
+		}
+		if rec == nil {
+			return nil, errIncomplete
 		}
 		if err := changeOnGitHub(ctx, rec, req, account); err != nil {
 			return nil, err
@@ -437,6 +439,11 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 			return r, err
 		})
 	}
+	if method == "Version" { // the connection check: a version that doesn't know --remote may never answer
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, 30*time.Second, fmt.Errorf("%s did not answer in 30 seconds; check that GitHub Runner Manager there is up to date", computer))
+		defer cancel()
+	}
 	forward := make([]any, len(args))
 	for i, a := range args {
 		forward[i] = a
@@ -451,7 +458,20 @@ func (c *Console) remoteInventory(ctx context.Context, computer, account string)
 	if err := c.callHost(ctx, computer, &items, "Inventory"); err != nil {
 		return nil, err
 	}
+	for _, item := range items {
+		if item.Record == nil {
+			return nil, errIncomplete
+		}
+	}
 	return withGitHubState(ctx, items, account), nil
+}
+
+var errIncomplete = errors.New("the other computer sent an incomplete answer; update GitHub Runner Manager on both computers")
+
+// registered tells whether a runner whose setup is resumed needs no new token.
+func (c *Console) registered(ctx context.Context, computer, name string) bool {
+	var rec *runners.Record
+	return c.callHost(ctx, computer, &rec, "Record", name) == nil && rec != nil && rec.Registered
 }
 
 func mintToken(ctx context.Context, account string, t runners.Target, removal bool) (string, error) {

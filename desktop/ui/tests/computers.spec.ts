@@ -99,6 +99,43 @@ test('the app on another computer is updated after review', async ({ page }) => 
   expect(calls[1]).toEqual(['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']]);
 });
 
+test('Back never shows a runner page of another computer, and confirmations name the computer', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop"]'));
+  await twoComputers(page, []);
+  await page.goto('/');
+  const picker = page.getByLabel('Computer', { exact: true });
+  await picker.selectOption('laptop');
+  await page.getByRole('link', { name: 'laptop-runner' }).or(page.getByRole('button', { name: 'laptop-runner', exact: true })).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'laptop-runner' })).toBeVisible();
+  await page.getByRole('button', { name: 'Restart…', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Restart laptop-runner on laptop' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await picker.selectOption('');
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+});
+
+test('the list keeps an edit made while a computer is being added, and an update keeps its result', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('grm.computers')) localStorage.setItem('grm.computers', '["laptop","sun"]'); });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await mockBackend(page, { OnComputer: async (raw) => {
+    const [computer] = raw as Call;
+    if (computer === 'new') await held;
+    return '0.9.0';
+  } });
+  await page.goto('/');
+  await openView(page, 'Computers');
+  await page.getByLabel('SSH address').fill('new');
+  await page.getByRole('button', { name: 'Add computer' }).click();
+  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Remove from list' }).click();
+  await openView(page, 'Accounts');
+  release();
+  await openView(page, 'Computers');
+  await expect(page.getByText('Added new.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('grm.computers'))).toBe('["sun","new"]');
+});
+
 for (const [size, viewport] of Object.entries(viewports)) {
   test(`the computer and account pickers fit the ${size} window`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('grm.computers', '["ssh://administrator@build-host-with-a-long-name.example.com:2222"]'));

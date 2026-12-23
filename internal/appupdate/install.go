@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,6 +28,46 @@ func (result Result) MatchesReviewedUpdate(version, source, digest string) bool 
 // Unattended is set when another computer runs this process over SSH: sudo must
 // not ask for a password, and the Desktop is not started again.
 var Unattended bool
+
+// quietErrors passes a child's output to standard error. Behind SSH that pipe
+// breaks with the connection, and APT must still finish what it started.
+type quietErrors struct{}
+
+func (quietErrors) Write(p []byte) (int, error) {
+	_, _ = os.Stderr.Write(p)
+	return len(p), nil
+}
+
+// SystemUpdate asks the OS to run target, an installed package's executable,
+// as root to install the reviewed release over itself (RunSystemUpdate).
+func SystemUpdate(target, product string, result Result) error {
+	args := []string{target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256}
+	switch {
+	case os.Geteuid() == 0:
+	case Unattended:
+		args = append([]string{"/usr/bin/sudo", "-n", "--"}, args...)
+	case product == "cli":
+		args = append([]string{"/usr/bin/sudo"}, args...)
+	default:
+		args = append([]string{"/usr/bin/pkexec"}, args...)
+	}
+	cmd := exec.Command(args[0], args[1:]...) // not tied to a context: APT finishes what it started
+	// Stdout carries the CLI's JSON result.
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if Unattended { // standard input is the other computer's request
+		cmd.Stdout, cmd.Stderr = quietErrors{}, quietErrors{}
+	} else {
+		cmd.Stdin = os.Stdin
+	}
+	err := cmd.Run()
+	if err != nil && Unattended {
+		return fmt.Errorf("the update did not complete; it needs root or sudo without a password on that computer: %w", err)
+	}
+	if err != nil {
+		return fmt.Errorf("the authorized package update did not complete: %w", err)
+	}
+	return nil
+}
 
 // Install reuses a checked release and downloads it into a private directory.
 // The platform adapter receives only bytes checked against the signed manifest.

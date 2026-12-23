@@ -50,7 +50,7 @@ needs, add this on the other computer with `sudo visudo -f
 /etc/sudoers.d/ghrunner-remote`:
 
 ```text
-USER ALL=(root) NOPASSWD: /usr/bin/ghrunner helper --socket *, /usr/bin/ghrunner --system-update *, /usr/bin/ghrunner-desktop --system-update *
+USER ALL=(root) NOPASSWD: /usr/bin/ghrunner helper --socket *, /usr/bin/ghrunner --system-update *, /usr/bin/ghrunner-desktop --runner-helper --socket *, /usr/bin/ghrunner-desktop --system-update *
 ```
 
 Your GitHub accounts stay on this computer. Adding or removing a runner sends
@@ -58,7 +58,7 @@ the other computer one registration or removal token, valid for an hour.
 
 To update the app there, open **Computers** and choose **Update app…**: it finds
 the newest release on the channel you chose here, verifies it on that computer
-and installs it, together with the desktop app if both are installed.
+and installs it, together with the desktop app if a Linux computer has both.
 
 | Message | What to do |
 | --- | --- |

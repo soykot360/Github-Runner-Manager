@@ -1,5 +1,5 @@
 import { Browser, Events, Window } from '@wailsio/runtime';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
@@ -16,8 +16,8 @@ import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { LocalRunners } from './Runners';
 import { Operations } from './Operations';
-import { Computers, storedComputers } from './Computers';
-import { accountLabel, api, here, legacyAccount, migrationGuide, selectComputer } from './backend';
+import { Computers, storeComputers, storedComputers } from './Computers';
+import { accountLabel, api, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
 
@@ -46,6 +46,8 @@ function viewFromHash(): View {
 
 function runnerFromHash() {
   if (!location.hash.startsWith('#local/')) return '';
+  // A page of a runner on another computer than the chosen one: a runner here may have the same name.
+  if ((history.state?.computer ?? 'this computer') !== here()) return '';
   try {
     return decodeURIComponent(location.hash.slice('#local/'.length));
   } catch {
@@ -105,7 +107,7 @@ function App() {
   const [runner, setRunner] = useState(runnerFromHash);
   function navigate(next: View, name = '') {
     const hash = '#' + next + (name && '/' + encodeURIComponent(name));
-    if (location.hash !== hash) history.pushState(null, '', hash);
+    history[location.hash === hash ? 'replaceState' : 'pushState']({ computer: here() }, '', hash);
     setView(next);
     setRunner(name);
   }
@@ -124,6 +126,8 @@ function App() {
     return () => window.removeEventListener('popstate', restore);
   }, []);
   const [computers, setComputers] = useState(storedComputers);
+  useEffect(() => storeComputers(computers), [computers]);
+  const changing = useSyncExternalStore(watchChanges, isChanging);
   const [computer, setComputer] = useState('');
   // Every view of a computer is mounted anew for the next one, so nothing from the last stays on screen.
   function choose(address: string) {
@@ -178,8 +182,8 @@ function App() {
       <Theme theme="g100" as="header" className="topbar">
         <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
         <div className="topbar-actions">
-          {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer}
-            title={computer || undefined} onChange={(event) => choose(event.target.value)}>
+          {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer} disabled={changing}
+            title={changing ? 'Wait for the current change to finish' : computer || undefined} onChange={(event) => choose(event.target.value)}>
             <SelectItem value="" text="This computer" />
             {computers.map((address) => <SelectItem key={address} value={address} text={address} />)}
           </Select>}
@@ -228,11 +232,11 @@ function App() {
         </header>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
-        {view === 'updates' ? null : view === 'accounts' ? (
+        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} current={computer} changing={changing} change={setComputers} choose={choose} /></div>
+        {view === 'updates' || view === 'computers' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} current={profile} loading={loading} available={!error} reload={loadProfiles} connectRequest={connectRequest}
             select={(id) => setProfile(id)} addRunner={addWithToken} />
-        ) : view === 'computers' ? <Computers computers={computers} current={computer} change={setComputers} choose={choose} />
-          : view === 'operations' ? <Operations key={computer} profiles={usable} profile={profile} />
+        ) : view === 'operations' ? <Operations key={computer} profiles={usable} profile={profile} />
           : view === 'local' ? <LocalRunners key={computer} profiles={usable} profile={profile} addRequest={addRunner} connect={connect}
             name={runner} open={(name) => navigate('local', name)} />
           : profile ? <Inventory key={profile} profile={profile} />
