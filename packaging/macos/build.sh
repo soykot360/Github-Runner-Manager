@@ -60,6 +60,12 @@ ln -s /Applications "$work/image/Applications"
 printf '%s\n' 'Drag GitHub Runner Manager to Applications.' \
     'Open the app from Applications, then eject this disk image.' > "$work/image/Drag App to Applications.txt"
 "${GHRUNNER_DMG_PYTHON:-python3}" "$repository/packaging/macos/finder-layout.py" "$work/image"
-hdiutil create -fs HFS+ -format UDZO -volname 'GitHub Runner Manager' -srcfolder "$work/image" "$work/ghrunner-desktop_$suffix.dmg"
+# macOS sometimes still holds the temporary volume: "create failed - Resource busy".
+for attempt in 1 2 3; do
+    if hdiutil create -ov -fs HFS+ -format UDZO -volname 'GitHub Runner Manager' -srcfolder "$work/image" "$work/ghrunner-desktop_$suffix.dmg"; then break; fi
+    if ((attempt == 3)); then exit 1; fi
+    echo "Creating the disk image failed (attempt $attempt of 3); trying again" >&2
+    sleep $((attempt * 5))
+done
 mv "$work/ghrunner-cli_$suffix.tar.gz" "$work/ghrunner-desktop_$suffix.dmg" "$dist/"
 install -m644 "$GHRUNNER_SQLCIPHER_NOTICES/native-sqlcipher.cdx.json" "$dist/"
