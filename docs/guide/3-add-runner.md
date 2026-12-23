@@ -168,9 +168,10 @@ outside contributors.
 
 | Task | Desktop | CLI |
 | --- | --- | --- |
+| Add one to another computer | Choose it in the bar at the top ([other computers](4-operate.md#other-computers)) | `ssh` to it and run `ghrunner` there |
 | Copy a runner's settings to a new one | Open the runner → **Settings → Clone** | `ghrunner runner clone SOURCE --name NEW --yes` |
-| Take over a runner set up by hand with `config.sh` | **Operations → Runners → Adopt a runner set up by hand** | `ghrunner runner adopt FOLDER --yes` |
-| A single-use registration for each job (just in time) | Open the runner → **Settings → Serve jobs just in time** | `ghrunner runner add --url URL --jit --yes`, then `ghrunner runner jit NAME` |
-| Describe all runners of a computer in one file | **Operations → Fleet** | `ghrunner fleet plan fleet.json`, `ghrunner fleet apply fleet.json` ([step 6](6-maintain.md#fleet-files)) |
+| Take over a runner set up by hand with `config.sh` | **Operations → Adopt a runner** | `ghrunner runner adopt FOLDER --yes` |
+| A single-use registration for each job (just in time) | – | `ghrunner runner add --url URL --jit --yes`, then `ghrunner runner jit NAME` |
+| Describe all runners of a computer in one file | – | `ghrunner fleet plan fleet.json`, `ghrunner fleet apply fleet.json` ([step 6](6-maintain.md#fleet-files)) |
 
 Next: [operate runners](4-operate.md).

@@ -55,6 +55,9 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 	defer unlock()
 	if product == "desktop" {
 		err = installMacBundle(ctx, bundle, release, func() error {
+			if Unattended {
+				return nil
+			}
 			return exec.CommandContext(ctx, "/usr/bin/open", "-n", bundle).Run()
 		})
 	} else {

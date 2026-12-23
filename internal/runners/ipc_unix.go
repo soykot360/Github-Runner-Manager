@@ -74,6 +74,9 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 	select {
 	case conn = <-accepted:
 	case err := <-exited:
+		if Unattended {
+			return HelperResult{}, errUnattended
+		}
 		return HelperResult{}, fmt.Errorf("administrator authorization was cancelled or failed: %v", err)
 	case <-ctx.Done():
 		_ = cmd.Process.Kill()
@@ -97,6 +100,8 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 func elevate(ctx context.Context, args []string) (*exec.Cmd, error) {
 	tty := term.IsTerminal(int(os.Stdin.Fd()))
 	switch {
+	case Unattended:
+		return exec.CommandContext(ctx, "/usr/bin/sudo", append([]string{"-n", "--"}, args...)...), nil
 	case tty:
 		// -k: ask every time and never reuse or extend sudo's cached authorization.
 		return exec.CommandContext(ctx, "/usr/bin/sudo", append([]string{"-k", "--"}, args...)...), nil

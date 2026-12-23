@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
-import { api } from './backend';
+import { Button, Checkbox, InlineNotification, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
+import { api, here, onComputer } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, RunnerPlan, RunnerRequest } from './backend';
 import { Dialog, Status, StepList, settingsURL, useOperation, useProgress } from './ui';
 
@@ -41,22 +41,19 @@ function useSetupReview(profile: string, name: string, op: ReturnType<typeof use
     <Status {...op} />
     {done && <InlineNotification kind="success" lowContrast hideCloseButton title={done} />}
     {steps.length > 0 && <StepList steps={steps} label="Progress" />}
-    {review && <Dialog modalHeading={review.title} primaryButtonText="Apply" secondaryButtonText="Cancel" danger={review.busy}
+    {review && <Dialog modalHeading={review.title + onComputer()} primaryButtonText="Apply" secondaryButtonText="Cancel" danger={review.busy}
       primaryButtonDisabled={!review.plan.supported || (review.needsToken && !token.trim()) || (review.busy && !force)}
       onRequestClose={closeReview} onRequestSubmit={apply}>
       {review.warning && <InlineNotification kind="warning" lowContrast hideCloseButton title="Check first" subtitle={review.warning} />}
       {review.busy && <Checkbox id="life-force" labelText="Cancel the running job and adopt now" checked={force} onChange={(_, { checked }) => setForce(checked)} />}
       {review.needsToken && <PasswordInput id="life-token" labelText="Registration token" autoComplete="off" value={token}
         helperText={'Copy it from ' + settingsURL(review.request.target) + ' (New runner). It is used once and not saved.'} onChange={(event) => setToken(event.target.value)} />}
-      {!review.plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title="Not supported here" subtitle={review.plan.reason} />}
+      {!review.plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title={'Not supported on ' + here()} subtitle={review.plan.reason} />}
       <ul className="review-list">{review.plan.review.map((item) => <li key={item.title}><strong>{item.title}</strong> {item.detail}{item.risk && <em> {item.risk}</em>}</li>)}</ul>
     </Dialog>}
   </>;
   return { preview, outcome, setDone, follow };
 }
-
-// Serving can run for hours, so it outlives the page: coming back finds it again, with its Stop button.
-const servingCalls = new Map<string, ReturnType<typeof api.superviseJIT>>();
 
 // What can change on a runner that is already set up, and what starts from its settings.
 export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRunner; profile: string; onChanged: () => void }) {
@@ -72,8 +69,6 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
   const [folders, setFolders] = useState<FolderGrant[]>([]);
   const [cloneName, setCloneName] = useState('');
   const [cloneUser, setCloneUser] = useState('');
-  const [jobs, setJobs] = useState(1);
-  const [serving, setServing] = useState(() => servingCalls.get(name));
   // Follows the saved settings, not each refresh of the list: that would discard what is being typed.
   const saved = JSON.stringify(current);
   useEffect(() => {
@@ -99,24 +94,6 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
     if (request.jit && !profile) throw new Error('A just-in-time runner registers through an account for each job: choose an account in the top bar.');
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });
-  const supervise = () => {
-    follow();
-    const call = api.superviseJIT(name, profile, jobs);
-    servingCalls.set(name, call);
-    const ended = () => { servingCalls.delete(name); };
-    call.then(ended, ended);
-    setServing(call);
-  };
-  useEffect(() => {
-    if (serving) void op.run('Serving jobs as ' + name + '…', async () => {
-      try {
-        await serving;
-        setDone(name + ' finished its jobs.');
-      } finally {
-        setServing(undefined);
-      }
-    });
-  }, [serving]); // eslint-disable-line react-hooks/exhaustive-deps
   return <section className="ops-panel" aria-label="Settings">
     <h2 className="section-heading">Reconfigure in place</h2>
     <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
@@ -143,14 +120,6 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
       value={cloneUser} onChange={(event) => setCloneUser(event.target.value)} />
     <Button size="sm" kind="secondary" disabled={!cloneName || !!op.busy} onClick={clone}>Review clone</Button>
     {!profile && <p className="helper">Without an account, the review asks for a registration token copied from GitHub.</p>}
-    {current.jit && <>
-      <h2 className="section-heading">Serve jobs just in time</h2>
-      <NumberInput id="life-jobs" label="Jobs (0: until stopped)" min={0} max={1000} value={jobs} onChange={(_, { value }) => setJobs(Number(value) || 0)} />
-      <div className="button-row">
-        <Button size="sm" disabled={!profile || !!op.busy} onClick={supervise}>Start</Button>
-        <Button size="sm" kind="secondary" disabled={!serving} onClick={() => serving?.cancel()}>Stop</Button>
-      </div>
-    </>}
     {outcome}
   </section>;
 }
@@ -174,7 +143,7 @@ export function AdoptRunner({ profile }: { profile: string }) {
   });
   return <section className="ops-panel" aria-labelledby="adopt-heading">
     <h2 id="adopt-heading" className="section-heading">Adopt a runner set up by hand</h2>
-    <p>To reconfigure or clone a runner, or serve just-in-time jobs, open it in Runners and choose Settings.</p>
+    <p>To reconfigure or clone a runner, open it in Runners and choose Settings.</p>
     <TextInput id="life-adopt" labelText="Runner folder (absolute path)" value={folder} onChange={(event) => setFolder(event.target.value)} />
     <TextInput id="life-adopt-user" labelText="Run it as this existing user (optional)" helperText="Leave empty to create a dedicated non-admin user."
       value={adoptUser} onChange={(event) => setAdoptUser(event.target.value)} />

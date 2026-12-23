@@ -57,8 +57,6 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
       restart: 'Stop and start the service', enable: 'Start at boot; the service keeps its current running state',
       disable: 'Do not start at boot; the service keeps running until stopped', repair: 'Reapply user, folders, access and the service' }[String(action)] ?? String(action) },
   ],
-  ToolchainState: () => ({ store: [], attached: [{ runner: 'linux-build-01', tool: 'node', version: '22.11.0', arch: 'x64', mode: 'link', verified: '2026-12-04T10:00:00Z' }],
-    pins: [{ runner: 'linux-build-01', tool: 'node', spec: '22' }], history: [] }),
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {
     const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));
@@ -111,11 +109,14 @@ export async function mockBackend(page: Page, overrides: Overrides = {}) {
   const handlers = { ...fixtures, ...overrides };
   await page.route('**/wails/runtime*', async (route) => {
     const body = route.request().postDataJSON() as { object: number; args?: { methodName?: string; args?: unknown[] } };
-    const name = body.object === 0 ? body.args?.methodName?.split('.').pop() ?? '' : '';
+    let name = body.object === 0 ? body.args?.methodName?.split('.').pop() ?? '' : '';
+    let args = body.args?.args ?? [];
+    // A call for another computer carries the method and arguments it stands for.
+    if (name === 'OnComputer' && !handlers.OnComputer) [, name, args] = args as [string, string, unknown[]];
     const handler = handlers[name];
     if (!handler) return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
     try {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await handler(body.args?.args ?? []) ?? null) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await handler(args) ?? null) });
     } catch (error) {
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'RuntimeError', message: String(error) }) });
     }

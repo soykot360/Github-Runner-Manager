@@ -52,8 +52,8 @@ ghrunner toolchain remove node 20.18.0 --runner build-01 --purge
 ghrunner toolchain repair node 22.11.0 --runner build-01
 ```
 
-`TOOL` is `node`, `python`, `go`, `java` or `dotnet`. Desktop: **Operations
-→ Toolchains**, or the **Toolchains** tab in a runner's details.
+`TOOL` is `node`, `python`, `go`, `java` or `dotnet`. Toolchains are
+managed with the CLI or `ghrunner manager`.
 
 ## Backups
 
@@ -63,7 +63,7 @@ somewhere safe: without it the file can't be opened).
 | Backup | Holds | Desktop | CLI |
 | --- | --- | --- | --- |
 | **Profiles** | Your saved accounts' names and logins, never their tokens | **Accounts → Back up profiles** | `ghrunner backup create profiles.grmbackup` |
-| **Runner state** (administrator) | Each runner's setup record, roles, and the folder permissions setup changed; never registration credentials | **Operations → Audit and roles → Back up runner state** | `ghrunner backup runners state.grmstate` |
+| **Runner state** (administrator) | Each runner's setup record, roles, and the folder permissions setup changed; never registration credentials | **Operations → Backup → Back up runner state** | `ghrunner backup runners state.grmstate` |
 
 Restore:
 
@@ -78,8 +78,7 @@ The passphrase is asked with hidden input; in scripts pipe one line with
 runner lost together with its computer is not in any backup: set it up again
 on the new computer.
 
-**Rotate the database key** (**Accounts → Rotate database key**, or
-`ghrunner backup rotate-key`) re-encrypts your saved-accounts database with a
+**Rotate the database key** (`ghrunner backup rotate-key`) re-encrypts your saved-accounts database with a
 new key; tokens and existing backups are unaffected.
 
 ## Roles
@@ -103,7 +102,7 @@ ghrunner access revoke operator --user alice
 
 On Linux and macOS a role lets a non-administrator approve only this app's
 helper, with their own password. On Windows only administrators can approve
-it. Desktop: **Operations → Audit and roles → Roles**.
+it.
 
 ## Audit trail
 
@@ -116,9 +115,6 @@ ghrunner audit list --limit 50
 ghrunner audit verify               # "ok": true; note the "head" hash somewhere else
 ghrunner audit export trail.jsonl   # the entries exactly as recorded
 ```
-
-Desktop: **Operations → Audit and roles → Show recent entries** and
-**Verify the chain**.
 
 ## Fleet files
 
@@ -147,8 +143,7 @@ ghrunner fleet apply fleet.json      # asks first; --yes to skip the question
 
 A change that needs a new runner (user, work folder, profile, registration)
 is a **conflict**: `apply` changes nothing until you resolve it. `apply`
-uses the saved account for registration tokens, labels and groups. Desktop:
-**Operations → Fleet**.
+uses the saved account for registration tokens, labels and groups.
 
 ## Runner groups
 
@@ -163,7 +158,7 @@ ghrunner groups allow-repo ORG GROUP_ID OWNER/REPO
 ghrunner groups deny-repo ORG GROUP_ID OWNER/REPO
 ```
 
-Desktop: **Runner groups** (under **GitHub**).
+The Desktop can put a new runner in a group and move one between groups.
 
 ## Workflow runs
 
@@ -174,15 +169,13 @@ ghrunner workflow rerun OWNER/REPO RUN_ID --failed
 ghrunner workflow cancel OWNER/REPO RUN_ID
 ```
 
-Needs a saved account with **Actions** access. Desktop: **Operations →
-Workflows**.
+Needs a saved account with **Actions** access.
 
 ## Runner libraries and packages
 
 Setup installs the system libraries a runner needs. To check or install them
 on their own: `ghrunner runner deps --dry-run`, then `ghrunner runner deps`
-(Desktop: **Operations → Health → Runner libraries**). **Runner packages**
-(Desktop) and `ghrunner runner package download DIRECTORY` fetch and verify
-GitHub's official runner archive, for inspection or offline use.
+(Desktop: **Operations → Health → Runner libraries**). `ghrunner runner
+package download DIRECTORY` fetches and verifies GitHub's official runner archive, for inspection or offline use.
 
 Next: [remove and uninstall](7-remove.md).

@@ -55,6 +55,13 @@ const maxRequest = 16 << 20
 // The CLI and Desktop entry points each set it to their own hidden flag.
 var HelperCommand = func(exe, socket string) []string { return []string{exe, "helper", "--socket", socket} }
 
+// Unattended is set when another computer runs this process over SSH: nobody
+// is here to answer an authorization prompt, so it needs root or sudo rights
+// that ask for no password.
+var Unattended bool
+
+var errUnattended = errors.New("this needs administrator rights on that computer: connect as root, or let the account run sudo without a password")
+
 func exchange(conn io.ReadWriter, req HelperRequest, progress Progress) (HelperResult, error) {
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return HelperResult{}, err

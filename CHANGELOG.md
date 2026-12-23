@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Manage the runners of other Linux and macOS computers from the Desktop, over
+  your own SSH connection. Add one under **Computers**, then choose it in the
+  bar at the top to add, control, update and remove its runners. **Update app…**
+  updates GitHub Runner Manager itself there. GitHub accounts stay on the computer you use.
+- Simplify the Desktop: toolchains, fleet files, workflow runs, roles, the
+  audit trail, just-in-time serving, runner packages, database key tools, the
+  runner groups page and the repository and organization lists are now in the
+  `ghrunner` command only.
 - Install verified updates from Desktop and with `ghrunner update install`,
   without a manual installation step. Replacements that fail are rolled back,
   except for DEB packages managed by APT.

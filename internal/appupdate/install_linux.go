@@ -45,17 +45,10 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 	}
 	system := target == filepath.Join("/usr/bin", linuxExecutable(product))
 	if system && os.Geteuid() != 0 {
-		authorize := "/usr/bin/pkexec"
-		if product == "cli" {
-			authorize = "/usr/bin/sudo"
+		if err := SystemUpdate(target, product, result); err != nil {
+			return result, err
 		}
-		cmd := exec.Command(authorize, target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256)
-		// Stdout carries the CLI's JSON result.
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return result, fmt.Errorf("the authorized package update did not complete: %w", err)
-		}
-		if product == "desktop" {
+		if product == "desktop" && !Unattended {
 			if err := relaunch(target); err != nil {
 				return result, errors.New("the package was updated but Desktop could not relaunch")
 			}
@@ -77,7 +70,7 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 		// Let APT complete its transaction even if the window is closed.
 		cmd := exec.Command("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60", "--no-remove", "-y", "install", release.Path)
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		cmd.Stdout, cmd.Stderr = quietErrors{}, quietErrors{}
 		if err := cmd.Run(); err != nil {
 			return result, fmt.Errorf("APT could not complete the verified update: %w", err)
 		}
@@ -92,6 +85,9 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 
 // relaunch starts a new session so Desktop outlives the process it replaces.
 func relaunch(target string) error {
+	if Unattended {
+		return nil
+	}
 	cmd := exec.Command(target)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd.Start()

@@ -100,22 +100,6 @@ test('a failed verification offers the matching way to sign in again', async ({ 
   await expect(page.getByRole('dialog', { name: 'Replace token' })).toBeVisible();
 });
 
-test('the database key is rotated only after confirmation', async ({ page }) => {
-  let rotations = 0;
-  await mockBackend(page, { RotateDatabaseKey: () => { rotations++; return null; } });
-  await page.goto('/');
-  await openView(page, 'Accounts');
-  await page.getByRole('button', { name: 'Rotate database key' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Rotate database key' });
-  await expect(dialog).toContainText('GitHub tokens are not changed');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  expect(rotations).toBe(0);
-  await page.getByRole('button', { name: 'Rotate database key' }).click();
-  await page.getByRole('dialog', { name: 'Rotate database key' }).getByRole('button', { name: 'Rotate key' }).click();
-  await expect(page.getByRole('status')).toContainText('new encryption key');
-  expect(rotations).toBe(1);
-});
-
 test('Connect account checks and saves a token in one step, and keeps the dialog open when GitHub rejects it', async ({ page }) => {
   const carol = { id: 'g1', login: 'carol', github_id: 9, host: 'github.com', method: 'pat' };
   const added: unknown[][] = [];

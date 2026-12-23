@@ -9,7 +9,7 @@ manage only the runners they set up, unless an administrator gives them a
 
 ## See your runners
 
-**Desktop:** **Runners** (under **This computer**) lists every runner with:
+**Desktop:** **Runners** lists every runner on the chosen computer with:
 
 | Column | Shows |
 | --- | --- |
@@ -30,6 +30,43 @@ ghrunner monitor --format csv           # one line per runner: service running, 
 The `service` part of each runner in `runner list` reads like
 `{"installed": true, "running": true, "start_at_boot": true, "busy": false}`.
 
+## Other computers
+
+The Desktop can manage the runners of your other Linux and macOS computers
+over SSH, such as a laptop or a server without a screen.
+
+1. On the other computer, install GitHub Runner Manager (the CLI is enough),
+   in the same version as here.
+2. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
+   nothing. Ports, keys and jump hosts come from your SSH configuration.
+3. In the Desktop open **Computers**, enter the address (`laptop`,
+   `user@host` or `ssh://user@host:2222`) and choose **Add computer**.
+4. Choose it in the bar at the top. **Runners** and **Operations** now act on
+   it: add, start, stop, update, repair, remove, logs, health and backups.
+
+Changing runners there needs root, or an account that can run `sudo` without a
+password; otherwise you can only look. To allow only what this app
+needs, add this on the other computer with `sudo visudo -f
+/etc/sudoers.d/ghrunner-remote`:
+
+```text
+USER ALL=(root) NOPASSWD: /usr/bin/ghrunner helper --socket *, /usr/bin/ghrunner --system-update *, /usr/bin/ghrunner-desktop --runner-helper --socket *, /usr/bin/ghrunner-desktop --system-update *
+```
+
+Your GitHub accounts stay on this computer. Adding or removing a runner sends
+the other computer one registration or removal token, valid for an hour.
+
+To update the app there, open **Computers** and choose **Update app…**: it finds
+the newest release on the channel you chose here, verifies it on that computer
+and installs it, together with the desktop app if a Linux computer has both.
+
+| Message | What to do |
+| --- | --- |
+| **is not a known SSH host yet** | Run `ssh ADDRESS` once in a terminal and accept its key |
+| **refused the SSH sign-in** | Set up key-based sign-in for that address |
+| **does not have GitHub Runner Manager**, **is too old** | Install or update it there once; later updates work from here |
+| **needs administrator rights on that computer** | Connect as root or allow `sudo` as above |
+
 ## Runner details
 
 Select a runner's name (Desktop) to open its page. **Stop**, **Restart** and
@@ -39,10 +76,9 @@ Select a runner's name (Desktop) to open its page. **Stop**, **Restart** and
 | --- | --- |
 | **Overview** | Target, service, GitHub status and ID, labels, runner version, persistent or ephemeral |
 | **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on this computer |
-| **Toolchains** | Node.js, Python, Go, Java and .NET versions installed for it ([step 6](6-maintain.md#toolchains)) |
 | **Recent jobs** | Jobs it ran recently in its repository |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Settings** | Reconfigure in place, clone, and serve just-in-time jobs |
+| **Settings** | Reconfigure in place and clone |
 | **Lifecycle** | The last setup or repair, step by step; start at boot, repair, runner version, removal |
 
 ![Runner details: overview](images/runner-details.png)
