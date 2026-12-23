@@ -9,7 +9,9 @@
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md)).
+Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md)). The Desktop also manages the runners of your other Linux and macOS computers [over SSH](docs/guide/4-operate.md#other-computers).
+
+![The Desktop app: runners on this computer with their service and GitHub state](docs/guide/images/runners.png)
 
 ## Get started
 
@@ -28,7 +30,12 @@ ghrunner monitor --format csv                            # one health line per r
 
 ## Build and test
 
-The CLI requires Go 1.27.5, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` on Ubuntu 24.04, `sqlcipher` and `pkgconf` from Homebrew on macOS, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows.
+The CLI requires Go 1.27.5, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` and `pkg-config` on Ubuntu 24.04 or 26.04, `sqlcipher-devel` and `pkgconf-pkg-config` on Fedora 45, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows. On macOS, build SQLCipher the way CI does; Homebrew isn't needed:
+
+```sh
+bash packaging/macos/build-sqlcipher.sh "$HOME/.local/sqlcipher"   # needs the Xcode command line tools
+export PATH="$HOME/.local/sqlcipher/bin:$PATH"                   # its pkg-config answers for sqlcipher only
+```
 
 ```sh
 go build -o ghrunner ./cmd/ghrunner
@@ -37,7 +44,7 @@ go test ./...
 
 On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory on your PATH.
 
-## Connect a GitHub Cloud account
+## Use the CLI with an account
 
 See [GitHub CLI and PAT setup, permissions and troubleshooting](docs/authentication.md), [connect GitHub](docs/guide/2-connect-github.md), and [application updates](docs/updates.md).
 
@@ -52,7 +59,7 @@ See [GitHub CLI and PAT setup, permissions and troubleshooting](docs/authenticat
 
 Use the profile ID from `account connect-gh` or `account list`. For a personal access token, use `account add`. `account add` and `account rotate ID` accept a masked token prompt, or a single line through redirected standard input with `--token-stdin`. `account remove ID` removes the local profile and stored token. Revoke tokens in GitHub when they should cease to work there.
 
-Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. Unattended service vault support and key recovery are pending.
+Profiles live in a SQLCipher database. Its key and per-account tokens live in the active user's Keychain, Credential Manager, or Secret Service. On Linux, profile commands require an unlocked Secret Service collection in the user's session. A server without a desktop has none: add runners with registration tokens, or [run a keyring](docs/guide/1-install.md#linux-the-account-vault). If the database key is lost, restore a [profile backup](docs/guide/6-maintain.md#backups) and reconnect the accounts.
 
 The earlier discovery commands still accept `GHRUNNER_TOKEN` when a profile is omitted. See `ghrunner --help`, `ghrunner doctor`, [architecture and platform evidence](docs/architecture.md), and the [security policy](SECURITY.md).
 
@@ -63,7 +70,8 @@ and size before returning the path. Run it with an existing directory.
 ## Build the desktop preview
 
 Use Node.js 26.15.1 and the CLI build prerequisites above. On Linux also install
-`libgtk-4-dev` and `libwebkitgtk-6.0-dev`. On Windows the desktop preview uses
+`libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Fedora: `gtk4-devel` and
+`webkitgtk6.0-devel`). On Windows the desktop preview uses
 the Microsoft Edge WebView2 runtime.
 
 ```sh
@@ -86,8 +94,8 @@ selected token's permissions and the target's plan.
 
 ## Preview build evidence
 
-See [Ubuntu preview installation](docs/installation.md) for native packages and
-publisher verification. [Third-party notices](THIRD_PARTY_NOTICES.md) describe
+See [installation and verification](docs/installation.md) for the native packages
+and how to verify their publisher. [Third-party notices](THIRD_PARTY_NOTICES.md) describe
 the dependency license inventory included with the builds.
 
 The [CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml)

@@ -4,7 +4,8 @@ Open an issue to discuss changes to runner execution, local privileges or data
 formats. Keep pull requests focused and use Conventional Commit titles such as
 `fix: reject invalid runner archives`.
 
-Run the [development checks](docs/development.md) before requesting review. Use
+Run the [development checks](docs/development.md) before requesting review, and
+update the [user guide](docs/guide/README.md) when what people see changes. Use
 disposable native environments for tests that affect users, permissions, or
 services. Public pull requests must be safe to run on GitHub-hosted machines.
 

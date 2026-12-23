@@ -33,15 +33,16 @@ maintainer approval. Store any optional native signing credentials in that
 environment. The repository's versioned release tags and published releases are
 protected against modification.
 
-GitHub automatically expires CI bundles after seven days. Repository log and
-artifact retention defaults to 30 days. Archive useful failure diagnostics
+GitHub automatically expires CI bundles after seven days and Desktop review
+screenshots after 30. Repository log and artifact retention defaults to 30 days. Archive useful failure diagnostics
 before deleting obsolete runs. The maintainer reviews stale issues and pull
 requests before closing them.
 
 ## Build and publish a release candidate
 
-Dispatch **CI** on `production` with an exact `release_version` such as
-`0.1.0-alpha.1`. Wait for all native packaging, smoke and security jobs and
+Merge the release notes (`docs/release-notes.md`) and the changelog entry first.
+Then dispatch **CI** on `production` with an exact `release_version` such as
+`0.1.1-beta.4`. Wait for all native packaging, smoke and security jobs and
 CodeQL on that same commit. The repository no longer runs live acceptance, so
 the release script refuses stable versions until an acceptance workflow and
 stable release notes are available.

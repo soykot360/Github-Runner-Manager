@@ -1,6 +1,7 @@
 # Threat model
 
-This document describes the development preview on a single workstation.
+This document describes the preview on one computer, and on the other computers
+it manages over SSH.
 
 ## Trust boundaries
 
@@ -16,6 +17,10 @@ flowchart LR
     AccountService --> GitHub["GitHub Cloud API"]
     CLI --> Download["Verified runner downloader"]
     Backend --> Download
+    CLI --> Helper["Privileged helper"]
+    Backend --> Helper
+    Helper --> Runners["Runner services, one OS user each"]
+    Backend -->|"system ssh"| Other["ghrunner on another computer"]
     Download --> GitHubFiles["GitHub release storage"]
     Download --> Staging["Private staging directory"]
 ```
@@ -42,11 +47,14 @@ contents are external input.
 | Windows runner account | A local account with a random password replaced each time the manager acts as it and never stored; every sign-in except as a service is denied; setup steps run as that account through `CreateProcessWithTokenW`, never elevated, because its folder is its own. The helper accepts only the process UAC started (pipe client process ID) and acts for the account that created the pipe. | Administrators can reset the password or read the service configuration, as with any service account. Windows Firewall rules apply only while a firewall profile is on. |
 | Runner token exposure | Registration and removal tokens are requested or pasted only at the last step, held in memory, passed over the helper socket and to `config.sh` through upstream's protected environment input, and redacted from errors and logs. | During `config.sh` (seconds), root and the runner user can read its environment. A pasted token stays valid on GitHub for up to an hour. |
 | Stolen portable backup | Argon2id derives the backup key. AES-GCM authenticates and encrypts profile metadata. | Weak passphrases remain susceptible to offline guesses. The backup does not include vault credentials. |
+| Installing the app on another computer | Offered only when the computer answers that the app is missing, and done after consent. The DEB of this exact version is verified here against the signed release, sent over SSH and compared with the verified SHA-256 there before APT runs. The program sent is fixed; the checksum is the only value placed in it. | It needs root or `sudo` without a password on that computer. |
+| Reading the SSH configuration | The import reads host names from `~/.ssh/config` only when asked, never keys, and shows them for you to pick. | Aliases in that file are trusted as the user's own. |
 | Substituted manager package | Production CI attaches GitHub build provenance to preview files. The installation guide pins verification to the repository, workflow and source commit. | Native signing trust is limited to the disclosed platform signatures. |
 | Update installation misuse | The installer downloads into a private directory and accepts only bytes matching the signed manifest of a newer release. On Ubuntu the root process repeats the release verification and ignores proxy settings. | A process running as the same user can replace user-writable copies of the app without the updater. |
 
 The privileged helper is described in
-[architecture](architecture.md#privileged-runner-helper). macOS service setup
-still needs native acceptance before a stable release.
+[architecture](architecture.md#privileged-runner-helper). Live
+acceptance on every platform is needed again before a stable release; see the
+[release policy](release-policy.md).
 
 See [the security policy](../SECURITY.md) for private vulnerability reporting.

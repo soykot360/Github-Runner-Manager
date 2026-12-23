@@ -1,7 +1,7 @@
 # Architecture
 
-The Cobra CLI and Wails desktop expose the same account, GitHub API, and
-runner staging packages. Both run in the active user's desktop session or
+The Cobra CLI and Wails desktop share the same Go packages for accounts, the
+GitHub API, runner setup and operation, and application updates. Both run in the active user's desktop session or
 terminal and use a process lock when opening profile state.
 
 ```mermaid
@@ -77,8 +77,9 @@ the same request is required to resume, and removal undoes only those changes.
 The state folder is traverse-only, so runner jobs cannot list other runners.
 Inside a runner's own folders, which its jobs control, file work such as
 copying the service wrapper and reading diagnostics runs as the runner user,
-so a link planted by a job cannot make root write or read elsewhere. A per-runner lock serializes operations, and
-only the user who set up a runner can operate it.
+so a link planted by a job cannot make root write or read elsewhere. A
+per-runner lock serializes operations, and only the user who set up a runner, an
+administrator or someone with a [role](guide/6-maintain.md#roles) can operate it.
 
 Runner files live in `/opt/github-runner-manager/runners/<name>` (owned by the
 runner user, mode 0700), the default work folder in `.../work/<name>`, and
@@ -138,7 +139,7 @@ neither, on purpose:
   which any helper run reads fresh. The costs: every change needs a new OS
   authorization (bulk actions and fleet apply group theirs into one), nothing
   privileged runs on a schedule, and long JIT supervision keeps the
-  Desktop or CLI open for its duration.
+  CLI open for its duration.
 - **Audit trail not encrypted.** Entries are appended by the helper to
   `state/journal/audit/audit.log`, readable only by root (and by holders of
   the auditor or admin role through the helper). Each entry carries the hash
@@ -235,7 +236,7 @@ erDiagram
         text login
         int github_id
         text host
-        text method "pat, gh, browser, app"
+        text method "pat, gh, device, app"
         text display_name
         int is_default
     }
@@ -285,6 +286,10 @@ on open); secrets only in the OS vault. Journals, roles, the audit trail and
 toolchain state live under the root-owned manager folder and hold no secrets.
 
 ## Platform evidence
+
+The live acceptance and Desktop click-through runs below ended with
+0.1.1-beta.2; CI repeats the build, package, vault and WebView checks on every
+change.
 
 | Host | Verified paths |
 | --- | --- |

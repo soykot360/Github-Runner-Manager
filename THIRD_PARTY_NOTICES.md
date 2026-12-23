@@ -22,12 +22,12 @@ and dependency relationships.
 | [Go](https://go.dev/LICENSE) | BSD-3-Clause and bundled notices |
 | [SQLCipher Community Edition](https://github.com/sqlcipher/sqlcipher/blob/master/LICENSE.md) | BSD-style license, © Zetetic LLC |
 
-The Ubuntu packages use the distribution-provided SQLCipher, GTK, and WebKitGTK
-libraries. Ubuntu provides their notices in the respective packages. On macOS
+The Ubuntu and Fedora packages use the distribution-provided SQLCipher, GTK, and
+WebKitGTK libraries. The distribution provides their notices in the respective packages. On macOS
 the preview packages statically link SQLCipher Community Edition with the
 operating system's CommonCrypto provider. The packages include the SQLCipher
 and SQLite notices and a CycloneDX inventory of the native library. Windows
-x64 packages supply the linked MSYS2 runtime DLLs and their licenses. The
+packages supply the linked MSYS2 runtime DLLs and their licenses. The
 per-user installer also reproduces the NSIS license.
 The official GitHub Actions runner is downloaded separately from GitHub under
 its own license. Its files and bundled notices belong to that distribution.

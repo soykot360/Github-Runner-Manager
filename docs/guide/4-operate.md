@@ -16,8 +16,11 @@ manage only the runners they set up, unless an administrator gives them a
 | **Service** | **Running**, **Running a job**, **Stopped** or **Not installed**, and whether it starts at boot |
 | **GitHub** | **Online**, **Busy** (running a job), **Offline** or **Not registered**, as GitHub reports it. Without a chosen account it says **Choose an account** |
 
+The list refreshes by itself, at least every 30 seconds with a few runners and
+less often with many; **Refresh** reads it at once.
+
 A runner whose setup did not finish says **Setup did not finish. Retry or
-remove it** under its name: run the same setup again, or remove it.
+remove it** under its name: choose **Finish setup…**, or remove it.
 
 **CLI:**
 
@@ -51,6 +54,8 @@ over SSH, such as a laptop or a server without a screen.
 4. Choose it in the bar at the top. **Runners** and **Operations** now act on
    it: add, start, stop, update, repair, remove, logs, health and backups.
 
+![Computers: add by SSH address, import, and the actions of each computer](images/computers.png)
+
 **Rename…** in the list gives a computer a name of your choice. It is shown
 only in this app; the connection keeps using the address.
 
@@ -80,16 +85,16 @@ and installs it, together with the desktop app if a Linux computer has both.
 
 ## Runner details
 
-Select a runner's name (Desktop) to open its page. **Stop**, **Restart** and
-**Edit labels** are at the top; the rest is in tabs:
+Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**),
+**Restart…** and **Edit labels** are at the top; the rest is in tabs:
 
-| Tab or button | Shows |
+| Tab | Shows |
 | --- | --- |
 | **Overview** | Target, service, GitHub status and ID, labels, runner version, persistent or ephemeral |
-| **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on this computer |
-| **Recent jobs** | Jobs it ran recently in its repository |
+| **Recent jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Settings** | Reconfigure in place and clone |
+| **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
+| **Settings** | [Reconfigure in place](#change-settings-in-place) and clone |
 | **Lifecycle** | The last setup or repair, step by step; start at boot, repair, runner version, removal |
 
 ![Runner details: overview](images/runner-details.png)
@@ -106,7 +111,7 @@ ghrunner runner inspect repo OWNER/REPO RUNNER_ID   # GitHub's view; the ID is i
 
 ## Start, stop and restart
 
-Desktop: the runner's **Actions** menu.
+Desktop: the runner's page, or its **Actions** menu in the list.
 
 ![A runner's Actions menu](images/runners-menu.png)
 
@@ -184,7 +189,8 @@ installed beside the current one; the service switches to it and the old one
 is kept for rollback. On Linux, runners on the same computer share one copy
 of each version.
 
-Desktop: **Change runner version…** in the runner's menu.
+Desktop: **Change runner version…** in the runner's menu; **Roll back to …**
+appears there after an update.
 
 ## Repair
 

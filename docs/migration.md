@@ -36,8 +36,8 @@ ghrunner backup runners state.grmstate        # encrypted journals, roles and sa
 ghrunner fleet export > fleet.json            # runner settings, under their original URLs
 ```
 
-The Desktop has the same under **Accounts → Local account data** and
-**Operations → Backup**.
+The Desktop makes the two backups under **Accounts → Local account data** and
+**Operations → Backup**; fleet files are in the CLI only.
 
 ### Clean up safely
 

@@ -30,7 +30,8 @@ ghrunner update install --channel beta        # one-off, without changing the pr
 
 On Ubuntu the update goes through APT; on Fedora install the newer RPMs with
 `dnf`. Updating the app never touches your runners, accounts or settings.
-Update the CLI and the Desktop to the same release.
+Update the CLI and the Desktop to the same release. To update another computer
+from here, use **Computers → Update app…** ([other computers](4-operate.md#other-computers)).
 
 ## Toolchains
 
@@ -158,7 +159,8 @@ ghrunner groups allow-repo ORG GROUP_ID OWNER/REPO
 ghrunner groups deny-repo ORG GROUP_ID OWNER/REPO
 ```
 
-The Desktop can put a new runner in a group and move one between groups.
+The Desktop can put a new runner in a group, and move one between groups under
+**Runners on GitHub**: select the runner, then **Move to runner group**.
 
 ## Workflow runs
 
