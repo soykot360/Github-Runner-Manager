@@ -91,13 +91,17 @@ test('operations tabs have no accessibility violations', async ({ page }) => {
 
 test('reconfigure starts from the runner’s settings and sends only the change', async ({ page }) => {
   const calls: unknown[][] = [];
-  await mockBackend(page, { ReconfigureRunner: (args) => { calls.push(args); return null; } });
+  let reads = 0;
+  await page.clock.install();
+  await mockBackend(page, { ReconfigureRunner: (args) => { calls.push(args); return null; }, LocalRunners: () => { reads++; return localRunners; } });
   await page.goto('/');
-  await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Runners' }).click();
-  await page.getByRole('combobox', { name: 'Runner' }).selectOption('linux-build-01');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await expect(page.getByRole('checkbox', { name: 'Start when the computer starts' })).toBeChecked();
   await page.getByRole('textbox', { name: 'Custom labels (comma-separated)' }).fill('build, gpu');
+  await page.clock.runFor(31_000); // the list refreshes; what was typed stays
+  await expect.poll(() => reads).toBeGreaterThan(2);
+  await expect(page.getByRole('textbox', { name: 'Custom labels (comma-separated)' })).toHaveValue('build, gpu');
   await page.getByRole('button', { name: 'Add folder' }).click();
   const apply = page.getByRole('button', { name: 'Reconfigure' });
   await expect(apply).toBeDisabled();
@@ -119,9 +123,8 @@ test('clone without an account asks for a one-time registration token and the CL
     AddRunner: (args) => { added.push(args); return { steps: [] }; },
   });
   await page.goto('/');
-  await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Runners' }).click();
-  await page.getByRole('combobox', { name: 'Runner' }).selectOption('linux-build-01');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('textbox', { name: 'New runner name' }).fill('linux-build-02');
   await page.getByRole('textbox', { name: 'Run the clone as this user (optional)' }).fill('builder');
   await page.getByRole('button', { name: 'Review clone' }).click();

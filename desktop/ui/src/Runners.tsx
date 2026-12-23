@@ -1,5 +1,5 @@
-import { Browser, Events } from '@wailsio/runtime';
-import { useEffect, useRef, useState } from 'react';
+import { Browser } from '@wailsio/runtime';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Button, Checkbox, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, Pagination, PasswordInput, RadioButton,
   RadioButtonGroup, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
@@ -8,58 +8,17 @@ import {
 import { Add, Renew } from '@carbon/icons-react';
 import { accountLabel, api, legacyTarget, migrationGuide } from './backend';
 import type {
-  Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, RunnerTarget, SetupStep, TargetInfo,
+  Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
   ToolState,
 } from './backend';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, type Resource } from './ui';
-
-const stepTitles: Record<string, string> = {
-  user: 'Operating-system user', directories: 'Runner and work folders', package: 'Verified runner package',
-  dependencies: 'Runner libraries', folders: 'Extra folder access', docker: 'Docker access', register: 'GitHub registration',
-  service: 'Service', verify: 'Checks as the runner user',
-  'remove: stop service': 'Stop and uninstall the service', 'remove: unregister': 'Remove from GitHub',
-  'remove: docker access': 'Revoke Docker access', 'remove: folder access': 'Revoke folder access',
-  'remove: runner files': 'Delete runner files', 'remove: workspace': 'Work folder', 'remove: user': 'Runner user',
-};
-const statusText: Record<SetupStep['status'], string> = {
-  pending: 'Waiting', running: 'In progress', done: 'Done', failed: 'Failed', cancelled: 'Stopped', skipped: 'Skipped',
-};
-const statusTag: Record<SetupStep['status'], 'gray' | 'blue' | 'green' | 'red' | 'magenta' | 'cool-gray'> = {
-  pending: 'gray', running: 'blue', done: 'green', failed: 'red', cancelled: 'magenta', skipped: 'cool-gray',
-};
+import { RunnerSettings } from './RunnerSettings';
+import { Dialog, EmptyState, ErrorNotice, ResourcePicker, StepList, message, settingsURL, useProgress, type Resource } from './ui';
 
 const tokenKinds = <ul className="plain-list">
   <li><strong>Registration token</strong>: lets one runner join this repository or organization for one hour. It can’t read code or change settings. Copy it from the runner settings page on GitHub.</li>
   <li><strong>Removal token</strong>: only removes runners from the same place, also for one hour.</li>
   <li><strong>Saved account</strong>: requests those tokens for you and can also change labels, groups and remove runners on GitHub. It needs administrator-level runner permission.</li>
 </ul>;
-
-// The GitHub page where a runner's registration or removal token is copied.
-export function settingsURL(target: RunnerTarget) {
-  return 'https://github.com/' + (target.scope === 'org' ? 'organizations/' + target.name : target.name) + '/settings/actions/runners';
-}
-
-// Follows runner:progress events for one runner while an operation runs.
-export function useProgress(runner: string) {
-  const [steps, setSteps] = useState<SetupStep[]>([]);
-  useEffect(() => Events.On('runner:progress', (event: {data: {runner: string; step: SetupStep}}) => {
-    if (event.data?.runner !== runner) return;
-    setSteps((current) => {
-      const index = current.findIndex((step) => step.name === event.data.step.name);
-      return index < 0 ? [...current, event.data.step] : current.map((step, i) => i === index ? event.data.step : step);
-    });
-  }), [runner]);
-  return [steps, setSteps] as const;
-}
-
-export function StepList({ steps, label }: { steps: SetupStep[]; label: string }) {
-  return <ol className="step-list" aria-label={label} aria-live="polite">
-    {steps.map((step) => <li key={step.name}>
-      <Tag size="sm" type={statusTag[step.status]}>{statusText[step.status]}</Tag>
-      <span><strong>{stepTitles[step.name] ?? step.name}</strong>{step.detail && <span className="step-detail">{step.detail}</span>}</span>
-    </li>)}
-  </ol>;
-}
 
 type Wizard = 'target' | 'runner' | 'user' | 'access' | 'review' | 'progress';
 const wizardSteps: Wizard[] = ['target', 'runner', 'user', 'access', 'review'];
@@ -267,7 +226,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
         </fieldset>
         {(credential === 'account' || jit) && <Checkbox id="runner-jit" labelText="Use just-in-time registration"
           checked={jit} disabled={Boolean(initial)} onChange={(_, { checked }) => setJit(checked)} />}
-        {jit && <p className="description">After setup, use Operations → Runners to serve jobs. GitHub issues a fresh registration for each job.</p>}
+        {jit && <p className="description">After setup, open the runner and use Settings to serve jobs. GitHub issues a fresh registration for each job.</p>}
       </>}
       {page === 'user' && info && <>
         <RadioButtonGroup legendText="Profile" name="runner-profile" valueSelected={profile} orientation="vertical"
@@ -337,7 +296,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
       {page === 'progress' && <>
         {steps.length === 0 && working && <InlineLoading description="Waiting for administrator authorization…" />}
         <StepList steps={steps} label="Setup progress" />
-        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Open Operations → Runners to serve jobs.' : 'The runner is set up and connected to GitHub.'}</p>}
+        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Open it and choose Settings to serve jobs.' : 'The runner is set up and connected to GitHub.'}</p>}
         {result && result !== 'done' && <p>{result === 'cancelled' ? 'Setup stopped.' : 'Setup stopped at the failed step.'} Steps already done are kept. Choose Retry to continue from where it stopped{needsToken ? ' (you’ll need a fresh registration token)' : ''}, or remove the runner to undo them.</p>}
       </>}
       {working && page !== 'progress' && <InlineLoading description="Checking…" />}
@@ -346,7 +305,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   </Dialog>;
 }
 
-function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; profiles: Account[]; onClose: (changed: boolean) => void }) {
+function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; profiles: Account[]; onClose: (changed: boolean, removed: boolean) => void }) {
   const record = runner.record;
   const legacy = legacyTarget(record.request.target);
   const eligible = profiles;
@@ -383,8 +342,8 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
   return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name} modalLabel={record.request.target.name}
     primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
-    onRequestClose={() => !working && onClose(done || steps.length > 0)}
-    onRequestSubmit={() => done ? onClose(true) : void remove()}>
+    onRequestClose={() => !working && onClose(done || steps.length > 0, done)}
+    onRequestSubmit={() => done ? onClose(true, true) : void remove()}>
     <div className="stack">
       {!done && <>
         <p>Removes the runner from this computer: its service stops and is uninstalled, the folder and Docker access setup added is revoked, and the runner files are deleted. To pause instead, close this and choose Stop or Don’t start at boot.</p>
@@ -452,25 +411,25 @@ function Labels({ runner, account, onClose }: { runner: LocalRunner; account: st
   </Dialog>;
 }
 
-function Logs({ name, onClose }: { name: string; onClose: () => void }) {
+function LogsView({ name }: { name: string }) {
   const [text, setText] = useState<string>();
   const [error, setError] = useState('');
   useEffect(() => { void api.runnerLogs(name).then(setText, (failure) => setError(message(failure))); }, [name]);
-  return <Dialog passiveModal hasScrollingContent modalHeading={'Logs for ' + name} onRequestClose={onClose}>
+  return <>
     {text === undefined && !error && <InlineLoading description="Waiting for administrator authorization…" />}
     <ErrorNotice error={error} title="Couldn’t read logs" />
     {text !== undefined && <><p className="description">Recent service and runner diagnostics. Tokens are removed.</p><pre className="log-view" tabIndex={0}>{text || 'No log lines yet.'}</pre></>}
-  </Dialog>;
+  </>;
 }
 
-function Jobs({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: () => void }) {
+function JobsView({ runner, account }: { runner: LocalRunner; account: string }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState('');
   const target = runner.record.request.target;
   useEffect(() => {
     void api.runnerJobs(account, target.name, runner.record.request.name).then(setJobs, (failure) => setError(message(failure)));
   }, [account, target.name, runner.record.request.name]);
-  return <Dialog passiveModal hasScrollingContent modalHeading={'Recent jobs on ' + runner.record.request.name} modalLabel={target.name} onRequestClose={onClose}>
+  return <>
     {!jobs && !error && <InlineLoading description="Reading recent workflow runs…" />}
     <ErrorNotice error={error} title="Couldn’t read jobs" />
     {jobs && (jobs.length ? <Table size="sm" aria-label="Recent jobs"><TableHead><TableRow>
@@ -478,7 +437,7 @@ function Jobs({ runner, account, onClose }: { runner: LocalRunner; account: stri
       <TableBody>{jobs.map((job) => <TableRow key={job.id}><TableCell>{job.workflow_name ? job.workflow_name + ' · ' : ''}{job.name}</TableCell>
         <TableCell>{job.conclusion || job.status}</TableCell><TableCell>{job.started_at ? new Date(job.started_at).toLocaleString() : '–'}</TableCell></TableRow>)}</TableBody>
     </Table> : <p>No jobs ran on this runner in the latest workflow runs of {target.name}.</p>)}
-  </Dialog>;
+  </>;
 }
 
 function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rollback: boolean; onClose: (changed: boolean) => void }) {
@@ -519,7 +478,7 @@ function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rol
 }
 
 type Verb = 'start' | 'stop' | 'restart' | 'enable' | 'disable' | 'repair';
-type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'details' | 'update' | 'rollback'; runner: LocalRunner }
+type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'update' | 'rollback'; runner: LocalRunner }
   | { kind: 'control'; runner: LocalRunner; verb: Verb };
 
 const verbs: Record<Verb, { title: string; button: string; done: string }> = {
@@ -643,77 +602,92 @@ function githubState(runner: LocalRunner, profile: string) {
   return runner.github.busy ? <Tag size="sm" type="blue">Busy</Tag> : runner.github.status === 'online' ? <Tag size="sm" type="green">Online</Tag> : <Tag size="sm" type="gray">Offline</Tag>;
 }
 
-// One place for everything about a runner: what it is, what it may access, its tools and its lifecycle.
-function RunnerDetails({ runner, others, onAction, onClose }: {
-  runner: LocalRunner; others: string[]; onAction: (kind: 'logs' | 'jobs' | 'labels' | 'update' | 'remove' | 'repair') => void; onClose: () => void;
+// One place for everything about a runner: its state, jobs, logs, access, tools and settings.
+function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
+  runner: LocalRunner; refresh: ReactNode; others: string[]; account: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove') => void; onChanged: () => void;
 }) {
   const { record, service, github } = runner;
   const r = record.request;
+  const [tab, setTab] = useState(0);
+  const [logs, setLogs] = useState(0); // reading logs asks for administrator authorization, so only on request
   const [tools, setTools] = useState<ToolState>();
   const [toolError, setToolError] = useState('');
   useEffect(() => { void api.toolchainState().then(setTools, (failure) => setToolError(message(failure))); }, []);
   const attached = tools?.attached?.filter((item) => item.runner === r.name) ?? [];
   const pins = tools?.pins?.filter((item) => item.runner === r.name) ?? [];
   const legacy = legacyTarget(r.target);
-  return <Dialog passiveModal size="lg" hasScrollingContent modalHeading={r.name} modalLabel={legacy ? r.target.host + ' · ' + r.target.name : r.target.name} onRequestClose={onClose}>
-    <div className="stack">
-      {legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Registered on a target this version doesn’t manage"
-        subtitle="It keeps running and can be stopped, repaired or removed from this computer. Unregister it on that host’s runner settings page." />}
-      {runner.problem && !legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Needs attention" subtitle={runner.problem} />}
-      <div className="toolbar">
-        <Button size="sm" kind="tertiary" onClick={() => onAction('logs')}>Logs</Button>
-        <Button size="sm" kind="ghost" disabled={!github || legacy || r.target.scope !== 'repo'} onClick={() => onAction('jobs')}>Recent jobs</Button>
-        <Button size="sm" kind="ghost" disabled={!github} onClick={() => onAction('labels')}>Edit labels</Button>
-      </div>
-      <Tabs><TabList aria-label="Runner details" contained>
-        <Tab>Overview</Tab><Tab>Access and security</Tab><Tab>Toolchains</Tab><Tab>Lifecycle</Tab>
-      </TabList><TabPanels>
-        <TabPanel><dl className="details-list">
-          <dt>Registered to</dt><dd>{r.target.scope === 'org' ? 'Organization ' : r.target.scope === 'repo' ? 'Repository ' : 'Enterprise '}{r.target.name}{legacy && ' on ' + r.target.host}</dd>
-          <dt>Service</dt><dd>{serviceTag(runner)} {service.start_at_boot ? 'Starts at boot' : 'Doesn’t start at boot'}</dd>
-          <dt>On GitHub</dt><dd>{githubState(runner, 'x')}{github && ' · runner ID ' + github.id}</dd>
-          <dt>Labels</dt><dd>{github ? github.labels.map((label) => label.name).join(', ') : (['self-hosted', ...(r.labels ?? [])].join(', ') + ' (as saved here)')}</dd>
-          {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
-          <dt>Runner version</dt><dd>{record.runner_version ?? 'Unknown'}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
-          <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time' : 'Persistent'}</dd>
-        </dl></TabPanel>
-        <TabPanel><dl className="details-list">
-          <dt>Operating-system user</dt><dd>{r.user}{record.user_created ? ' · created by setup' : ' · existed before setup'}{others.length ? ' · shared with ' + others.join(', ') : ''}</dd>
-          <dt>Profile</dt><dd>{r.profile === 'standard' ? 'Standard' : 'Restricted: no login, SSH, SFTP or sudo'}</dd>
-          <dt>Work folder</dt><dd>{r.workspace || 'Default'}{record.workspace_created ? ' · created by setup' : ''}</dd>
-          <dt>Extra folders</dt><dd>{r.folders?.length ? r.folders.map((folder) => `${folder.path} (${folder.access === 'write' ? 'read and write' : 'read only'})`).join(', ') : 'None'}</dd>
-          <dt>Docker</dt><dd>{!r.docker ? 'No access' : r.docker_rootful ? 'Rootful (docker group): administrator-equivalent' : 'Rootless: its own daemon as the runner user'}</dd>
-          <dt>Outbound network</dt><dd>{r.outbound === 'web' ? 'Ports 53, 80 and 443 only; destinations aren’t filtered' : 'Not limited'}</dd>
-          {(record.controls ?? []).map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
-            <dd><strong className={item.available && !item.enforced ? 'risk' : undefined}>{!item.available ? 'Not available' : item.enforced ? 'In force' : 'Not in force'}</strong> · {item.detail}</dd></div>)}
-          {!record.controls?.length && <><dt>Security controls</dt><dd>Not checked yet. Repair the runner to check them.</dd></>}
-        </dl></TabPanel>
-        <TabPanel>
-          <ErrorNotice error={toolError} title="Couldn’t read toolchains" />
-          {!tools && !toolError && <InlineLoading description="Reading toolchains…" />}
-          {tools && (attached.length || pins.length ? <dl className="details-list">
-            {attached.map((item) => <div key={item.tool} className="details-row"><dt>{item.tool}</dt><dd>{item.version} ({item.arch}) · {item.mode}{pins.find((pin) => pin.tool === item.tool) ? ' · pinned to ' + pins.find((pin) => pin.tool === item.tool)!.spec : ''}</dd></div>)}
-            {pins.filter((pin) => !attached.some((item) => item.tool === pin.tool)).map((pin) => <div key={pin.tool} className="details-row"><dt>{pin.tool}</dt><dd>Pinned to {pin.spec}, not attached yet</dd></div>)}
-          </dl> : <p>No toolchains are attached. Attach them in Operations → Toolchains.</p>)}
-        </TabPanel>
-        <TabPanel><div className="stack">
-          <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
-          {record.steps.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
-          <div className="toolbar">
-            <Button size="sm" kind="tertiary" disabled={legacy && !record.registered} onClick={() => onAction('repair')}>{record.registered ? 'Repair…' : 'Finish setup…'}</Button>
-            <Button size="sm" kind="ghost" disabled={!record.installed} onClick={() => onAction('update')}>Change runner version…</Button>
-            <Button size="sm" kind="danger--ghost" onClick={() => onAction('remove')}>Remove from this computer…</Button>
-          </div>
-        </div></TabPanel>
-      </TabPanels></Tabs>
+  return <>
+    {legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Registered on a target this version doesn’t manage"
+      subtitle="It keeps running and can be stopped, repaired or removed from this computer. Unregister it on that host’s runner settings page." />}
+    {runner.problem && !legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Needs attention" subtitle={runner.problem} />}
+    <div className="toolbar">
+      {!record.registered && runner.problem && !legacy && <Button size="md" onClick={() => onAction('resume')}>Finish setup…</Button>}
+      {service.running ? <Button size="md" kind="tertiary" onClick={() => onAction('stop')}>Stop…</Button>
+        : <Button size="md" kind="tertiary" disabled={!service.installed} onClick={() => onAction('start')}>Start…</Button>}
+      <Button size="md" kind="ghost" disabled={!service.installed} onClick={() => onAction('restart')}>Restart…</Button>
+      <Button size="md" kind="ghost" disabled={!account || !github || legacy} onClick={() => onAction('labels')}>Edit labels</Button>
+      {refresh}
     </div>
-  </Dialog>;
+    <Tabs selectedIndex={tab} onChange={({ selectedIndex }) => setTab(selectedIndex)}><TabList aria-label="Runner details">
+      <Tab>Overview</Tab><Tab>Recent jobs</Tab><Tab>Logs</Tab><Tab>Access and security</Tab><Tab>Toolchains</Tab><Tab>Settings</Tab><Tab>Lifecycle</Tab>
+    </TabList><TabPanels>
+      <TabPanel><dl className="details-list">
+        <dt>Registered to</dt><dd>{r.target.scope === 'org' ? 'Organization ' : r.target.scope === 'repo' ? 'Repository ' : 'Enterprise '}{r.target.name}{legacy && ' on ' + r.target.host}</dd>
+        <dt>Service</dt><dd>{serviceTag(runner)} {service.start_at_boot ? 'Starts at boot' : 'Doesn’t start at boot'}</dd>
+        <dt>On GitHub</dt><dd>{githubState(runner, account)}{github && ' · runner ID ' + github.id}</dd>
+        <dt>Labels</dt><dd>{github ? github.labels.map((label) => label.name).join(', ') : (['self-hosted', ...(r.labels ?? [])].join(', ') + ' (as saved here)')}</dd>
+        {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
+        <dt>Runner version</dt><dd>{record.runner_version ?? 'Unknown'}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
+        <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time' : 'Persistent'}</dd>
+      </dl></TabPanel>
+      <TabPanel>{tab === 1 && (r.target.scope !== 'repo' || legacy ? <p>GitHub lists recent jobs for repository runners only. This one serves {r.target.name}.</p>
+        : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView key={account} runner={runner} account={account} />)}</TabPanel>
+      <TabPanel><div className="stack">
+        <div><Button size="sm" kind="tertiary" onClick={() => setLogs(logs + 1)}>{logs ? 'Read again' : 'Read logs'}</Button></div>
+        {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">Reading logs asks for administrator authorization.</p>}
+      </div></TabPanel>
+      <TabPanel><dl className="details-list">
+        <dt>Operating-system user</dt><dd>{r.user}{record.user_created ? ' · created by setup' : ' · existed before setup'}{others.length ? ' · shared with ' + others.join(', ') : ''}</dd>
+        <dt>Profile</dt><dd>{r.profile === 'standard' ? 'Standard' : 'Restricted: no login, SSH, SFTP or sudo'}</dd>
+        <dt>Work folder</dt><dd>{r.workspace || 'Default'}{record.workspace_created ? ' · created by setup' : ''}</dd>
+        <dt>Extra folders</dt><dd>{r.folders?.length ? r.folders.map((folder) => `${folder.path} (${folder.access === 'write' ? 'read and write' : 'read only'})`).join(', ') : 'None'}</dd>
+        <dt>Docker</dt><dd>{!r.docker ? 'No access' : r.docker_rootful ? 'Rootful (docker group): administrator-equivalent' : 'Rootless: its own daemon as the runner user'}</dd>
+        <dt>Outbound network</dt><dd>{r.outbound === 'web' ? 'Ports 53, 80 and 443 only; destinations aren’t filtered' : 'Not limited'}</dd>
+        {(record.controls ?? []).map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
+          <dd><strong className={item.available && !item.enforced ? 'risk' : undefined}>{!item.available ? 'Not available' : item.enforced ? 'In force' : 'Not in force'}</strong> · {item.detail}</dd></div>)}
+        {!record.controls?.length && <><dt>Security controls</dt><dd>Not checked yet. Repair the runner to check them.</dd></>}
+      </dl></TabPanel>
+      <TabPanel>
+        <ErrorNotice error={toolError} title="Couldn’t read toolchains" />
+        {!tools && !toolError && <InlineLoading description="Reading toolchains…" />}
+        {tools && (attached.length || pins.length ? <dl className="details-list">
+          {attached.map((item) => <div key={item.tool} className="details-row"><dt>{item.tool}</dt><dd>{item.version} ({item.arch}) · {item.mode}{pins.find((pin) => pin.tool === item.tool) ? ' · pinned to ' + pins.find((pin) => pin.tool === item.tool)!.spec : ''}</dd></div>)}
+          {pins.filter((pin) => !attached.some((item) => item.tool === pin.tool)).map((pin) => <div key={pin.tool} className="details-row"><dt>{pin.tool}</dt><dd>Pinned to {pin.spec}, not attached yet</dd></div>)}
+        </dl> : <p>No toolchains are attached. Attach them in Operations → Toolchains.</p>)}
+      </TabPanel>
+      <TabPanel><RunnerSettings runner={runner} profile={account} onChanged={onChanged} /></TabPanel>
+      <TabPanel><div className="stack">
+        <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
+        {record.steps.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
+        <div className="toolbar">
+          <Button size="sm" kind="tertiary" disabled={legacy && !record.registered} onClick={() => record.registered ? onAction('repair') : onAction('resume')}>{record.registered ? 'Repair…' : 'Finish setup…'}</Button>
+          <Button size="sm" kind="ghost" disabled={!service.installed && !service.start_at_boot} onClick={() => onAction(service.start_at_boot ? 'disable' : 'enable')}>{service.start_at_boot ? 'Don’t start at boot…' : 'Start at boot…'}</Button>
+          <Button size="sm" kind="ghost" disabled={!record.installed} onClick={() => onAction('update')}>Change runner version…</Button>
+          {record.previous_runner_version && <Button size="sm" kind="ghost" onClick={() => onAction('rollback')}>Roll back to {record.previous_runner_version}…</Button>}
+          <Button size="sm" kind="danger--ghost" onClick={() => onAction('remove')}>Remove from this computer…</Button>
+        </div>
+      </div></TabPanel>
+    </TabPanels></Tabs>
+  </>;
 }
 
 // Each refresh asks GitHub about every runner, so the wait grows with the list: at most 1,200 lookups an hour.
 const refreshDelay = (runners: number, account: string) => Math.max(30, account ? runners * 3 : 0) * 1000;
 
-export function LocalRunners({ profiles, profile, addRequest, connect }: { profiles: Account[]; profile: string; addRequest?: 'default' | 'token'; connect: () => void }) {
+export function LocalRunners({ profiles, profile, addRequest, connect, name, open }: {
+  profiles: Account[]; profile: string; addRequest?: 'default' | 'token'; connect: () => void;
+  name: string; open: (name: string) => void; // the runner whose page is shown, or '' for the list
+}) {
   const [items, setItems] = useState<LocalRunner[]>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -774,16 +748,24 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const visibleNames = visible.map((runner) => runner.record.request.name);
   const visibleChosen = visibleNames.filter((name) => selected.includes(name)).length;
   const unsupported = defaults ? !defaults.supported : false;
-  return <section className="stack" aria-label="Runners on this computer">
-    <div className="toolbar">
-      {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
-      <Button size="md" kind="ghost" renderIcon={Renew} onClick={reload}>Refresh</Button>
-      {updated && <span className="cell-detail">Updated {updated.toLocaleTimeString()}</span>}
-    </div>
-    {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
+  const runner = name ? items?.find((item) => item.record.request.name === name) : undefined;
+  const refresh = <>
+    <Button size="md" kind="ghost" renderIcon={Renew} onClick={reload}>Refresh</Button>
+    {updated && <span className="cell-detail">Updated {updated.toLocaleTimeString()}</span>}
+  </>;
+  const messages = <>
     <ErrorNotice error={error} title="Couldn’t read the runners on this computer" />
     {error && <div><Button size="md" kind="tertiary" onClick={reload}>Try again</Button></div>}
     {notice && <p role="status" className="feedback">{notice}</p>}
+    {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
+  </>;
+  const list = <>
+    <div className="toolbar">
+      {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
+      {refresh}
+    </div>
+    {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
+    {messages}
     {items && items.length === 0 && <EmptyState title="No runners on this computer yet">
       <p>A runner registers with a repository or organization on github.com and runs its jobs here, as a service under its own restricted user.</p>
       <ul className="plain-list">
@@ -819,7 +801,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
           return <TableRow key={r.name}>
             <TableSelectRow id={'select-' + r.name} name={'select-' + r.name} aria-label={'Select ' + r.name} checked={selected.includes(r.name)}
               onSelect={() => setSelected(selected.includes(r.name) ? selected.filter((name) => name !== r.name) : [...selected, r.name])} />
-            <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => setAction({ kind: 'details', runner })}>{r.name}</button>
+            <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => open(r.name)}>{r.name}</button>
               <span className="cell-detail cell-detail--clamped" title={r.target.name}>{legacy ? r.target.host + '/' : ''}{r.target.name}</span>
               <span className="cell-detail">runs as {r.user}
               {r.profile === 'standard' ? ' · standard profile' : ' · restricted'}{others.length ? ' · user shared with ' + others.join(', ') : ''}{runner.record.runner_version ? ' · v' + runner.record.runner_version : ''}</span>
@@ -833,7 +815,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
                 <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
               <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" ref={(element: HTMLDivElement | null) =>
                 element?.querySelector('.cds--menu-button__trigger')?.setAttribute('aria-describedby', 'runner-' + r.name)}>
-                <MenuItem label="Details" onClick={() => setAction({ kind: 'details', runner })} />
+                <MenuItem label="Details" onClick={() => open(r.name)} />
                 <MenuItemDivider />
                 {runner.service.running ? <MenuItem label="Stop…" onClick={() => control(runner, 'stop')} />
                   : <MenuItem label="Start…" disabled={!runner.service.installed} onClick={() => control(runner, 'start')} />}
@@ -860,18 +842,26 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
       {shown.length > 25 && <Pagination page={currentPage} pageSize={pageSize} pageSizes={[25, 50, 100]} totalItems={shown.length}
         onChange={(next) => { setPage(next.page); setPageSize(next.pageSize); }} />}
     </TableContainer>}
-    {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
+  </>;
+  return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on this computer'}>
+    {!name ? list : <>
+      {messages}
+      {runner ? <RunnerPage key={name} runner={runner} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} onChanged={reload}
+        onAction={(kind) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'remove', runner })} />
+        : items && <EmptyState title="This runner isn’t on this computer">
+          <p>It may have been removed.</p>
+          <div className="toolbar"><Button size="md" kind="tertiary" onClick={() => open('')}>Show all runners</Button></div>
+        </EmptyState>}
+    </>}
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
     {bulk && <BulkRunners action={bulk.action} runners={(items ?? []).filter((runner) => bulk.names.includes(runner.record.request.name))} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
-    {action?.kind === 'details' && <RunnerDetails runner={action.runner} others={sharedWith(action.runner.record.request.name, action.runner.record.request.user)}
-      onClose={() => setAction(undefined)}
-      onAction={(kind) => kind === 'repair' ? (action.runner.record.registered ? control(action.runner, 'repair') : setAction({ kind: 'resume', runner: action.runner }))
-        : setAction({ kind, runner: action.runner })} />}
     {action?.kind === 'control' && <ControlRunner runner={action.runner} verb={action.verb} onClose={closed(verbs[action.verb].done)} />}
-    {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={closed()} />}
+    {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed, removed) => { closed()(changed); if (removed && name) open(''); }} />}
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
-    {action?.kind === 'logs' && <Logs name={action.runner.record.request.name} onClose={() => setAction(undefined)} />}
-    {action?.kind === 'jobs' && <Jobs runner={action.runner} account={profile} onClose={() => setAction(undefined)} />}
+    {action?.kind === 'logs' && <Dialog passiveModal hasScrollingContent modalHeading={'Logs for ' + action.runner.record.request.name}
+      onRequestClose={() => setAction(undefined)}><LogsView name={action.runner.record.request.name} /></Dialog>}
+    {action?.kind === 'jobs' && <Dialog passiveModal hasScrollingContent modalHeading={'Recent jobs on ' + action.runner.record.request.name}
+      modalLabel={action.runner.record.request.target.name} onRequestClose={() => setAction(undefined)}><JobsView runner={action.runner} account={profile} /></Dialog>}
     {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
     {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'}
       onClose={closed()} />}
