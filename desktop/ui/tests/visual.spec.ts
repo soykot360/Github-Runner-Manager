@@ -72,6 +72,7 @@ for (const scheme of ['light', 'dark'] as const) {
       test(`${name} ${scheme} ${size}`, async ({ app: page }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize(viewports[size]);
+        await page.clock.setFixedTime('2026-12-05T10:00:00Z'); // the list shows when it was read
         await page.goto('/');
         await localLoaded(page); // the local list and the accounts load separately and shift the page
         await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');

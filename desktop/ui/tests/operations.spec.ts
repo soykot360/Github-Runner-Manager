@@ -6,21 +6,11 @@ const health = {
   alerts: [{ name: 'Low disk', ok: false, detail: '3.0 GiB free at /opt' }],
 };
 
-test('health shows alerts and bulk changes ask first, then run once', async ({ page }) => {
-  const calls: unknown[][] = [];
-  await mockBackend(page, { HostHealth: () => health, BulkRunners: (args) => { calls.push(args); return [{}, { error: 'belongs to another user' }]; } });
+test('health shows alerts', async ({ page }) => {
+  await mockBackend(page, { HostHealth: () => health });
   await page.goto('/');
   await openView(page, 'Operations');
   await expect(page.getByText('3.0 GiB free at /opt')).toBeVisible();
-  await page.getByRole('checkbox', { name: 'linux-build-01' }).check({ force: true });
-  await page.getByRole('checkbox', { name: 'shared-runner' }).check({ force: true });
-  await page.getByRole('button', { name: 'Apply to 2 runners' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Restart 2 runners?' });
-  await expect(dialog).toBeVisible();
-  expect(calls).toEqual([]);
-  await dialog.getByRole('button', { name: 'Apply' }).click();
-  await expect.poll(() => calls).toEqual([['restart', ['linux-build-01', 'shared-runner'], false, '']]);
-  await expect(page.getByRole('table', { name: 'Results' }).getByRole('row', { name: /shared-runner/ })).toContainText('another user');
 });
 
 test('memory the system did not report is shown as not available, not as 0 bytes', async ({ page }) => {

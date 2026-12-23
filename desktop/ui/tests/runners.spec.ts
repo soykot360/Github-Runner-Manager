@@ -13,6 +13,105 @@ test('local runners show service, startup and GitHub state separately', async ({
   await expect(unfinished.getByText('Setup did not finish')).toBeVisible();
 });
 
+test('large local runner lists paginate and search across pages', async ({ page }) => {
+  const runners = Array.from({ length: 60 }, (_, index) => {
+    const base = localRunners[0];
+    const name = `linux-build-${String(index).padStart(3, '0')}`;
+    return {
+      ...base,
+      record: { ...base.record, request: { ...base.record.request, name, user: `ghr-${name}` } },
+      github: base.github ? { ...base.github, name } : undefined,
+    };
+  });
+  await mockBackend(page, { LocalRunners: () => runners });
+  await page.goto('/');
+  await openView(page, 'Runners');
+
+  const table = page.getByRole('table', { name: 'Runners on this computer' });
+  await expect(table.getByRole('row')).toHaveCount(26);
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(table.getByRole('button', { name: 'linux-build-025', exact: true })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'linux-build-000', exact: true })).toHaveCount(0);
+
+  await page.getByRole('searchbox', { name: 'Search runners' }).fill('linux-build-059');
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await expect(table.getByRole('button', { name: 'linux-build-059', exact: true })).toBeVisible();
+});
+
+test('bulk changes act on the selected rows, ask first and report each runner', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { BulkRunners: (args) => { calls.push(args); return [{}, { error: 'belongs to another user' }]; } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Change selected' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Select linux-build-01' }).check({ force: true });
+  await expect(page.getByRole('button', { name: 'Change 1 selected' })).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
+  await page.getByRole('button', { name: 'Change 2 selected' }).click();
+  await page.getByRole('menuitem', { name: 'Restart…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Restart: 2 runners' });
+  await expect(dialog.getByText('Jobs may be running')).toBeVisible();
+  await axe(page, 'bulk dialog');
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Apply to 2 runners' }).click();
+  await expect(dialog.getByRole('status', { name: 'Results' })).toContainText('belongs to another user');
+  expect(calls).toEqual([['restart', ['linux-build-01', 'shared-runner'], false, '']]);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'Change selected' })).toBeDisabled();
+});
+
+test('a job that starts while the bulk dialog is open is named and needs consent again', async ({ page }) => {
+  let both = false;
+  await page.clock.install();
+  await mockBackend(page, { LocalRunners: () => ['build-a', 'build-b'].map((name) => ({ ...localRunners[0],
+    record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name } },
+    service: { ...localRunners[0].service, busy: both || name === 'build-a' } })) });
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
+  await page.getByRole('button', { name: 'Change 2 selected' }).click();
+  await page.getByRole('menuitem', { name: 'Stop…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stop: 2 runners' });
+  const consent = dialog.getByRole('checkbox', { name: /Cancel any running job/ });
+  await expect(dialog.getByText('build-a: running a job')).toBeVisible();
+  await consent.check({ force: true });
+  both = true;
+  await page.clock.runFor(31_000);
+  await expect(dialog.getByText('build-a, build-b: running a job')).toBeVisible();
+  await expect(consent).not.toBeChecked();
+});
+
+test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: 'Select shared-runner' }).check({ force: true });
+  await page.getByRole('button', { name: 'Change 1 selected' }).click();
+  const menu = page.getByRole('menu');
+  await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(0); // positioned after it opens
+  await withinViewport(page, '[role=menu]');
+});
+
+test('runner state refreshes by itself, and a failed refresh keeps the last list', async ({ page }) => {
+  let calls = 0;
+  await page.clock.install();
+  await mockBackend(page, { LocalRunners: () => {
+    calls++;
+    if (calls > 2) throw new Error('the runner journal folder is not readable');
+    return calls === 1 ? localRunners : localRunners.map((runner) => ({ ...runner, service: { ...runner.service, busy: false } }));
+  } });
+  // The first load runs without an account, the next once the saved account is known.
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await expect(page.getByText(/^Updated /)).toBeVisible();
+  await expect.poll(() => calls).toBe(2);
+  await expect(page.getByText('Running a job')).toHaveCount(0);
+  await page.clock.runFor(29_000);
+  expect(calls).toBe(2);
+  await page.clock.runFor(2_000);
+  await expect.poll(() => calls).toBe(3);
+  await expect(page.getByText('the runner journal folder is not readable')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'linux-build-01', exact: true })).toBeVisible();
+});
+
 test('stopping a busy runner shows what it changes and needs consent to cancel the job', async ({ page }) => {
   const calls: unknown[][] = [];
   await mockBackend(page, { ControlRunner: (args) => { calls.push(args); return null; } });
