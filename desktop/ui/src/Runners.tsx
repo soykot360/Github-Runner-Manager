@@ -596,6 +596,9 @@ function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; act
   const names = runners.map((runner) => runner.record.request.name);
   const count = `${names.length} ${names.length === 1 ? 'runner' : 'runners'}`;
   const atRisk = interruptsJobs(action) ? runners.filter((runner) => runner.service.busy || jobUnknown(runner)).map((runner) => runner.record.request.name) : [];
+  // Consent covers the jobs shown when it was given; a job that starts later needs it again.
+  const risk = atRisk.join('\n');
+  useEffect(() => setForce(false), [risk]);
   async function apply() {
     setBusy(true);
     setError('');
@@ -620,7 +623,7 @@ function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; act
         <p className="helper">You authorize once. Each runner is changed and recorded on its own, and one failure doesn’t stop the others.</p>
         {atRisk.length > 0 && <InlineNotification kind="warning" lowContrast hideCloseButton title="Jobs may be running"
           subtitle={`${atRisk.join(', ')}: running a job, or the job state is unknown. These are left unchanged unless you cancel running jobs.`} />}
-        {interruptsJobs(action) && <Checkbox id="bulk-force" labelText="Cancel running jobs and continue" checked={force} disabled={busy}
+        {interruptsJobs(action) && <Checkbox id="bulk-force" labelText="Cancel any running job on these runners and continue" checked={force} disabled={busy}
           onChange={(_, { checked }) => setForce(checked)} />}
       </>}
       {busy && <InlineLoading description="Waiting for authorization and applying…" />}
@@ -723,7 +726,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const [pageSize, setPageSize] = useState(25);
   const [updated, setUpdated] = useState<Date>();
   const [selected, setSelected] = useState<string[]>([]);
-  const [bulk, setBulk] = useState<{ action: BulkAction; runners: LocalRunner[] }>();
+  const [bulk, setBulk] = useState<{ action: BulkAction; names: string[] }>();
   useEffect(() => { if (addRequest) setAdding(addRequest); }, [addRequest]);
   useEffect(() => { void api.runnerDefaults().then(setDefaults, () => {}); }, []);
   useEffect(() => {
@@ -797,7 +800,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
         <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => { setFilter(value ?? ''); setPage(1); }} />
         <MenuButton label={chosen.length ? `Change ${chosen.length} selected` : 'Change selected'} kind="ghost" size="sm" className="bulk-menu" menuAlignment="bottom-end" disabled={!chosen.length}>
           {(Object.keys(bulkTitles) as BulkAction[]).map((name) =>
-            <MenuItem key={name} label={bulkTitles[name] + '…'} onClick={() => { setNotice(''); setBulk({ action: name, runners: chosen }); }} />)}
+            <MenuItem key={name} label={bulkTitles[name] + '…'} onClick={() => { setNotice(''); setBulk({ action: name, names: chosen.map((runner) => runner.record.request.name) }); }} />)}
         </MenuButton>
       </TableToolbarContent></TableToolbar>
       <Table size="md">
@@ -859,7 +862,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
     </TableContainer>}
     {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
-    {bulk && <BulkRunners {...bulk} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
+    {bulk && <BulkRunners action={bulk.action} runners={(items ?? []).filter((runner) => bulk.names.includes(runner.record.request.name))} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
     {action?.kind === 'details' && <RunnerDetails runner={action.runner} others={sharedWith(action.runner.record.request.name, action.runner.record.request.user)}
       onClose={() => setAction(undefined)}
       onAction={(kind) => kind === 'repair' ? (action.runner.record.registered ? control(action.runner, 'repair') : setAction({ kind: 'resume', runner: action.runner }))

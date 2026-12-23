@@ -94,7 +94,17 @@ func (c *Console) BulkRunners(ctx context.Context, action string, names []string
 	if err != nil {
 		return nil, err
 	}
-	return runners.Batch(ctx, reqs, c.progress("bulk"))
+	results, err := runners.Batch(ctx, reqs, c.progress("bulk"))
+	return bulkResults(results, err, len(reqs))
+}
+
+// bulkResults drops the summary error once every runner has its own result: a
+// rejected call would lose which runners failed and why.
+func bulkResults(results []runners.HelperResult, err error, want int) ([]runners.HelperResult, error) {
+	if len(results) == want {
+		return results, nil
+	}
+	return results, err
 }
 
 // HostHealth reports memory, load, disks, services and alerts; with an

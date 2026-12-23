@@ -59,6 +59,27 @@ test('bulk changes act on the selected rows, ask first and report each runner', 
   await expect(page.getByRole('button', { name: 'Change selected' })).toBeDisabled();
 });
 
+test('a job that starts while the bulk dialog is open is named and needs consent again', async ({ page }) => {
+  let both = false;
+  await page.clock.install();
+  await mockBackend(page, { LocalRunners: () => ['build-a', 'build-b'].map((name) => ({ ...localRunners[0],
+    record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name } },
+    service: { ...localRunners[0].service, busy: both || name === 'build-a' } })) });
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
+  await page.getByRole('button', { name: 'Change 2 selected' }).click();
+  await page.getByRole('menuitem', { name: 'Stop…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stop: 2 runners' });
+  const consent = dialog.getByRole('checkbox', { name: /Cancel any running job/ });
+  await expect(dialog.getByText('build-a: running a job')).toBeVisible();
+  await consent.check({ force: true });
+  both = true;
+  await page.clock.runFor(31_000);
+  await expect(dialog.getByText('build-a, build-b: running a job')).toBeVisible();
+  await expect(consent).not.toBeChecked();
+});
+
 test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
