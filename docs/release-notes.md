@@ -1,3 +1,37 @@
+## GitHub Runner Manager 0.1.1-beta.2
+
+This prerelease gives each runner its own page and keeps the runner list live.
+
+- **Runner pages.** Open a runner to see its jobs, logs, access, toolchains,
+  settings and lifecycle in one place. Reconfigure, clone and just-in-time
+  serving move there from Operations. [#82](https://github.com/soykot360/Github-Runner-Manager/pull/82)
+- **Live list and bulk actions.** The runner list refreshes by itself, and you
+  can start, stop or restart several selected runners at once. Each runner
+  shows its own result. [#81](https://github.com/soykot360/Github-Runner-Manager/pull/81)
+- **Windows toolchains.** Adding and removing toolchains no longer waits 20
+  seconds or more per step on computers with many PowerShell modules. [#83](https://github.com/soykot360/Github-Runner-Manager/pull/83)
+- **Dependencies.** Update Go and frontend dependencies.
+
+Known limit: leaving a runner's page during a reconfigure or clone hides its
+result message; the operation continues.
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
+includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.1...v0.1.1-beta.2](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.1...v0.1.1-beta.2).
+
 ## GitHub Runner Manager 0.1.1-beta.1
 
 This prerelease improves the Desktop layout and runner and account workflows.

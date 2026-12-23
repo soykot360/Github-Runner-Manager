@@ -7,8 +7,27 @@
   except for DEB packages managed by APT.
 - Select the portable package for Windows x64 folders that were not installed
   by the installer.
+
+## [0.1.1-beta.2] - 2026-12-23
+
+### Added
+
+- Open each runner on its own page, with its jobs, logs, access, toolchains,
+  settings and lifecycle. Reconfigure, clone and just-in-time serving move
+  there from Operations. [#82](https://github.com/soykot360/Github-Runner-Manager/pull/82)
+- Keep the runner list up to date by itself, and start, stop or restart
+  several selected runners from it. [#81](https://github.com/soykot360/Github-Runner-Manager/pull/81)
+
+### Fixed
+
 - Add and remove toolchains on Windows without the delay of 20 seconds or more
-  per step seen on computers with many PowerShell modules.
+  per step seen on computers with many PowerShell modules. [#83](https://github.com/soykot360/Github-Runner-Manager/pull/83)
+- Show each runner's own result when a bulk action fails for some of them.
+  [#81](https://github.com/soykot360/Github-Runner-Manager/pull/81)
+
+### Changed
+
+- Update Go and frontend dependencies.
 
 ## [0.1.1-beta.1] - 2026-12-22
 
@@ -61,3 +80,4 @@
   production validation for automated dependency merges.
 
 [0.1.1-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.0-beta.8...v0.1.1-beta.1
+[0.1.1-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.1...v0.1.1-beta.2
