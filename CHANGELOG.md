@@ -2,19 +2,28 @@
 
 ## Unreleased
 
-- Manage the runners of other Linux and macOS computers from the Desktop, over
-  your own SSH connection. Add one under **Computers**, then choose it in the
-  bar at the top to add, control, update and remove its runners. **Update app…**
-  updates GitHub Runner Manager itself there. GitHub accounts stay on the computer you use.
-- Simplify the Desktop: toolchains, fleet files, workflow runs, roles, the
-  audit trail, just-in-time serving, runner packages, database key tools, the
-  runner groups page and the repository and organization lists are now in the
-  `ghrunner` command only.
 - Install verified updates from Desktop and with `ghrunner update install`,
   without a manual installation step. Replacements that fail are rolled back,
   except for DEB packages managed by APT.
 - Select the portable package for Windows x64 folders that were not installed
   by the installer.
+
+## [0.1.1-beta.3] - 2026-12-24
+
+### Added
+
+- Manage the runners of other Linux and macOS computers from the Desktop, over
+  your own SSH connection. Add one under **Computers**, then choose it in the
+  bar at the top to add, control, update and remove its runners. **Update app…**
+  updates GitHub Runner Manager itself there. GitHub accounts stay on the
+  computer you use. [#89](https://github.com/soykot360/Github-Runner-Manager/pull/89)
+
+### Changed
+
+- Simplify the Desktop: toolchains, fleet files, workflow runs, roles, the
+  audit trail, just-in-time serving, runner packages, database key tools, the
+  runner groups page and the repository and organization lists are now in the
+  `ghrunner` command only. [#89](https://github.com/soykot360/Github-Runner-Manager/pull/89)
 
 ## [0.1.1-beta.2] - 2026-12-23
 
@@ -89,3 +98,4 @@
 
 [0.1.1-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.0-beta.8...v0.1.1-beta.1
 [0.1.1-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.1...v0.1.1-beta.2
+[0.1.1-beta.3]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.2...v0.1.1-beta.3
