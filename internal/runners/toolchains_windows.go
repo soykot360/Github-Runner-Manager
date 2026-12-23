@@ -22,9 +22,12 @@ func runAsScript(ctx context.Context, h Host, a Account, mode, dst, src string) 
 		"copy":   make + `; ` + clear + `; Copy-Item -Recurse -LiteralPath ` + s + ` -Destination ` + d + `; New-Item -ItemType File -Force -Path ` + done + ` | Out-Null`,
 		"remove": clear,
 	}[mode]
+	// Loaded by path: left to find Get-Item itself, PowerShell searches every
+	// installed module on each call, 20 seconds or more on some machines.
+	files := `Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1"; `
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	// The script creates dst's folder, so it cannot start in it. It travels in
 	// the environment: the command line is limited to 1024 characters.
-	return h.RunAs(ctx, a, os.Getenv("SystemRoot"), []string{"GHRM_SCRIPT=$ErrorActionPreference = 'Stop'; " + script}, ps,
+	return h.RunAs(ctx, a, os.Getenv("SystemRoot"), []string{"GHRM_SCRIPT=$ErrorActionPreference = 'Stop'; " + files + script}, ps,
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "& ([scriptblock]::Create($env:GHRM_SCRIPT))")
 }
