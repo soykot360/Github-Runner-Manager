@@ -33,7 +33,7 @@ test('runner state backup asks for a confirmed passphrase and restore shows each
   });
   await page.goto('/');
   await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Audit and roles' }).click();
+  await page.getByRole('tab', { name: 'Backup' }).click();
   await page.getByRole('button', { name: 'Back up runner state' }).click();
   let dialog = page.getByRole('dialog', { name: 'Back up runner state' });
   await dialog.getByLabel('Backup passphrase', { exact: true }).fill('a long passphrase');
@@ -52,38 +52,11 @@ test('runner state backup asks for a confirmed passphrase and restore shows each
   expect(calls).toEqual([['a long passphrase', false], ['a long passphrase', true]]);
 });
 
-test('a fleet plan with a conflict cannot be applied', async ({ page }) => {
-  await mockBackend(page, {
-    PlanFleet: () => [{ runner: 'build-01', action: 'add', detail: 'set up on https://github.com/acme' }, { runner: 'linux-build-01', action: 'conflict', detail: 'the user differs' }],
-  });
-  await page.goto('/');
-  await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Fleet' }).click();
-  await page.getByRole('button', { name: 'Plan' }).click();
-  await expect(page.getByRole('table', { name: 'Plan' }).getByRole('row', { name: /linux-build-01/ })).toContainText('conflict');
-  await expect(page.getByText('Resolve the conflicts first')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Apply 2 changes/ })).toBeDisabled();
-});
-
-test('toolchain install sends the chosen runners and version', async ({ page }) => {
-  const calls: unknown[][] = [];
-  const state = { store: [], attached: [{ runner: 'linux-build-01', tool: 'node', version: '24.11.1', arch: 'x64', mode: 'link', verified: 'v24.11.1' }], pins: [], history: [] };
-  await mockBackend(page, { ToolchainState: () => ({ store: [], attached: [], pins: [], history: [] }), ChangeToolchain: (args) => { calls.push(args); return state; } });
-  await page.goto('/');
-  await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Toolchains' }).click();
-  await page.getByRole('textbox', { name: 'Version' }).fill('24');
-  await page.getByRole('checkbox', { name: 'linux-build-01' }).check({ force: true });
-  await page.getByRole('button', { name: 'Install', exact: true }).click();
-  await expect.poll(() => calls).toEqual([[{ action: 'install', tool: 'node', spec: '24', runners: ['linux-build-01'], copy: false, purge: false }]]);
-  await expect(page.getByRole('table', { name: 'On runners' })).toContainText('24.11.1');
-});
-
 test('operations tabs have no accessibility violations', async ({ page }) => {
-  await mockBackend(page, { HostHealth: () => health, ToolchainState: () => ({ store: null, attached: null, pins: null, history: null }) });
+  await mockBackend(page, { HostHealth: () => health });
   await page.goto('/');
   await openView(page, 'Operations');
-  for (const tab of ['Health', 'Runners', 'Toolchains', 'Fleet', 'Workflows', 'Audit and roles']) {
+  for (const tab of ['Health', 'Adopt a runner', 'Backup']) {
     await page.getByRole('tab', { name: tab }).click();
     await axe(page, tab);
   }
@@ -147,7 +120,7 @@ test('adopting a busy runner needs consent and sends the chosen user, profile an
   });
   await page.goto('/');
   await openView(page, 'Operations');
-  await page.getByRole('tab', { name: 'Runners' }).click();
+  await page.getByRole('tab', { name: 'Adopt a runner' }).click();
   await page.getByRole('textbox', { name: 'Runner folder (absolute path)' }).fill('/opt/actions-runner');
   await page.getByRole('textbox', { name: 'Run it as this existing user (optional)' }).fill('builder');
   await page.getByRole('combobox', { name: 'Profile' }).selectOption('standard');

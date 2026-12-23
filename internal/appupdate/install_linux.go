@@ -49,13 +49,23 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 		if product == "cli" {
 			authorize = "/usr/bin/sudo"
 		}
-		cmd := exec.Command(authorize, target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256)
+		args := []string{target, "--system-update", result.Channel, result.Version, result.Source, result.Artifact.SHA256}
+		if Unattended {
+			authorize, args = "/usr/bin/sudo", append([]string{"-n", "--"}, args...)
+		}
+		cmd := exec.Command(authorize, args...)
 		// Stdout carries the CLI's JSON result.
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if !Unattended { // there, standard input is the other computer's request
+			cmd.Stdin = os.Stdin
+		}
 		if err := cmd.Run(); err != nil {
+			if Unattended {
+				return result, fmt.Errorf("the update did not complete; it needs root or sudo without a password on that computer: %w", err)
+			}
 			return result, fmt.Errorf("the authorized package update did not complete: %w", err)
 		}
-		if product == "desktop" {
+		if product == "desktop" && !Unattended {
 			if err := relaunch(target); err != nil {
 				return result, errors.New("the package was updated but Desktop could not relaunch")
 			}
@@ -92,6 +102,9 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 
 // relaunch starts a new session so Desktop outlives the process it replaces.
 func relaunch(target string) error {
+	if Unattended {
+		return nil
+	}
 	cmd := exec.Command(target)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd.Start()

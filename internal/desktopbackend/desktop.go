@@ -8,29 +8,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
-	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
 	cryptovault "github.com/soykot360/Github-Runner-Manager/internal/vault"
 )
 
 type Console struct {
-	deviceMu        sync.Mutex
-	device          *accounts.DeviceSession
-	chooseDirectory func() (string, error)
-	chooseBackup    func(restore bool, kind string) (string, error) // kind: profiles or runner state
-	chooseUpdate    func(download bool) (string, error)
-	chooseKey       func() (string, error)
-	emit            func(name string, data any)
-	keyMu           sync.Mutex
-	appKey          []byte
+	deviceMu     sync.Mutex
+	device       *accounts.DeviceSession
+	chooseBackup func(restore bool, kind string) (string, error) // kind: profiles or runner state
+	chooseUpdate func(download bool) (string, error)
+	chooseKey    func() (string, error)
+	emit         func(name string, data any)
+	keyMu        sync.Mutex
+	appKey       []byte
 }
 
 // WithKeyChooser adds the file dialog used to pick a GitHub App private key.
@@ -39,8 +36,8 @@ func WithKeyChooser(c *Console, choose func() (string, error)) *Console {
 	return c
 }
 
-func New(chooseDirectory func() (string, error), chooseBackup func(bool, string) (string, error), chooseUpdate func(bool) (string, error)) *Console {
-	return &Console{chooseDirectory: chooseDirectory, chooseBackup: chooseBackup, chooseUpdate: chooseUpdate}
+func New(chooseBackup func(bool, string) (string, error), chooseUpdate func(bool) (string, error)) *Console {
+	return &Console{chooseBackup: chooseBackup, chooseUpdate: chooseUpdate}
 }
 
 func (c *Console) Version() string {
@@ -81,6 +78,11 @@ type RunnerStateResult struct {
 // saved permissions through the helper, or restores one. A version 1 file
 // needs no passphrase.
 func (c *Console) RunnerState(ctx context.Context, passphrase string, restore bool) (RunnerStateResult, error) {
+	return c.runnerState(ctx, passphrase, restore, runners.BackupState, runners.RestoreState)
+}
+
+func (c *Console) runnerState(ctx context.Context, passphrase string, restore bool, backupState func(context.Context) (runners.StateBackup, error),
+	restoreState func(context.Context, runners.StateBackup) (runners.RestoreReport, error)) (RunnerStateResult, error) {
 	path, err := c.chooseBackup(restore, "runner state")
 	if err != nil || path == "" {
 		return RunnerStateResult{}, err
@@ -97,14 +99,14 @@ func (c *Console) RunnerState(ctx context.Context, passphrase string, restore bo
 		if err != nil {
 			return result, err
 		}
-		report, err := runners.RestoreState(ctx, b)
+		report, err := restoreState(ctx, b)
 		result.Report = &report
 		return result, err
 	}
 	if err := cryptovault.CheckPassphrase(secret); err != nil { // before asking for authorization
 		return result, err
 	}
-	b, err := runners.BackupState(ctx)
+	b, err := backupState(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -138,23 +140,8 @@ func readState(path string) ([]byte, error) {
 	return data, err
 }
 
-// RotateDatabaseKey re-encrypts the account database with a new key.
-func (c *Console) RotateDatabaseKey(ctx context.Context) error {
-	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
-		return struct{}{}, p.RotateKey()
-	})
-	return err
-}
-
 func (c *Console) Accounts(ctx context.Context) ([]state.Account, error) {
 	return withProfiles(ctx, (*accounts.Profiles).List)
-}
-
-func (c *Console) CheckDatabase(ctx context.Context) error {
-	_, err := withProfiles(ctx, func(p *accounts.Profiles) (struct{}, error) {
-		return struct{}{}, p.CheckState()
-	})
-	return err
 }
 
 // AddAccount saves a personal access token for github.com.
@@ -357,31 +344,6 @@ func (c *Console) InspectRunner(ctx context.Context, id, scope, target, runnerID
 		return githubapi.Runner{}, err
 	}
 	return client.InspectRunner(ctx, scope, target, runnerID)
-}
-
-type Download struct {
-	Path    string `json:"path"`
-	Version string `json:"version"`
-}
-
-func (c *Console) DownloadRunner(ctx context.Context) (Download, error) {
-	return c.runnerPackage(ctx, runnerpkg.Download)
-}
-
-func (c *Console) StageRunner(ctx context.Context) (Download, error) {
-	return c.runnerPackage(ctx, runnerpkg.Stage)
-}
-
-func (c *Console) runnerPackage(ctx context.Context, action func(context.Context, string, string, string) (string, error)) (Download, error) {
-	parent, err := c.chooseDirectory()
-	if err != nil || parent == "" {
-		return Download{}, err
-	}
-	path, err := action(ctx, parent, runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		return Download{}, err
-	}
-	return Download{Path: path, Version: runnerpkg.Version}, nil
 }
 
 func inventoryEndpoint(kind, scope, target string) (string, error) {

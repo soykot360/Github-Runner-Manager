@@ -416,6 +416,19 @@ func PlanControl(name, action string) ([]ReviewItem, error) {
 // ReconfigureRunner changes labels and group on GitHub, then the host settings
 // through the helper. Settings that need a new registration are refused first.
 func ReconfigureRunner(ctx context.Context, c *githubapi.Client, want Request, force bool, progress Progress) (*Record, error) {
+	rec, err := CheckReconfigure(want)
+	if err != nil {
+		return nil, err
+	}
+	if err := ReconfigureOnGitHub(ctx, c, rec, want); err != nil {
+		return nil, err
+	}
+	return ReconfigureHost(ctx, want, force, progress)
+}
+
+// CheckReconfigure returns the runner's current record when want changes only
+// what can change in place. It changes nothing.
+func CheckReconfigure(want Request) (*Record, error) {
 	rec, err := LoadRecord(want.Name)
 	if err != nil {
 		return nil, err
@@ -423,26 +436,38 @@ func ReconfigureRunner(ctx context.Context, c *githubapi.Client, want Request, f
 	if !reflect.DeepEqual(withMutable(want, rec.Request), rec.Request) {
 		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
-	if err := errors.Join(want.Validate(), rec.Request.Target.Supported()); err != nil {
-		return nil, err
+	return rec, errors.Join(want.Validate(), rec.Request.Target.Supported())
+}
+
+// ChangesGitHub reports whether want changes labels or the group, which need
+// an account.
+func ChangesGitHub(rec *Record, want Request) bool {
+	return !slices.Equal(want.Labels, rec.Request.Labels) || want.Group != rec.Request.Group
+}
+
+// ReconfigureOnGitHub changes the runner's labels and group on GitHub.
+func ReconfigureOnGitHub(ctx context.Context, c *githubapi.Client, rec *Record, want Request) error {
+	if !ChangesGitHub(rec, want) {
+		return nil
 	}
 	t := rec.Request.Target
-	if !slices.Equal(want.Labels, rec.Request.Labels) || want.Group != rec.Request.Group {
-		remote, err := FindRemote(ctx, c, t, want.Name)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Equal(want.Labels, rec.Request.Labels) {
-			if _, err := c.SetLabels(ctx, t.Scope, t.Name, RemoteID(remote), want.Labels); err != nil {
-				return nil, fmt.Errorf("changing labels on GitHub: %w", err)
-			}
-		}
-		if want.Group != rec.Request.Group {
-			if err := moveToGroup(ctx, c, t, want.Group, remote.ID); err != nil {
-				return nil, err
-			}
+	remote, err := FindRemote(ctx, c, t, want.Name)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(want.Labels, rec.Request.Labels) {
+		if _, err := c.SetLabels(ctx, t.Scope, t.Name, RemoteID(remote), want.Labels); err != nil {
+			return fmt.Errorf("changing labels on GitHub: %w", err)
 		}
 	}
+	if want.Group != rec.Request.Group {
+		return moveToGroup(ctx, c, t, want.Group, remote.ID)
+	}
+	return nil
+}
+
+// ReconfigureHost applies want on this computer through the helper.
+func ReconfigureHost(ctx context.Context, want Request, force bool, progress Progress) (*Record, error) {
 	return result(Call(ctx, HelperRequest{Op: "reconfigure", Request: &want, Force: force}, progress))
 }
 

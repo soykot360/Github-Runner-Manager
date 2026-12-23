@@ -37,7 +37,7 @@ ghrunner fleet export > fleet.json            # runner settings, under their ori
 ```
 
 The Desktop has the same under **Accounts → Local account data** and
-**Operations → Runners**.
+**Operations → Backup**.
 
 ### Clean up safely
 
@@ -59,8 +59,8 @@ its data is untouched by this one.
 
 ## From runners set up by hand
 
-`ghrunner runner adopt /path/to/actions-runner` (or **Operations → Runners →
-Adopt** in the Desktop) takes over a runner configured with `config.sh` or
+`ghrunner runner adopt /path/to/actions-runner` (or **Operations → Adopt a
+runner** in the Desktop) takes over a runner configured with `config.sh` or
 `config.cmd`. It keeps the GitHub registration, labels, group and history,
 installs a managed copy for a dedicated restricted account, removes the old
 service, and records everything in a journal so removal can undo it. With an
@@ -100,5 +100,4 @@ the current one and `ghrunner runner rollback NAME` returns to it.
 ## From hand-written JIT or ephemeral scripts
 
 `ghrunner runner add --jit ...` creates a runner that registers just in time
-for each job; `ghrunner runner jit NAME --jobs N` (or the runner's **Settings →
-Serve jobs just in time**) runs it under supervision with an account token kept in memory.
+for each job; `ghrunner runner jit NAME --jobs N` runs it under supervision with an account token kept in memory.

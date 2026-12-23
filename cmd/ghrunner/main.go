@@ -76,6 +76,7 @@ func command() *cobra.Command {
 		backupCommand(),
 		updateCommand(),
 		helperCommand(),
+		remoteCommand(),
 		&cobra.Command{
 			Use:   "runners SCOPE TARGET",
 			Short: "List repository or organization runners",

@@ -132,8 +132,16 @@ func (c *Console) AddRunner(ctx context.Context, req runners.Request, accountID,
 // reads each runner's GitHub state; failures are reported per runner.
 func (c *Console) LocalRunners(ctx context.Context, accountID string) ([]runners.Status, error) {
 	items, err := runners.Inventory()
-	if err != nil || accountID == "" {
+	if err != nil {
 		return items, err
+	}
+	return withGitHubState(ctx, items, accountID), nil
+}
+
+// withGitHubState adds what GitHub reports about each runner.
+func withGitHubState(ctx context.Context, items []runners.Status, accountID string) []runners.Status {
+	if accountID == "" {
+		return items
 	}
 	for i := range items {
 		t := items[i].Record.Request.Target
@@ -147,7 +155,7 @@ func (c *Console) LocalRunners(ctx context.Context, accountID string) ([]runners
 			items[i].Problem = strings.TrimSpace(items[i].Problem + " GitHub: " + err.Error())
 		}
 	}
-	return items, nil
+	return items
 }
 
 func (c *Console) ControlRunner(ctx context.Context, name, action string, force bool) error {
@@ -261,15 +269,6 @@ func (c *Console) RunnerJobs(ctx context.Context, accountID, repository, runner 
 func (c *Console) SetRunnerGroup(ctx context.Context, accountID, scope, target string, groupID, runnerID int64, member bool) error {
 	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
 		return struct{}{}, cl.SetGroupMembership(ctx, scope, target, groupID, runnerID, member)
-	})
-	return err
-}
-
-// SetGroupRepository lets a repository use an organization runner group with
-// selected-repository access, or removes it.
-func (c *Console) SetGroupRepository(ctx context.Context, accountID, org string, groupID int64, repository string, allowed bool) error {
-	_, err := remote(ctx, accountID, func(ctx context.Context, cl *githubapi.Client) (struct{}, error) {
-		return struct{}{}, cl.SetGroupRepository(ctx, org, groupID, repository, allowed)
 	})
 	return err
 }

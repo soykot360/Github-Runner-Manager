@@ -59,11 +59,8 @@ const screens: Record<string, Screen> = {
   'accounts-app': { open: async (page) => { await connect(page); await page.getByRole('button', { name: /Use a GitHub App/ }).click(); } },
   'accounts-menu': { open: async (page) => { await accounts(page); await menu(page, 'Actions for octo-operator'); } },
   'github-runners': { open: async (page) => { await openView(page, 'Runners on GitHub'); } },
-  'repositories': { open: async (page) => { await openView(page, 'Repositories'); } },
-  'organizations': { open: async (page) => { await openView(page, 'Organizations'); } },
-  'groups': { open: async (page) => { await openView(page, 'Runner groups'); } },
   'operations': { open: async (page) => { await openView(page, 'Operations'); } },
-  'packages': { open: async (page) => { await openView(page, 'Runner packages'); } },
+  'computers': { open: async (page) => { await openView(page, 'Computers'); } },
   'updates': { open: async (page) => { await openView(page, 'Application updates'); } },
 };
 

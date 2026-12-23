@@ -117,15 +117,13 @@ ghrunner account remove ID                # also deletes the secret; revoke the 
 
 ## Look around GitHub
 
-With an account connected, the **GitHub** pages of the Desktop show what it
-can see:
+With an account connected, you can list what it can see:
 
 | Desktop page | CLI |
 | --- | --- |
-| **Repositories** | `ghrunner repos` |
-| **Organizations** | `ghrunner orgs` |
+| The target list in **Runners on GitHub** and **Add runner** | `ghrunner repos`, `ghrunner orgs` |
 | **Runners on GitHub**: pick a repository or organization; select a runner for its details | `ghrunner runners repo OWNER/REPO`, `ghrunner runners org ORG`, `ghrunner runner inspect repo OWNER/REPO RUNNER_ID` |
-| **Runner groups** (organizations) | `ghrunner groups list org ORG` |
+| – | `ghrunner groups list org ORG` |
 
 ![Runners on GitHub for one repository](images/github-runners.png)
 

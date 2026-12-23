@@ -24,6 +24,10 @@ func (result Result) MatchesReviewedUpdate(version, source, digest string) bool 
 		digest != "" && digest == result.Artifact.SHA256
 }
 
+// Unattended is set when another computer runs this process over SSH: sudo must
+// not ask for a password, and the Desktop is not started again.
+var Unattended bool
+
 // Install reuses a checked release and downloads it into a private directory.
 // The platform adapter receives only bytes checked against the signed manifest.
 func Install(ctx context.Context, result Result, product string) (Result, error) {

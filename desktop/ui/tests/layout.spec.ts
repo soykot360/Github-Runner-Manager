@@ -1,6 +1,6 @@
 import { axe, test, expect, fixtures, layoutProblems, legacyAccount, legacyRunner, localRunners, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
-const views = ['Runners', 'Operations', 'Runners on GitHub', 'Repositories', 'Organizations', 'Runner groups', 'Accounts', 'Runner packages', 'Application updates'];
+const views = ['Runners', 'Operations', 'Runners on GitHub', 'Accounts', 'Computers', 'Application updates'];
 
 async function chooseAccount(page: import('@playwright/test').Page) {
   await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator' });
@@ -29,7 +29,6 @@ for (const scheme of ['light', 'dark'] as const) {
     for (const view of views) {
       await openView(page, view);
       await chooseAccount(page);
-      if (view === 'Repositories') await expect(page.getByRole('table')).toBeVisible();
       await axe(page, view);
     }
   });
@@ -130,18 +129,27 @@ test.describe('repository picker', () => {
   });
 });
 
-test('large tables paginate, filter and keep long names inside the window', async ({ app: page }) => {
+test('large tables paginate, filter and keep long names inside the window', async ({ page }) => {
+  const long = 'macos-arm64-build-runner-with-an-unusually-long-descriptive-hostname-01';
+  await mockBackend(page, { Inventory: ([, kind]) => kind === 'runners'
+    ? Array.from({ length: 60 }, (_, id) => ({ id, name: id === 40 ? long : 'runner-' + id, os: 'Linux', status: 'online', busy: false, labels: [{ name: 'self-hosted' }] }))
+    : [{ id: 1, full_name: longRepository, private: true }] });
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
-  await openView(page, 'Repositories');
+  await openView(page, 'Runners on GitHub');
   await chooseAccount(page);
+  await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runners' }).click();
   const table = page.getByRole('table');
   await expect(table.getByRole('row')).toHaveCount(26);
-  await page.getByRole('searchbox', { name: 'Filter repositories' }).fill('lifecycle');
+  await page.getByRole('searchbox', { name: 'Filter runners' }).fill('hostname');
   await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table.getByText(longRepository)).toBeVisible();
+  await expect(table.getByText(long)).toBeVisible();
   expect(await layoutProblems(page, 'light')).toEqual([]);
-  await withinViewport(page, '.cds--data-table-container');
+  const name = await table.getByText(long).boundingBox();
+  expect(name!.x + name!.width).toBeLessThanOrEqual(viewports.minimum.width);
 });
 
 test('runner details open in a dialog that fits the window and returns focus', async ({ app: page }) => {
@@ -300,7 +308,7 @@ for (const [name, viewport] of Object.entries({ 'default window at 200% zoom': {
 test('Back and Forward move between views', async ({ app: page }) => {
   await page.goto('/');
   await openView(page, 'Accounts');
-  await openView(page, 'Runner packages');
+  await openView(page, 'Computers');
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
   await page.goBack();

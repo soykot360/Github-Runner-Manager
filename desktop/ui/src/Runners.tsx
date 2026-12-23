@@ -6,10 +6,9 @@ import {
   TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
-import { accountLabel, api, legacyTarget, migrationGuide } from './backend';
+import { accountLabel, api, here, legacyTarget, migrationGuide } from './backend';
 import type {
   Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
-  ToolState,
 } from './backend';
 import { RunnerSettings } from './RunnerSettings';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, StepList, message, settingsURL, useProgress, type Resource } from './ui';
@@ -19,6 +18,9 @@ const tokenKinds = <ul className="plain-list">
   <li><strong>Removal token</strong>: only removes runners from the same place, also for one hour.</li>
   <li><strong>Saved account</strong>: requests those tokens for you and can also change labels, groups and remove runners on GitHub. It needs administrator-level runner permission.</li>
 </ul>;
+
+// Another computer never asks: it needs root or sudo without a password.
+const waiting = () => here() === 'this computer' ? 'Waiting for administrator authorization…' : `Working on ${here()}…`;
 
 type Wizard = 'target' | 'runner' | 'user' | 'access' | 'review' | 'progress';
 const wizardSteps: Wizard[] = ['target', 'runner', 'user', 'access', 'review'];
@@ -46,7 +48,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   const [labels, setLabels] = useState(initial?.labels?.join(', ') ?? '');
   const [group, setGroup] = useState(initial?.group ?? '');
   const [groups, setGroups] = useState<string[]>();
-  const [jit, setJit] = useState(initial?.jit ?? false);
+  const jit = initial?.jit ?? false; // set up with the ghrunner command; finishing its setup keeps the choice
   const [ephemeral, setEphemeral] = useState(initial?.ephemeral ?? false);
   const [disableUpdate, setDisableUpdate] = useState(initial?.disable_update ?? false);
   const [startAtBoot, setStartAtBoot] = useState(initial?.start_at_boot ?? true);
@@ -185,10 +187,10 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     onRequestClose={() => { if (!working) onClose(page === 'progress' && steps.length > 0); }}
     onRequestSubmit={submit}>
     <div className="stack">
-      {defaults && !defaults.supported && <InlineNotification kind="warning" lowContrast hideCloseButton title="Not available on this computer" subtitle={defaults.reason} />}
+      {defaults && !defaults.supported && <InlineNotification kind="warning" lowContrast hideCloseButton title={'Not available on ' + here()} subtitle={defaults.reason} />}
       {page === 'target' && <>
         <RadioButtonGroup legendText="Credential" name="credential" valueSelected={credential} orientation="vertical"
-          onChange={(value) => { setCredential(value as 'token' | 'account'); if (value === 'token' && !initial) setJit(false); }}>
+          onChange={(value) => setCredential(value as 'token' | 'account')}>
           <RadioButton id="credential-account" value="account" labelText="Use a saved account" disabled={!profiles.length}
             data-modal-primary-focus={credential === 'account' || undefined} />
           <RadioButton id="credential-token" value="token" labelText="Paste a registration token from GitHub (no account needed)" />
@@ -224,9 +226,6 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <Checkbox id="runner-update" labelText="Turn off the runner’s automatic updates" checked={disableUpdate} onChange={(_, { checked }) => setDisableUpdate(checked)}
             helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; use Change runner version from the runner’s Actions menu to update it.' : undefined} />
         </fieldset>
-        {(credential === 'account' || jit) && <Checkbox id="runner-jit" labelText="Use just-in-time registration"
-          checked={jit} disabled={Boolean(initial)} onChange={(_, { checked }) => setJit(checked)} />}
-        {jit && <p className="description">After setup, open the runner and use Settings to serve jobs. GitHub issues a fresh registration for each job.</p>}
       </>}
       {page === 'user' && info && <>
         <RadioButtonGroup legendText="Profile" name="runner-profile" valueSelected={profile} orientation="vertical"
@@ -236,7 +235,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
         </RadioButtonGroup>
         <p className="helper">{profile === 'restricted'
           ? 'Inbound: the runner user can’t sign in, and SSH and SFTP logins as it are refused. This is separate from the optional outbound port limit on the next page.'
-          : 'Inbound logins as the runner user follow this computer’s normal rules.'}{defaults?.os === 'darwin' ? ' On macOS the service runs as the user without a separate sandbox.' : ''}</p>
+          : 'Inbound logins as the runner user follow the computer’s normal rules.'}{defaults?.os === 'darwin' ? ' On macOS the service runs as the user without a separate sandbox.' : ''}</p>
         <RadioButtonGroup legendText="Run jobs as" name="runner-user" valueSelected={existing ? 'existing' : 'new'} orientation="vertical"
           onChange={(value) => { setExisting(value === 'existing'); setUser(''); }}>
           <RadioButton id="runner-user-new" value="new" labelText="A new dedicated user (recommended)" />
@@ -266,14 +265,14 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <p className="description">Links are resolved first. Your home folder itself, credential folders such as .ssh and .config, system folders and other people’s files can’t be granted. Parent folders get pass-through access only.</p>
         </fieldset>
         <Select id="runner-docker" labelText="Docker for jobs" value={docker} onChange={(event) => setDocker(event.target.value as typeof docker)}
-          helperText={docker === 'rootless' ? 'Docker’s own daemon running as the runner user. Containers can’t gain root on this computer; they run outside the service sandbox.'
+          helperText={docker === 'rootless' ? 'Docker’s own daemon running as the runner user. Containers can’t gain root on the computer; they run outside the service sandbox.'
             : docker === 'rootful' ? defaults?.docker.grant : defaults?.docker.rootless ? 'Off by default.' : defaults?.docker.rootless_reason}>
           <SelectItem value="none" text="No Docker" />
           <SelectItem value="rootless" text="Rootless Docker" disabled={defaults?.os !== 'linux'} />
           <SelectItem value="rootful" text="Rootful Docker (docker group)" disabled={profile === 'restricted' || !defaults?.docker.supported} />
         </Select>
         {docker === 'rootful' && <InlineNotification kind="warning" lowContrast hideCloseButton title="Administrator-equivalent access"
-          subtitle="Jobs that can use the root Docker socket can control this computer. This is outside the restricted profile; only use it for trusted workflows." />}
+          subtitle="Jobs that can use the root Docker socket can control the computer. This is outside the restricted profile; only use it for trusted workflows." />}
         <fieldset className="stack-tight"><legend className="cds--label">Outbound network</legend>
           <Checkbox id="runner-outbound" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={outbound} disabled={defaults?.os === 'darwin'}
             onChange={(_, { checked }) => setOutbound(checked)}
@@ -291,12 +290,12 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <PasswordInput id="runner-token" labelText="Registration token" autoComplete="off" value={token}
             onChange={(event) => setToken(event.target.value)} data-modal-primary-focus />
         </>}
-        <p className="description">Your computer asks for administrator authorization to make these changes.</p>
+        <p className="description">{here() === 'this computer' ? 'Your computer asks for administrator authorization to make these changes.' : `These changes are made on ${here()} over SSH, as root or with sudo.`}</p>
       </>}
       {page === 'progress' && <>
-        {steps.length === 0 && working && <InlineLoading description="Waiting for administrator authorization…" />}
+        {steps.length === 0 && working && <InlineLoading description={waiting()} />}
         <StepList steps={steps} label="Setup progress" />
-        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Open it and choose Settings to serve jobs.' : 'The runner is set up and connected to GitHub.'}</p>}
+        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Serve jobs with ghrunner runner jit.' : 'The runner is set up and connected to GitHub.'}</p>}
         {result && result !== 'done' && <p>{result === 'cancelled' ? 'Setup stopped.' : 'Setup stopped at the failed step.'} Steps already done are kept. Choose Retry to continue from where it stopped{needsToken ? ' (you’ll need a fresh registration token)' : ''}, or remove the runner to undo them.</p>}
       </>}
       {working && page !== 'progress' && <InlineLoading description="Checking…" />}
@@ -346,7 +345,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
     onRequestSubmit={() => done ? onClose(true, true) : void remove()}>
     <div className="stack">
       {!done && <>
-        <p>Removes the runner from this computer: its service stops and is uninstalled, the folder and Docker access setup added is revoked, and the runner files are deleted. To pause instead, close this and choose Stop or Don’t start at boot.</p>
+        <p>Removes the runner from {here()}: its service stops and is uninstalled, the folder and Docker access setup added is revoked, and the runner files are deleted. To pause instead, close this and choose Stop or Don’t start at boot.</p>
         {runner.service.busy && <InlineNotification kind="warning" lowContrast hideCloseButton title="A job is running" subtitle="Removing now cancels it." />}
         {runner.service.busy && <Checkbox id="remove-force" labelText="Remove anyway and cancel the job" checked={options.force} onChange={(_, { checked }) => setOptions({ ...options, force: checked })} />}
         <Checkbox id="remove-unregister" labelText="Also remove it from GitHub" disabled={!record.registered || legacy} checked={options.unregister}
@@ -372,7 +371,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
             <dd>{item.detail}{item.risk && <strong className="risk"> {item.risk}</strong>}</dd></div>)}
         </dl>}
       </>}
-      {working && steps.length === 0 && <InlineLoading description="Waiting for administrator authorization…" />}
+      {working && steps.length === 0 && <InlineLoading description={waiting()} />}
       <StepList steps={steps} label="Removal progress" />
       {done && <p role="status" className="feedback">Removed.</p>}
       <ErrorNotice error={error} title="Removal didn’t finish" />
@@ -416,7 +415,7 @@ function LogsView({ name }: { name: string }) {
   const [error, setError] = useState('');
   useEffect(() => { void api.runnerLogs(name).then(setText, (failure) => setError(message(failure))); }, [name]);
   return <>
-    {text === undefined && !error && <InlineLoading description="Waiting for administrator authorization…" />}
+    {text === undefined && !error && <InlineLoading description={waiting()} />}
     <ErrorNotice error={error} title="Couldn’t read logs" />
     {text !== undefined && <><p className="description">Recent service and runner diagnostics. Tokens are removed.</p><pre className="log-view" tabIndex={0}>{text || 'No log lines yet.'}</pre></>}
   </>;
@@ -540,7 +539,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
         <Checkbox id="control-force" labelText="Cancel the running job and continue" checked={force} disabled={busy}
           onChange={(_, { checked }) => setForce(checked)} />
       </>}
-      {busy && <InlineLoading description={verb === 'repair' ? 'Waiting for administrator authorization…' : 'Working…'} />}
+      {busy && <InlineLoading description={verb === 'repair' ? waiting() : 'Working…'} />}
       <ErrorNotice error={error} />
     </div>
   </Dialog>;
@@ -602,7 +601,7 @@ function githubState(runner: LocalRunner, profile: string) {
   return runner.github.busy ? <Tag size="sm" type="blue">Busy</Tag> : runner.github.status === 'online' ? <Tag size="sm" type="green">Online</Tag> : <Tag size="sm" type="gray">Offline</Tag>;
 }
 
-// One place for everything about a runner: its state, jobs, logs, access, tools and settings.
+// One place for everything about a runner: its state, jobs, logs, access and settings.
 function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
   runner: LocalRunner; refresh: ReactNode; others: string[]; account: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove') => void; onChanged: () => void;
 }) {
@@ -610,15 +609,10 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
   const r = record.request;
   const [tab, setTab] = useState(0);
   const [logs, setLogs] = useState(0); // reading logs asks for administrator authorization, so only on request
-  const [tools, setTools] = useState<ToolState>();
-  const [toolError, setToolError] = useState('');
-  useEffect(() => { void api.toolchainState().then(setTools, (failure) => setToolError(message(failure))); }, []);
-  const attached = tools?.attached?.filter((item) => item.runner === r.name) ?? [];
-  const pins = tools?.pins?.filter((item) => item.runner === r.name) ?? [];
   const legacy = legacyTarget(r.target);
   return <>
     {legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Registered on a target this version doesn’t manage"
-      subtitle="It keeps running and can be stopped, repaired or removed from this computer. Unregister it on that host’s runner settings page." />}
+      subtitle="It keeps running and can be stopped, repaired or removed here. Unregister it on that host’s runner settings page." />}
     {runner.problem && !legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Needs attention" subtitle={runner.problem} />}
     <div className="toolbar">
       {!record.registered && runner.problem && !legacy && <Button size="md" onClick={() => onAction('resume')}>Finish setup…</Button>}
@@ -629,7 +623,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
       {refresh}
     </div>
     <Tabs selectedIndex={tab} onChange={({ selectedIndex }) => setTab(selectedIndex)}><TabList aria-label="Runner details">
-      <Tab>Overview</Tab><Tab>Recent jobs</Tab><Tab>Logs</Tab><Tab>Access and security</Tab><Tab>Toolchains</Tab><Tab>Settings</Tab><Tab>Lifecycle</Tab>
+      <Tab>Overview</Tab><Tab>Recent jobs</Tab><Tab>Logs</Tab><Tab>Access and security</Tab><Tab>Settings</Tab><Tab>Lifecycle</Tab>
     </TabList><TabPanels>
       <TabPanel><dl className="details-list">
         <dt>Registered to</dt><dd>{r.target.scope === 'org' ? 'Organization ' : r.target.scope === 'repo' ? 'Repository ' : 'Enterprise '}{r.target.name}{legacy && ' on ' + r.target.host}</dd>
@@ -638,13 +632,13 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
         <dt>Labels</dt><dd>{github ? github.labels.map((label) => label.name).join(', ') : (['self-hosted', ...(r.labels ?? [])].join(', ') + ' (as saved here)')}</dd>
         {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
         <dt>Runner version</dt><dd>{record.runner_version ?? 'Unknown'}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
-        <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time' : 'Persistent'}</dd>
+        <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time: serve jobs with ghrunner runner jit' : 'Persistent'}</dd>
       </dl></TabPanel>
       <TabPanel>{tab === 1 && (r.target.scope !== 'repo' || legacy ? <p>GitHub lists recent jobs for repository runners only. This one serves {r.target.name}.</p>
         : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView key={account} runner={runner} account={account} />)}</TabPanel>
       <TabPanel><div className="stack">
         <div><Button size="sm" kind="tertiary" onClick={() => setLogs(logs + 1)}>{logs ? 'Read again' : 'Read logs'}</Button></div>
-        {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">Reading logs asks for administrator authorization.</p>}
+        {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">{here() === 'this computer' ? 'Reading logs asks for administrator authorization.' : 'Logs are read as an administrator.'}</p>}
       </div></TabPanel>
       <TabPanel><dl className="details-list">
         <dt>Operating-system user</dt><dd>{r.user}{record.user_created ? ' · created by setup' : ' · existed before setup'}{others.length ? ' · shared with ' + others.join(', ') : ''}</dd>
@@ -657,14 +651,6 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
           <dd><strong className={item.available && !item.enforced ? 'risk' : undefined}>{!item.available ? 'Not available' : item.enforced ? 'In force' : 'Not in force'}</strong> · {item.detail}</dd></div>)}
         {!record.controls?.length && <><dt>Security controls</dt><dd>Not checked yet. Repair the runner to check them.</dd></>}
       </dl></TabPanel>
-      <TabPanel>
-        <ErrorNotice error={toolError} title="Couldn’t read toolchains" />
-        {!tools && !toolError && <InlineLoading description="Reading toolchains…" />}
-        {tools && (attached.length || pins.length ? <dl className="details-list">
-          {attached.map((item) => <div key={item.tool} className="details-row"><dt>{item.tool}</dt><dd>{item.version} ({item.arch}) · {item.mode}{pins.find((pin) => pin.tool === item.tool) ? ' · pinned to ' + pins.find((pin) => pin.tool === item.tool)!.spec : ''}</dd></div>)}
-          {pins.filter((pin) => !attached.some((item) => item.tool === pin.tool)).map((pin) => <div key={pin.tool} className="details-row"><dt>{pin.tool}</dt><dd>Pinned to {pin.spec}, not attached yet</dd></div>)}
-        </dl> : <p>No toolchains are attached. Attach them in Operations → Toolchains.</p>)}
-      </TabPanel>
       <TabPanel><RunnerSettings runner={runner} profile={account} onChanged={onChanged} /></TabPanel>
       <TabPanel><div className="stack">
         <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
@@ -674,7 +660,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
           <Button size="sm" kind="ghost" disabled={!service.installed && !service.start_at_boot} onClick={() => onAction(service.start_at_boot ? 'disable' : 'enable')}>{service.start_at_boot ? 'Don’t start at boot…' : 'Start at boot…'}</Button>
           <Button size="sm" kind="ghost" disabled={!record.installed} onClick={() => onAction('update')}>Change runner version…</Button>
           {record.previous_runner_version && <Button size="sm" kind="ghost" onClick={() => onAction('rollback')}>Roll back to {record.previous_runner_version}…</Button>}
-          <Button size="sm" kind="danger--ghost" onClick={() => onAction('remove')}>Remove from this computer…</Button>
+          <Button size="sm" kind="danger--ghost" onClick={() => onAction('remove')}>{'Remove from ' + here() + '…'}</Button>
         </div>
       </div></TabPanel>
     </TabPanels></Tabs>
@@ -754,10 +740,10 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     {updated && <span className="cell-detail">Updated {updated.toLocaleTimeString()}</span>}
   </>;
   const messages = <>
-    <ErrorNotice error={error} title="Couldn’t read the runners on this computer" />
+    <ErrorNotice error={error} title={'Couldn’t read the runners on ' + here()} />
     {error && <div><Button size="md" kind="tertiary" onClick={reload}>Try again</Button></div>}
     {notice && <p role="status" className="feedback">{notice}</p>}
-    {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
+    {!items && !error && <InlineLoading description={'Reading runners on ' + here() + '…'} />}
   </>;
   const list = <>
     <div className="toolbar">
@@ -766,7 +752,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     </div>
     {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
     {messages}
-    {items && items.length === 0 && <EmptyState title="No runners on this computer yet">
+    {items && items.length === 0 && <EmptyState title={'No runners on ' + here() + ' yet'}>
       <p>A runner registers with a repository or organization on github.com and runs its jobs here, as a service under its own restricted user.</p>
       <ul className="plain-list">
         <li><strong>Add runner with a token</strong>: copy a one-hour registration token from the runner settings page on GitHub. No account is saved.</li>
@@ -777,7 +763,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
         {!profiles.length && <Button size="md" kind="tertiary" onClick={connect}>Connect GitHub account</Button>}
       </div>
     </EmptyState>}
-    {items && items.length > 0 && <TableContainer title="Runners on this computer" description={`${items.length} on this computer · ${items.filter((runner) => runner.service.running).length} running · ${items.filter((runner) => runner.problem).length} need attention`}>
+    {items && items.length > 0 && <TableContainer title={'Runners on ' + here()} description={`${items.length} on ${here()} · ${items.filter((runner) => runner.service.running).length} running · ${items.filter((runner) => runner.problem).length} need attention`}>
       <TableToolbar aria-label="runners table toolbar"><TableToolbarContent>
         <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => { setFilter(value ?? ''); setPage(1); }} />
         <MenuButton label={chosen.length ? `Change ${chosen.length} selected` : 'Change selected'} kind="ghost" size="sm" className="bulk-menu" menuAlignment="bottom-end" disabled={!chosen.length}>
@@ -843,12 +829,12 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
         onChange={(next) => { setPage(next.page); setPageSize(next.pageSize); }} />}
     </TableContainer>}
   </>;
-  return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on this computer'}>
+  return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on ' + here()}>
     {!name ? list : <>
       {messages}
       {runner ? <RunnerPage key={name} runner={runner} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} onChanged={reload}
         onAction={(kind) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'remove', runner })} />
-        : items && <EmptyState title="This runner isn’t on this computer">
+        : items && <EmptyState title={'This runner isn’t on ' + here()}>
           <p>It may have been removed.</p>
           <div className="toolbar"><Button size="md" kind="tertiary" onClick={() => open('')}>Show all runners</Button></div>
         </EmptyState>}

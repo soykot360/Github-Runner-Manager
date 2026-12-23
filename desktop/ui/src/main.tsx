@@ -6,7 +6,7 @@ import {
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag, TextInput, Theme,
 } from '@carbon/react';
-import { Add, Cloud, CloudDownload, Dashboard, Renew, Group, GroupObjects, ListBoxes, RepoSourceCode, UserMultiple } from '@carbon/icons-react';
+import { Add, Cloud, Dashboard, ListBoxes, Renew, ServerProxy, UserMultiple } from '@carbon/icons-react';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
 import '@ibm/plex-mono/css/ibm-plex-mono-default.min.css';
 import './app.scss';
@@ -16,32 +16,27 @@ import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { LocalRunners } from './Runners';
 import { Operations } from './Operations';
-import { accountLabel, api, legacyAccount, migrationGuide } from './backend';
-import type { Account, CLISession, InventoryItem, InventoryView, RunnerDetails, View } from './backend';
+import { Computers, storedComputers } from './Computers';
+import { accountLabel, api, here, legacyAccount, migrationGuide, selectComputer } from './backend';
+import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
 
-// The navigation is grouped by where a change lands: this computer, GitHub, or the app itself.
+// The navigation is grouped by where a change lands: the chosen computer, GitHub, or the app itself.
 const items = [
-  { id: 'local', group: 'This computer', title: 'Runners', icon: ListBoxes,
-    description: 'Runner services installed here: their state, permissions and lifecycle.' },
-  { id: 'operations', group: 'This computer', title: 'Operations', icon: Dashboard,
-    description: 'Health, adopting runners, toolchains, fleet files, workflows, roles and audit.' },
+  { id: 'local', group: 'Computer', title: 'Runners', icon: ListBoxes,
+    description: 'Runner services installed on this computer: their state, permissions and lifecycle.' },
+  { id: 'operations', group: 'Computer', title: 'Operations', icon: Dashboard,
+    description: 'Health, adopting a runner set up by hand, and runner state backups.' },
   { id: 'runners', group: 'GitHub', title: 'Runners on GitHub', icon: Cloud,
     description: 'Runners registered to a repository or organization, as GitHub reports them.' },
-  { id: 'repositories', group: 'GitHub', title: 'Repositories', icon: RepoSourceCode,
-    description: 'Repositories the current account can see.' },
-  { id: 'organizations', group: 'GitHub', title: 'Organizations', icon: Group,
-    description: 'Organizations the current account belongs to.' },
-  { id: 'groups', group: 'GitHub', title: 'Runner groups', icon: GroupObjects,
-    description: 'Organization runner groups and the repositories that may use them.' },
   { id: 'accounts', group: 'Settings', title: 'Accounts', icon: UserMultiple,
     description: 'GitHub credentials this app may use. Tokens and keys stay in the operating system vault.' },
-  { id: 'packages', group: 'Settings', title: 'Runner packages', icon: CloudDownload,
-    description: 'Official runner packages, verified against their pinned size and SHA-256 digest.' },
+  { id: 'computers', group: 'Settings', title: 'Computers', icon: ServerProxy,
+    description: 'Other computers whose runners you manage from here, over SSH.' },
   { id: 'updates', group: 'Settings', title: 'Application updates', icon: Renew,
     description: 'Signed releases of this application.' },
 ] as const;
-const groups = ['This computer', 'GitHub', 'Settings'] as const;
+const groups = ['Computer', 'GitHub', 'Settings'] as const;
 
 // #view, or #local/NAME for one runner's page.
 function viewFromHash(): View {
@@ -128,6 +123,15 @@ function App() {
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
+  const [computers, setComputers] = useState(storedComputers);
+  const [computer, setComputer] = useState('');
+  // Every view of a computer is mounted anew for the next one, so nothing from the last stays on screen.
+  function choose(address: string) {
+    selectComputer(address);
+    setComputer(address);
+    requestAddRunner(undefined);
+    if (runner) navigate('local');
+  }
   const [connectRequest, requestConnect] = useState(0);
   const [version, setVersion] = useState('');
   const [profiles, setProfiles] = useState<Account[]>([]);
@@ -174,6 +178,11 @@ function App() {
       <Theme theme="g100" as="header" className="topbar">
         <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
         <div className="topbar-actions">
+          {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer}
+            title={computer || undefined} onChange={(event) => choose(event.target.value)}>
+            <SelectItem value="" text="This computer" />
+            {computers.map((address) => <SelectItem key={address} value={address} text={address} />)}
+          </Select>}
           {usable.length > 0 && <Select id="profile" className="account-switcher" size="sm" inline labelText="GitHub account" value={profile}
             title={usable.some((account) => account.id === profile) ? switcherLabel(usable.find((account) => account.id === profile)!) : undefined}
             onChange={(event) => setProfile(event.target.value)}>
@@ -199,7 +208,7 @@ function App() {
       </Dialog>}
       <nav className="navigation" aria-label="Workspace">
         {groups.map((group) => <div key={group} className="nav-group" role="group" aria-labelledby={'nav-' + group}>
-          <span id={'nav-' + group} className="nav-group__label">{group}</span>
+          <span id={'nav-' + group} className="nav-group__label">{group !== 'Computer' ? group : computer || 'This computer'}</span>
           {items.filter((item) => item.group === group).map(({id, title, icon: Icon}) => (
             <button key={id} type="button" title={title} aria-current={id === view ? 'page' : undefined} onClick={() => open(id)}>
               <Icon size={16} aria-hidden="true" /><span className="nav-label">{title}</span>
@@ -212,7 +221,7 @@ function App() {
         <header className="page-header">
           {runner && <Breadcrumb noTrailingSlash><BreadcrumbItem href="#local">Runners</BreadcrumbItem></Breadcrumb>}
           <h1 tabIndex={-1}>{runner || page.title}</h1>
-          {!runner && <p className="description">{page.description}</p>}
+          {!runner && <p className="description">{view === 'local' ? page.description.replace('this computer', here()) : page.description}</p>}
           {view === 'runners' && <div className="toolbar">
             <Button size="md" onClick={() => showAddRunner('default')}>Add runner</Button>
           </div>}
@@ -222,11 +231,11 @@ function App() {
         {view === 'updates' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} current={profile} loading={loading} available={!error} reload={loadProfiles} connectRequest={connectRequest}
             select={(id) => setProfile(id)} addRunner={addWithToken} />
-        ) : view === 'packages' ? <Packages />
-          : view === 'operations' ? <Operations profiles={usable} profile={profile} />
-          : view === 'local' ? <LocalRunners profiles={usable} profile={profile} addRequest={addRunner} connect={connect}
+        ) : view === 'computers' ? <Computers computers={computers} current={computer} change={setComputers} choose={choose} />
+          : view === 'operations' ? <Operations key={computer} profiles={usable} profile={profile} />
+          : view === 'local' ? <LocalRunners key={computer} profiles={usable} profile={profile} addRequest={addRunner} connect={connect}
             name={runner} open={(name) => navigate('local', name)} />
-          : profile ? <Inventory key={view + ':' + profile} view={view} profile={profile} />
+          : profile ? <Inventory key={profile} profile={profile} />
           : <EmptyState title="Choose an account">
             <p>{usable.length ? 'Choose the GitHub account to use in the bar at the top of the window.' : 'Connect a GitHub account in Accounts to see what it can access on GitHub.'}</p>
             {!usable.length && <div className="toolbar">
@@ -241,9 +250,8 @@ function App() {
 
 type AccountAction = { kind: 'connect' | 'add' | 'gh' | 'browser' | 'app' } | { kind: 'rotate' | 'remove' | 'rotate-app'; account: Account };
 
-function ProfileBackup({ reload, disabled, check }: { reload: () => Promise<void>; disabled: boolean; check: () => void }) {
+function ProfileBackup({ reload, disabled }: { reload: () => Promise<void>; disabled: boolean }) {
   const [mode, setMode] = useState<'create' | 'restore'>();
-  const [rotating, setRotating] = useState(false);
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -257,20 +265,6 @@ function ProfileBackup({ reload, disabled, check }: { reload: () => Promise<void
     setMode(undefined);
     setPassphrase('');
     setConfirm('');
-  }
-  async function rotateKey() {
-    setRotating(false);
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      await api.rotateDatabaseKey();
-      setNotice('The account database now uses a new encryption key.');
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setBusy(false);
-    }
   }
   async function submit() {
     if (!mode || !ready || busy) return;
@@ -299,16 +293,10 @@ function ProfileBackup({ reload, disabled, check }: { reload: () => Promise<void
       <div className="toolbar">
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('create')}>Back up profiles</Button>
         <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setMode('restore')}>Restore profiles</Button>
-        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={check}>Check local database</Button>
-        <Button size="md" kind="ghost" disabled={disabled || busy} onClick={() => setRotating(true)}>Rotate database key</Button>
         {busy && <InlineLoading description="Updating encrypted profile data…" />}
       </div>
       <ErrorNotice error={error} />
       {notice && <p role="status" className="feedback">{notice}</p>}
-      {rotating && <Dialog size="sm" modalHeading="Rotate database key" primaryButtonText="Rotate key"
-        secondaryButtonText="Cancel" onRequestClose={() => setRotating(false)} onRequestSubmit={() => void rotateKey()}>
-        <p>The local account database is re-encrypted with a new random key, and the key in the operating system vault is replaced. GitHub tokens are not changed. Existing backups keep working: they use their own passphrase.</p>
-      </Dialog>}
       {mode && <Dialog size="sm" modalHeading={label} primaryButtonText="Choose file"
         secondaryButtonText="Cancel" primaryButtonDisabled={!ready}
         onRequestClose={dismiss} onRequestSubmit={() => void submit()}>
@@ -461,21 +449,6 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
     }
   }
 
-  async function checkDatabase() {
-    setBusy(true);
-    setError('');
-    setFailed(undefined);
-    setFeedback('');
-    try {
-      await api.checkDatabase();
-      setFeedback('Encrypted database page and structure checks passed');
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const reconnect = (account: Account) => setAction(account.method === 'app' ? {kind: 'rotate-app', account}
     : account.method === 'gh' ? {kind: 'connect'} : account.method === 'device' ? {kind: 'browser'} : {kind: 'rotate', account});
   const verb = action?.kind === 'gh' ? 'Connect GitHub CLI account' : action?.kind === 'rotate' ? 'Replace token'
@@ -552,7 +525,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
       ))}
       <h2 className="section-heading">Local account data</h2>
       <p className="description">Profiles live in an encrypted local database whose key is in the operating system vault. Backups hold account identifiers and logins, never tokens.</p>
-      <ProfileBackup reload={reload} disabled={loading || busy || !available} check={() => void checkDatabase()} />
+      <ProfileBackup reload={reload} disabled={loading || busy || !available} />
       {renaming && <Dialog size="sm" modalHeading={'Rename ' + renaming.login} primaryButtonText="Save name" secondaryButtonText="Cancel"
         primaryButtonDisabled={busy} onRequestClose={() => !busy && setRenaming(undefined)}
         onRequestSubmit={() => void saveProfilePreference(() => api.rename(renaming.id, displayName), 'Profile name saved')}>
@@ -638,53 +611,25 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
   );
 }
 
-const columns = {
-  repositories: [{ key: 'name', header: 'Repository' }, { key: 'detail', header: 'Visibility' }],
-  organizations: [{ key: 'name', header: 'Organization' }, { key: 'detail', header: 'GitHub ID' }],
-  groups: [
-    { key: 'name', header: 'Runner group' }, { key: 'detail', header: 'Visibility' },
-    { key: 'activity', header: 'Public repositories' }, { key: 'provenance', header: 'Source' },
-  ],
-  runners: [
-    { key: 'name', header: 'Runner' }, { key: 'os', header: 'OS' },
-    { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'labels', header: 'Labels' },
-  ],
-};
+const columns = [
+  { key: 'name', header: 'Runner' }, { key: 'os', header: 'OS' },
+  { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'labels', header: 'Labels' },
+];
 
-function row(item: InventoryItem, view: InventoryView) {
-  const id = String(item.id);
-  switch (view) {
-    case 'repositories':
-      return { id, name: item.full_name ?? id, detail: item.private ? 'Private' : 'Public' };
-    case 'organizations':
-      return { id, name: item.login ?? id, detail: id };
-    case 'groups':
-      return {
-        id, name: item.name ?? id, detail: item.visibility ?? 'Unknown',
-        activity: item.allows_public_repositories ? 'Allowed' : 'Disallowed',
-        provenance: item.inherited ? 'Inherited' : item.default ? 'Default' : 'Custom',
-      };
-    case 'runners':
-      return {
-        id, name: item.name ?? id, os: item.os ?? 'Unknown',
-        detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–',
-        labels: (item.labels ?? []).map((label) => label.name).join(', '),
-      };
-  }
-}
+const row = (item: InventoryItem) => ({
+  id: String(item.id), name: item.name ?? String(item.id), os: item.os ?? 'Unknown',
+  detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–',
+  labels: (item.labels ?? []).map((label) => label.name).join(', '),
+});
 
-const nouns: Record<InventoryView, string> = { repositories: 'repositories', organizations: 'organizations', runners: 'runners', groups: 'runner groups' };
-
-function Inventory({ view, profile }: { view: InventoryView; profile: string }) {
-  const requiresTarget = view === 'runners' || view === 'groups';
-  const [scope, setScope] = useState(view === 'groups' ? 'org' : 'repo');
+function Inventory({ profile }: { profile: string }) {
+  const [scope, setScope] = useState('repo');
   const [target, setTarget] = useState('');
   const [query, setQuery] = useState({ scope: '', target: '', request: 0 });
   const [records, setRecords] = useState<InventoryItem[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState('');
   const [runnerID, setRunnerID] = useState('');
-  const [group, setGroup] = useState<InventoryItem>();
   const [choices, setChoices] = useState<Resource[]>([]);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryFailure, setDiscoveryFailure] = useState(false);
@@ -694,7 +639,7 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
   const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
-    if (!requiresTarget || manual) return;
+    if (manual) return;
     let current = true;
     setChoices([]);
     setDiscovering(true);
@@ -710,14 +655,14 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
       () => { if (current) setDiscoveryFailure(true); },
     ).finally(() => { if (current) setDiscovering(false); });
     return () => { current = false; };
-  }, [requiresTarget, scope, profile, manual]);
+  }, [scope, profile, manual]);
 
   useEffect(() => {
-    if (requiresTarget && !query.target) return;
+    if (!query.target) return;
     let active = true;
     setStatus('loading');
     setError('');
-    api.inventory(profile, view, query.scope, query.target).then(
+    api.inventory(profile, 'runners', query.scope, query.target).then(
       (result) => {
         if (!active) return;
         setRecords(result);
@@ -731,16 +676,14 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
       },
     );
     return () => { active = false; };
-  }, [profile, query, view, requiresTarget]);
+  }, [profile, query]);
 
-  const rows = records.map((item) => row(item, view));
+  const rows = records.map(row);
   const scopeTarget = scope === 'repo' ? 'Owner/repository' : 'Organization login';
-  const resource = nouns[view];
   const refresh = () => setQuery({ ...query, request: query.request + 1 });
   return (
     <section className="stack" aria-label="Results">
-      {requiresTarget && (
-        <form className="stack" aria-label={'Choose where to list ' + resource} onSubmit={(event) => {
+        <form className="stack" aria-label="Choose where to list runners" onSubmit={(event) => {
           event.preventDefault();
           // The button stays enabled while loading so keyboard focus stays on it; repeat submits are ignored.
           if (status === 'loading') return;
@@ -769,7 +712,7 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
               setTargetError('');
               setTarget('');
             }}>
-              {view !== 'groups' && <SelectItem value="repo" text="Repository" />}
+              <SelectItem value="repo" text="Repository" />
               <SelectItem value="org" text="Organization" />
             </Select>
           </div>
@@ -785,40 +728,38 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
           </div>
           </div>
           <div className="toolbar">
-            <Button size="md" disabled={!target.trim()} type="submit">List {resource}</Button>
+            <Button size="md" disabled={!target.trim()} type="submit">List runners</Button>
             <Button size="md" kind="ghost" onClick={() => { setManual(!manual); setTarget(''); setTargetError(''); }}>
               {manual ? 'Search my resources' : 'Enter target manually'}
             </Button>
           </div>
         </form>
-      )}
       {discoveryFailure && !manual && <InlineNotification kind="warning" lowContrast hideCloseButton
         title="Your resources couldn’t be listed" subtitle="GitHub didn’t return them for this account. Choose Enter target manually to continue." />}
-      {status === 'idle' && requiresTarget && <EmptyState title="Choose a target">
-        <p>Pick a scope and a target above, then choose List {resource}.</p>
+      {status === 'idle' && <EmptyState title="Choose a target">
+        <p>Pick a scope and a target above, then choose List runners.</p>
       </EmptyState>}
-      <ErrorNotice error={error} title={'Couldn’t list ' + resource} />
+      <ErrorNotice error={error} title="Couldn’t list runners" />
       {status === 'loading' && <InlineLoading description="Retrieving GitHub inventory…" />}
       {status === 'error' && <div><Button size="md" kind="tertiary" onClick={refresh}>Try again</Button></div>}
-      {status === 'ready' && (records.length === 0 ? <EmptyState title={'No ' + resource + ' found'}>
-        <p>{query.target ? `GitHub returned no ${resource} for ${query.target}.` : `This account can’t see any ${resource}.`}{view === 'runners' && ' Add one from Runners on this computer.'}</p>
+      {status === 'ready' && (records.length === 0 ? <EmptyState title="No runners found">
+        <p>{`GitHub returned no runners for ${query.target}. Add one from Runners.`}</p>
         <div><Button size="md" kind="tertiary" onClick={refresh}>Refresh</Button></div>
       </EmptyState> : (
-        <DataTable rows={rows} headers={columns[view]} isSortable size="md">
+        <DataTable rows={rows} headers={columns} isSortable size="md">
           {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, onInputChange }) => {
             const lastPage = Math.max(1, Math.ceil(visible.length / pageSize));
             const current = Math.min(page, lastPage);
-            return <TableContainer title={query.target ? query.target : 'Your ' + resource}
-              description={view === 'runners' ? `${records.length} runners · ${records.filter(record => record.status === 'online').length} online · ${records.filter(record => record.status === 'offline').length} offline · ${records.filter(record => record.busy).length} busy`
-                : `${records.length.toLocaleString()} ${resource}, live from GitHub`}>
-              <TableToolbar {...getToolbarProps()} aria-label={resource + ' table toolbar'}>
+            return <TableContainer title={query.target}
+              description={`${records.length} runners · ${records.filter(record => record.status === 'online').length} online · ${records.filter(record => record.status === 'offline').length} offline · ${records.filter(record => record.busy).length} busy`}>
+              <TableToolbar {...getToolbarProps()} aria-label="runners table toolbar">
                 <TableToolbarContent>
-                  <TableToolbarSearch persistent labelText={'Filter ' + resource} placeholder={'Filter ' + resource}
+                  <TableToolbarSearch persistent labelText="Filter runners" placeholder="Filter runners"
                     onChange={(event, value) => { if (event && typeof event !== 'string') onInputChange(event as ChangeEvent<HTMLInputElement>, value); setPage(1); }} />
                   <Button kind="ghost" renderIcon={Renew} onClick={refresh}>Refresh</Button>
                 </TableToolbarContent>
               </TableToolbar>
-              <Table {...getTableProps()} aria-label={resource}>
+              <Table {...getTableProps()} aria-label="runners">
                 <TableHead><TableRow>
                   {headers.map((header) => {
                     const { key, ...props } = getHeaderProps({header});
@@ -826,14 +767,12 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
                   })}
                 </TableRow></TableHead>
                 <TableBody>
-                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No {resource} match the filter.</TableCell></TableRow>}
+                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No runners match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
                     {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : 'short-cell'}>
-                      {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
+                      {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
-                        : view === 'groups' && cell.info.header === 'name'
-                          ? <button type="button" className="link-button" onClick={() => setGroup(records.find((item) => String(item.id) === record.id))}>{cell.value}</button>
-                          : cell.value}
+                        : cell.value}
                     </TableCell>)}
                   </TableRow>)}
                 </TableBody>
@@ -846,50 +785,8 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
       ))}
       {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
         runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
-      {group && <GroupAccess profile={profile} scope={query.scope} target={query.target} group={group} onClose={() => setGroup(undefined)} />}
     </section>
   );
-}
-
-function GroupAccess({ profile, scope, target, group, onClose }: {
-  profile: string; scope: string; target: string; group: InventoryItem; onClose: () => void;
-}) {
-  const [repository, setRepository] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const selectable = scope === 'org' && group.visibility === 'selected';
-  async function change(allowed: boolean) {
-    setBusy(true);
-    setError('');
-    setFeedback('');
-    try {
-      await api.setGroupRepository(profile, target, group.id, repository.trim(), allowed);
-      setFeedback(`${repository.trim()} ${allowed ? 'can now use' : 'can no longer use'} ${group.name ?? 'this group'}.`);
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <Dialog passiveModal size="sm" modalHeading={group.name ?? 'Runner group'} modalLabel={target} onRequestClose={onClose}>
-    <div className="stack">
-      <dl className="details-list">
-        <dt>Repository access</dt><dd>{group.visibility === 'all' ? 'All repositories' : group.visibility === 'selected' ? 'Selected repositories' : group.visibility ?? 'Unknown'}</dd>
-        <dt>Public repositories</dt><dd>{group.allows_public_repositories ? 'Allowed' : 'Not allowed'}</dd>
-      </dl>
-      {selectable ? <>
-        <TextInput id="group-repository" labelText="Repository (owner/name)" value={repository} onChange={(event) => setRepository(event.target.value)} />
-        <div className="toolbar">
-          <Button size="sm" disabled={busy || !repository.trim()} onClick={() => void change(true)}>Allow repository</Button>
-          <Button size="sm" kind="ghost" disabled={busy || !repository.trim()} onClick={() => void change(false)}>Remove repository</Button>
-        </div>
-      </> : <p className="description">Repository access can be edited for groups limited to selected repositories. Move runners into this group from a runner’s details.</p>}
-      {busy && <InlineLoading description="Updating the group…" />}
-      <ErrorNotice error={error} />
-      {feedback && <p role="status" className="feedback">{feedback}</p>}
-    </div>
-  </Dialog>;
 }
 
 function RunnerInspection({profile, scope, target, runnerID, onClose}: {
@@ -961,7 +858,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
         <p>{`Delete ${details.name} (runner ID ${runnerID}) from ${scope === 'org' ? 'organization' : 'repository'} ${target} on GitHub? This only unregisters it: nothing changes on the computer that runs it.`}</p>
         <ul className="plain-list">
           <li>GitHub stops sending it jobs at once; a running job is cancelled.</li>
-          <li>Its service, user and files stay; the service keeps failing until it is removed there. For a runner on this computer, use Remove in Runners on this computer instead.</li>
+          <li>Its service, user and files stay; the service keeps failing until it is removed there. For a runner on a computer you manage here, use Remove in Runners instead.</li>
         </ul>
         <div className="toolbar">
           <Button size="sm" kind="danger" disabled={busy} onClick={() => void act('Deleted', () => api.deleteRemoteRunner(profile, scope, target, runnerID), true)}>Delete runner</Button>
@@ -971,40 +868,6 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
       {busy && <InlineLoading description="Updating GitHub…" />}
       {feedback && <p role="status" className="feedback">{feedback}</p>}
     </Dialog>
-  );
-}
-
-function Packages() {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [download, setDownload] = useState<{path: string; version: string}>();
-
-  async function fetchArchive(stage: boolean) {
-    setLoading(true);
-    setError('');
-    setDownload(undefined);
-    try {
-      const result = await (stage ? api.stage() : api.download());
-      if (result.path) setDownload(result);
-    } catch (failure) {
-      setError(message(failure));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <>
-      <p className="description">Download the official runner package for this machine.</p>
-      <div className="toolbar">
-        <Button size="md" disabled={loading} renderIcon={CloudDownload} onClick={() => void fetchArchive(false)}>Download archive</Button>
-        <Button size="md" disabled={loading} kind="secondary" onClick={() => void fetchArchive(true)}>Prepare directory</Button>
-        {loading && <InlineLoading description="Preparing runner archive…" />}
-      </div>
-      <p className="description">Preparing a directory extracts the executable files and skips the bundled Node tool symlinks.</p>
-      <ErrorNotice error={error} />
-      {download && <p role="status" className="feedback">Verified runner {download.version}<br /><code>{download.path}</code></p>}
-    </>
   );
 }
 

@@ -9,8 +9,10 @@ side, so you can follow it with whichever you have.
 
 ## Pick your tool
 
-All three do the same work and share the same accounts and records. Use
-whichever fits the computer you are on.
+All three share the same accounts and records. The Desktop covers everyday
+work, here and on [other computers over SSH](4-operate.md#other-computers); the terminal manager and
+CLI also have toolchains, fleet files, workflow runs, roles, the audit trail,
+runner groups and just-in-time runners.
 
 | | Desktop app | Terminal manager | CLI |
 | --- | --- | --- | --- |

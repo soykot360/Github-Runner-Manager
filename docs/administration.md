@@ -42,8 +42,8 @@ before attempting recovery from a portable backup. Use
 
 ## Runner packages
 
-The **Runner packages** view and `ghrunner runner package stage` command
-download and extract a pinned official runner. Keep the staging directory
+The `ghrunner runner package stage` command downloads and extracts a pinned
+official runner. Keep the staging directory
 within a user-controlled location. Runner provisioning, service management,
 and workspace ACL configuration remain outside the preview. Use a disposable
 host for running jobs and follow GitHub's account and repository access
