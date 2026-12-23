@@ -4,6 +4,8 @@
 
 - Give another computer a name of your choice with **Rename…** under
   **Computers**.
+- Install GitHub Runner Manager on another Ubuntu computer from **Computers**,
+  as the command-line tool or the desktop app, when it is not there yet.
 - Import computers from your SSH configuration (`~/.ssh/config`).
 - Install verified updates from Desktop and with `ghrunner update install`,
   without a manual installation step. Replacements that fail are rolled back,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Button, Checkbox, CheckboxGroup, InlineLoading, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
+  Button, Checkbox, CheckboxGroup, InlineLoading, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
 } from '@carbon/react';
 import { Add } from '@carbon/icons-react';
 import { api } from './backend';
@@ -22,6 +22,9 @@ export function storedComputers(): string[] {
 export function storeComputers(computers: string[]) {
   try { localStorage.setItem(key, JSON.stringify(computers)); } catch { /* the list stays for this session */ }
 }
+
+// What the backend says about a computer without the app (connectionError in remote.go).
+const notInstalled = 'does not have GitHub Runner Manager';
 
 const nameKey = 'grm.computer-names';
 
@@ -50,6 +53,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<{ address: string; found: UpdateResult }>();
   const [renaming, setRenaming] = useState<{ address: string; name: string }>();
+  const [missing, setMissing] = useState<{ address: string; add: boolean; product: 'cli' | 'desktop' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
@@ -64,9 +68,30 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       setBusy('');
     }
   }
+  function addToList(target: string) {
+    change((list) => list.includes(target) ? list : [...list, target]);
+    setAddress('');
+  }
+  function installMissing() {
+    if (!missing) return;
+    const { address: target, add, product } = missing;
+    setMissing(undefined);
+    void run(`Installing GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
+      const version = await api.installOnComputer(target, product);
+      if (add) addToList(target);
+      setNotice(`Installed GitHub Runner Manager ${version} on ${nameOf(target)}${add ? ' and added it' : ''}.`);
+    });
+  }
   const check = (target: string, add: boolean) => run(`Connecting to ${nameOf(target)}…`, async () => {
-    const version = await api.checkComputer(target);
-    if (add) { change((list) => list.includes(target) ? list : [...list, target]); setAddress(''); }
+    let version: string;
+    try {
+      version = await api.checkComputer(target);
+    } catch (failure) {
+      if (!message(failure).includes(notInstalled)) throw failure;
+      setMissing({ address: target, add, product: 'cli' });
+      return;
+    }
+    if (add) addToList(target);
     setNotice(`${add ? 'Added' : 'Connected to'} ${nameOf(target)}. It runs GitHub Runner Manager ${version}.`);
   });
   // Only names are read, and nothing connects until a computer is used.
@@ -137,7 +162,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     </TableContainer>
     <h2 className="section-heading">What the other computer needs</h2>
     <ul className="plain-list">
-      <li>Linux or macOS with GitHub Runner Manager installed: the <code>ghrunner</code> command or the desktop app, in the same version as here. After that, update it with Update app.</li>
+      <li>Linux or macOS with GitHub Runner Manager in the same version as here. On Ubuntu 24.04 and 26.04 it is installed from here if it is missing; on other systems install the <code>ghrunner</code> command or the desktop app there yourself. After that, update it with Update app.</li>
       <li>SSH sign-in with a key, so <code>ssh</code> with this address works in a terminal without asking anything.</li>
       <li>Root, or an account that can run <code>sudo</code> without a password, to change runners. Without it you can only look.</li>
     </ul>
@@ -148,6 +173,18 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       <TextInput id="computer-name" labelText="Name" maxLength={40} value={renaming.name} placeholder={renaming.address}
         helperText={`Shown only in this app. Leave empty to show the address, ${renaming.address}.`} invalid={nameTaken} invalidText="Another computer already uses this name."
         onChange={(event) => setRenaming({ ...renaming, name: event.target.value })} data-modal-primary-focus />
+    </Dialog>}
+    {visible && missing && <Dialog size="sm" modalHeading={'Install GitHub Runner Manager on ' + nameOf(missing.address)} primaryButtonText="Install" secondaryButtonText="Cancel"
+      onRequestClose={() => setMissing(undefined)} onRequestSubmit={installMissing}>
+      <div className="stack">
+        <p>The SSH connection works, but the app is not installed there yet. Choose what to install:</p>
+        <RadioButtonGroup legendText="Install" name="install-product" valueSelected={missing.product} orientation="vertical"
+          onChange={(value) => setMissing({ ...missing, product: value as 'cli' | 'desktop' })}>
+          <RadioButton id="install-cli" value="cli" labelText="Command-line tool, for servers" data-modal-primary-focus />
+          <RadioButton id="install-desktop" value="desktop" labelText="Desktop app, for computers with a screen" />
+        </RadioButtonGroup>
+        <p className="helper">For Ubuntu 24.04 and 26.04. The release is verified on this computer, sent over SSH and installed with APT, as root or with sudo without a password. You can manage its runners from here with either one.</p>
+      </div>
     </Dialog>}
     {visible && found && <Dialog size="sm" hasScrollingContent={found.all.length > 8} modalHeading="Import from SSH configuration" primaryButtonText="Add selected" secondaryButtonText="Cancel"
       primaryButtonDisabled={!found.chosen.length} onRequestClose={() => setFound(undefined)} onRequestSubmit={importFound}>

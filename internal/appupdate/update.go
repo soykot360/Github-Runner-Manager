@@ -419,6 +419,16 @@ func VerifyPackage(ctx context.Context, current, channel, product, path string) 
 	if tag == "" || (channel == "stable" && semver.Prerelease(tag) != "") {
 		return Result{}, errors.New("select a package for this system, product and release channel")
 	}
+	result, err := publishedPackage(ctx, tag, channel, name, platformKey(runtime.GOOS, runtime.GOARCH))
+	if err != nil {
+		return Result{}, err
+	}
+	result.Current = current
+	return VerifyFile(result, path)
+}
+
+// publishedPackage authenticates one package of the release with this tag.
+func publishedPackage(ctx context.Context, tag, channel, name, platform string) (Result, error) {
 	client := httpClient()
 	var item release
 	err := apiJSON(ctx, client, "/releases/tags/"+tag, &item)
@@ -431,20 +441,51 @@ func VerifyPackage(ctx context.Context, current, channel, product, path string) 
 	if item.Tag != tag || len(eligible([]release{item}, "", channel)) != 1 {
 		return Result{}, errors.New("package must belong to a published, immutable release")
 	}
-	asset, commit, err := authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+	asset, commit, err := authenticate(ctx, client, item, name, platform)
 	if errors.Is(err, errRateLimited) && !item.publicWeb {
 		item, err = loadPublicRelease(ctx, client, release{Tag: tag, Published: item.Published})
 		if err == nil {
-			asset, commit, err = authenticate(ctx, client, item, name, platformKey(runtime.GOOS, runtime.GOARCH))
+			asset, commit, err = authenticate(ctx, client, item, name, platform)
 		}
 	}
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Current: current, Channel: channel, Status: "verified", Checked: time.Now().UTC(),
+	return Result{Channel: channel, Status: "verified", Checked: time.Now().UTC(),
 		Version: strings.TrimPrefix(tag, "v"), Source: commit, Published: item.Published, Artifact: &asset,
-		ReleaseURL: repositoryURL + "/releases/tag/" + tag}
-	return VerifyFile(result, path)
+		ReleaseURL: repositoryURL + "/releases/tag/" + tag}, nil
+}
+
+// DownloadForUbuntu saves the verified package of this exact version for
+// another computer, which runs the given Ubuntu release, into directory.
+func DownloadForUbuntu(ctx context.Context, version, product, ubuntu, arch, directory string) (Result, error) {
+	name, platform := ubuntuPackage(version, product, ubuntu, arch)
+	if name == "" {
+		return Result{}, fmt.Errorf("there is no package for Ubuntu %s on %s", ubuntu, arch)
+	}
+	if !tagPattern.MatchString("v" + version) {
+		return Result{}, errors.New("only a released version of this app can be installed on another computer")
+	}
+	checked, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	result, err := publishedPackage(checked, "v"+version, "beta", name, platform)
+	if err != nil {
+		return Result{}, err
+	}
+	return Download(ctx, result, directory)
+}
+
+func ubuntuPackage(version, product, ubuntu, arch string) (name, platform string) {
+	series := map[string]string{"24.04": "ubuntu2404_", "26.04": ""}
+	tag, ok := series[ubuntu]
+	if !ok || product != "cli" && product != "desktop" || arch != "amd64" && arch != "arm64" {
+		return "", ""
+	}
+	platform = "linux_" + arch
+	if tag != "" {
+		platform = tag + arch
+	}
+	return "ghrunner-" + product + "_" + version + "_" + tag + arch + ".deb", platform
 }
 
 func Download(ctx context.Context, result Result, directory string) (Result, error) {

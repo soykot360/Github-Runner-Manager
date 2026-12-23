@@ -228,6 +228,38 @@ test('Back after swapping names never opens a runner of the wrong computer', asy
   await expect(page.getByRole('heading', { level: 1, name: 'laptop-runner' })).toHaveCount(0);
 });
 
+test('a computer without the app gets it from here, as the command-line tool or the desktop app', async ({ page }) => {
+  const installs: unknown[][] = [];
+  let failure = 'installing on root@10.0.0.9 needs root, or an account that can run sudo without a password';
+  await mockBackend(page, {
+    OnComputer: () => { throw new Error('root@10.0.0.9 does not have GitHub Runner Manager; choose Check connection under Computers to install it there'); },
+    InstallOnComputer: (args) => { installs.push(args); if (failure) throw new Error(failure); return '0.9.0'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Computers');
+  await page.getByLabel('SSH address').fill('root@10.0.0.9');
+  const add = page.getByRole('button', { name: 'Add computer' });
+  const dialog = page.getByRole('dialog', { name: 'Install GitHub Runner Manager on root@10.0.0.9' });
+  await add.click();
+  await axe(page, 'install the app');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(installs).toEqual([]);
+  await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toHaveCount(0);
+
+  await add.click();
+  await dialog.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page.getByText('needs root, or an account')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toHaveCount(0);
+
+  failure = '';
+  await add.click();
+  await dialog.getByText('Desktop app, for computers with a screen').click();
+  await dialog.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page.getByText('Installed GitHub Runner Manager 0.9.0 on root@10.0.0.9 and added it.')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toBeVisible();
+  expect(installs).toEqual([['root@10.0.0.9', 'cli'], ['root@10.0.0.9', 'desktop']]);
+});
+
 for (const [size, viewport] of Object.entries(viewports)) {
   test(`the computer and account pickers fit the ${size} window`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('grm.computers', '["ssh://administrator@build-host-with-a-long-name.example.com:2222"]'));

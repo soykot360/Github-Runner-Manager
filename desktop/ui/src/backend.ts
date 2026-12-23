@@ -130,6 +130,7 @@ export const api = {
     Call.ByName(service + '.InstallUpdate', version, source, digest) as Promise<UpdateResult>,
   sshComputers: () => Call.ByName(service + '.SSHComputers') as Promise<string[]>,
   checkComputer: (address: string) => Call.ByName(service + '.OnComputer', address, 'Version', []) as Promise<string>,
+  installOnComputer: (address: string, product: 'cli' | 'desktop') => Call.ByName(service + '.InstallOnComputer', address, product) as Promise<string>,
   checkComputerUpdate: (address: string) => Call.ByName(service + '.OnComputer', address, 'CheckUpdate', []) as Promise<UpdateResult>,
   installComputerUpdate: (address: string, version: string, source: string, digest: string) =>
     Call.ByName(service + '.OnComputer', address, 'InstallUpdate', [version, source, digest]) as Promise<UpdateResult>,
