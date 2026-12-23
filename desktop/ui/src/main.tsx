@@ -804,7 +804,7 @@ function Inventory({ view, profile }: { view: InventoryView; profile: string }) 
                 <TableBody>
                   {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No {resource} match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
-                    {record.cells.map((cell) => <TableCell key={cell.id}>
+                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : 'short-cell'}>
                       {view === 'runners' && cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
                         : view === 'groups' && cell.info.header === 'name'

@@ -358,7 +358,14 @@ code {
   overflow-wrap: anywhere;
 }
 
-.workspace .cds--data-table td:first-child {
+// Short values such as macOS or offline never break inside the word.
+.workspace .cds--data-table td.short-cell {
+  overflow-wrap: normal;
+}
+
+// The name column: first, or after the selection checkbox.
+.workspace .cds--data-table td:first-child:not(.cds--table-column-checkbox),
+.workspace .cds--data-table td.cds--table-column-checkbox + td {
   min-inline-size: 10rem;
 }
 
@@ -473,6 +480,24 @@ code {
   color: carbon.$text-secondary;
 
   @include carbon.type-style('helper-text-01');
+}
+
+// Compact, so the whole menu fits the smallest window.
+.bulk-menu {
+  align-self: center;
+}
+
+// Selectable runner rows: spare width goes to the name and repository, not to the actions.
+.workspace .cds--data-table td.cds--table-column-checkbox + td {
+  inline-size: 45%;
+}
+
+// Two lines at most, so a long repository name can't stretch the row; runner details show all of it.
+.cell-detail--clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 // Error red is under 4.5:1 on table rows; the status tag carries the colour, the text stays primary.
@@ -662,7 +687,8 @@ code {
     padding-inline: carbon.$spacing-03;
   }
 
-  .workspace .cds--data-table td:first-child {
+  .workspace .cds--data-table td:first-child:not(.cds--table-column-checkbox),
+  .workspace .cds--data-table td.cds--table-column-checkbox + td {
     min-inline-size: 8rem;
   }
 }

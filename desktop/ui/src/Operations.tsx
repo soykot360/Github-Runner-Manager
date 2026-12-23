@@ -82,27 +82,11 @@ function RunnerChoices({ runners, chosen, setChosen, legend }: { runners: LocalR
 function HealthPanel({ profile }: { profile: string }) {
   const op = useOperation();
   const [health, setHealth] = useState<Health>();
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [action, setAction] = useState('restart');
-  const [force, setForce] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [results, setResults] = useState<{runner: string; result: string}[]>([]);
   const [url, setUrl] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [checks, setChecks] = useState<Check[]>();
   const load = () => op.run('Reading health…', async () => setHealth(await api.hostHealth(profile)));
   useEffect(() => { void load(); }, [profile]);
-  const bulk = async () => {
-    setConfirming(false);
-    await op.run('Applying to ' + chosen.length + ' runners…', async () => {
-      try {
-        const reply = await api.bulkRunners(action, chosen, force, '');
-        setResults(chosen.map((runner, i) => ({ runner, result: reply[i]?.error || 'Done' })));
-      } finally {
-        setHealth(await api.hostHealth(profile));
-      }
-    });
-  };
   return <section className="ops-panel" aria-labelledby="health-heading">
     <h2 id="health-heading" className="section-heading">This computer</h2>
     <Button size="sm" kind="tertiary" onClick={load} disabled={!!op.busy}>Refresh</Button>
@@ -115,19 +99,8 @@ function HealthPanel({ profile }: { profile: string }) {
       </dl>
       {health.alerts.length ? health.alerts.map((alert, i) => <InlineNotification key={i} kind="warning" lowContrast hideCloseButton title={alert.name} subtitle={alert.detail} />)
         : <InlineNotification kind="success" lowContrast hideCloseButton title="No alerts" subtitle={profile ? 'GitHub state included.' : 'Choose an account to include GitHub state.'} />}
-      <h3 className="section-heading">Change several runners</h3>
-      <RunnerChoices runners={health.runners} chosen={chosen} setChosen={setChosen} legend="Runners" />
-      <Select id="bulk-action" labelText="Action" value={action} onChange={(event) => setAction(event.target.value)}>
-        {['start', 'stop', 'restart', 'enable', 'disable', 'repair', 'update'].map((item) => <SelectItem key={item} value={item} text={item[0].toUpperCase() + item.slice(1)} />)}
-      </Select>
-      <Checkbox id="bulk-force" labelText="Go ahead while a job is running (the job is cancelled)" checked={force} onChange={(_, { checked }) => setForce(checked)} />
-      <Button size="sm" disabled={!chosen.length || !!op.busy} onClick={() => setConfirming(true)}>Apply to {chosen.length} runners</Button>
-      {results.length > 0 && <SimpleTable title="Results" headers={['Runner', 'Result']} empty="" rows={results.map((item) => [item.runner, item.result])} />}
+      <p className="helper">To change several runners at once, select them in Runners.</p>
     </>}
-    {confirming && <Dialog modalHeading={`${action[0].toUpperCase() + action.slice(1)} ${chosen.length} runners?`} primaryButtonText="Apply" secondaryButtonText="Cancel"
-      onRequestClose={() => setConfirming(false)} onRequestSubmit={bulk} danger={force}>
-      <p>{chosen.join(', ')}. You authorize once; each runner is checked and recorded on its own.{force ? ' Running jobs are cancelled.' : ''}</p>
-    </Dialog>}
     <h3 className="section-heading">Preflight</h3>
     <p>Check disk space, the workspace mount, GitHub connectivity and dependencies before setting up a runner.</p>
     <TextInput id="preflight-url" labelText="Repository or organization URL" placeholder="https://github.com/OWNER/REPO" value={url} onChange={(event) => setUrl(event.target.value)} />

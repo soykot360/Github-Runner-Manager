@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Button, Checkbox, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, Pagination, PasswordInput, RadioButton,
   RadioButtonGroup, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
-  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
+  TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
 import { accountLabel, api, legacyTarget, migrationGuide } from './backend';
@@ -531,6 +531,14 @@ const verbs: Record<Verb, { title: string; button: string; done: string }> = {
   repair: { title: 'Repair', button: 'Repair runner', done: 'Repaired' },
 };
 
+// Bulk actions add a move to the runner version this app pins.
+type BulkAction = Verb | 'update';
+const bulkTitles: Record<BulkAction, string> = {
+  start: 'Start', stop: 'Stop', restart: 'Restart', enable: 'Start at boot', disable: 'Don’t start at boot', repair: 'Repair',
+  update: 'Update to this app’s runner version',
+};
+const interruptsJobs = (action: BulkAction) => ['stop', 'restart', 'repair', 'update'].includes(action);
+
 const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
 
 // Every service change shows what it does first; one that can cancel a job needs explicit consent.
@@ -540,8 +548,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const interrupts = verb === 'stop' || verb === 'restart' || verb === 'repair';
-  const risky = interrupts && (runner.service.busy || jobUnknown(runner));
+  const risky = interruptsJobs(verb) && (runner.service.busy || jobUnknown(runner));
   useEffect(() => {
     let current = true;
     api.planRunnerControl(name, verb).then((items) => { if (current) setPlan(items); }, (failure) => { if (current) setError(message(failure)); });
@@ -575,6 +582,48 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
           onChange={(_, { checked }) => setForce(checked)} />
       </>}
       {busy && <InlineLoading description={verb === 'repair' ? 'Waiting for administrator authorization…' : 'Working…'} />}
+      <ErrorNotice error={error} />
+    </div>
+  </Dialog>;
+}
+
+// One action on several runners under one authorization; each runner reports its own result.
+function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; action: BulkAction; onClose: (changed: boolean) => void }) {
+  const [force, setForce] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [results, setResults] = useState<{ name: string; error: string }[]>();
+  const names = runners.map((runner) => runner.record.request.name);
+  const count = `${names.length} ${names.length === 1 ? 'runner' : 'runners'}`;
+  const atRisk = interruptsJobs(action) ? runners.filter((runner) => runner.service.busy || jobUnknown(runner)).map((runner) => runner.record.request.name) : [];
+  async function apply() {
+    setBusy(true);
+    setError('');
+    try {
+      const reply = await api.bulkRunners(action, names, force, '');
+      setResults(names.map((name, i) => ({ name, error: reply?.[i] ? reply[i].error ?? '' : 'No result was reported' })));
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const close = () => { if (!busy) onClose(Boolean(results || error)); };
+  return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
+    secondaryButtonText={results ? '' : 'Cancel'} primaryButtonDisabled={busy} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
+    <div className="stack">
+      {results ? <dl className="details-list" role="status" aria-label="Results">
+        {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
+          <dd>{item.error ? <><strong className="risk">Failed</strong> · {item.error}</> : 'Done'}</dd></div>)}
+      </dl> : <>
+        <p>{names.join(', ')}</p>
+        <p className="helper">You authorize once. Each runner is changed and recorded on its own, and one failure doesn’t stop the others.</p>
+        {atRisk.length > 0 && <InlineNotification kind="warning" lowContrast hideCloseButton title="Jobs may be running"
+          subtitle={`${atRisk.join(', ')}: running a job, or the job state is unknown. These are left unchanged unless you cancel running jobs.`} />}
+        {interruptsJobs(action) && <Checkbox id="bulk-force" labelText="Cancel running jobs and continue" checked={force} disabled={busy}
+          onChange={(_, { checked }) => setForce(checked)} />}
+      </>}
+      {busy && <InlineLoading description="Waiting for authorization and applying…" />}
       <ErrorNotice error={error} />
     </div>
   </Dialog>;
@@ -658,6 +707,9 @@ function RunnerDetails({ runner, others, onAction, onClose }: {
   </Dialog>;
 }
 
+// Each refresh asks GitHub about every runner, so the wait grows with the list: at most 1,200 lookups an hour.
+const refreshDelay = (runners: number, account: string) => Math.max(30, account ? runners * 3 : 0) * 1000;
+
 export function LocalRunners({ profiles, profile, addRequest, connect }: { profiles: Account[]; profile: string; addRequest?: 'default' | 'token'; connect: () => void }) {
   const [items, setItems] = useState<LocalRunner[]>();
   const [error, setError] = useState('');
@@ -669,13 +721,35 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [updated, setUpdated] = useState<Date>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulk, setBulk] = useState<{ action: BulkAction; runners: LocalRunner[] }>();
   useEffect(() => { if (addRequest) setAdding(addRequest); }, [addRequest]);
   useEffect(() => { void api.runnerDefaults().then(setDefaults, () => {}); }, []);
   useEffect(() => {
     let active = true;
-    setError('');
-    api.localRunners(profile).then((result) => { if (active) setItems(result); }, (failure) => { if (active) setError(message(failure)); });
-    return () => { active = false; };
+    let timer = 0;
+    let due = false; // a refresh that came up while the window was hidden
+    let count = 0;
+    async function load() {
+      due = false;
+      try {
+        const result = await api.localRunners(profile);
+        if (!active) return;
+        count = result.length;
+        setItems(result);
+        setUpdated(new Date());
+        setError('');
+      } catch (failure) {
+        if (!active) return;
+        setError(message(failure));
+      }
+      timer = window.setTimeout(() => { if (document.hidden) due = true; else void load(); }, refreshDelay(count, profile));
+    }
+    const shown = () => { if (due && !document.hidden) void load(); };
+    document.addEventListener('visibilitychange', shown);
+    void load();
+    return () => { active = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', shown); };
   }, [profile, request]);
   const reload = () => setRequest((value) => value + 1);
   const closed = (label?: string) => (changed: boolean) => {
@@ -692,11 +766,16 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
   const shown = (items ?? []).filter((runner) => (runner.record.request.name + ' ' + runner.record.request.target.name).toLowerCase().includes(filter.trim().toLowerCase()));
   const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
   const currentPage = Math.min(page, lastPage);
+  const visible = shown.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const chosen = (items ?? []).filter((runner) => selected.includes(runner.record.request.name));
+  const visibleNames = visible.map((runner) => runner.record.request.name);
+  const visibleChosen = visibleNames.filter((name) => selected.includes(name)).length;
   const unsupported = defaults ? !defaults.supported : false;
   return <section className="stack" aria-label="Runners on this computer">
     <div className="toolbar">
       {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
       <Button size="md" kind="ghost" renderIcon={Renew} onClick={reload}>Refresh</Button>
+      {updated && <span className="cell-detail">Updated {updated.toLocaleTimeString()}</span>}
     </div>
     {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title="Local setup isn’t available here" subtitle={defaults.reason} />}
     <ErrorNotice error={error} title="Couldn’t read the runners on this computer" />
@@ -716,19 +795,30 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
     {items && items.length > 0 && <TableContainer title="Runners on this computer" description={`${items.length} on this computer · ${items.filter((runner) => runner.service.running).length} running · ${items.filter((runner) => runner.problem).length} need attention`}>
       <TableToolbar aria-label="runners table toolbar"><TableToolbarContent>
         <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => { setFilter(value ?? ''); setPage(1); }} />
+        <MenuButton label={chosen.length ? `Change ${chosen.length} selected` : 'Change selected'} kind="ghost" size="sm" className="bulk-menu" menuAlignment="bottom-end" disabled={!chosen.length}>
+          {(Object.keys(bulkTitles) as BulkAction[]).map((name) =>
+            <MenuItem key={name} label={bulkTitles[name] + '…'} onClick={() => { setNotice(''); setBulk({ action: name, runners: chosen }); }} />)}
+        </MenuButton>
       </TableToolbarContent></TableToolbar>
       <Table size="md">
-        <TableHead><TableRow><TableHeader>Runner</TableHeader><TableHeader>Service</TableHeader>
+        <TableHead><TableRow>
+          <TableSelectAll id="select-page" name="select-page" aria-label="Select all runners on this page" disabled={!visible.length}
+            checked={visible.length > 0 && visibleChosen === visible.length} indeterminate={visibleChosen > 0 && visibleChosen < visible.length}
+            onSelect={() => setSelected(visibleChosen === visible.length ? selected.filter((name) => !visibleNames.includes(name)) : [...new Set([...selected, ...visibleNames])])} />
+          <TableHeader>Runner</TableHeader><TableHeader>Service</TableHeader>
           <TableHeader>GitHub</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
-        <TableBody>{shown.length === 0 && <TableRow><TableCell colSpan={4}>No runners match the search.</TableCell></TableRow>}
-          {shown.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((runner) => {
+        <TableBody>{shown.length === 0 && <TableRow><TableCell colSpan={5}>No runners match the search.</TableCell></TableRow>}
+          {visible.map((runner) => {
           const r = runner.record.request;
           const legacy = legacyTarget(r.target);
           const canRemote = Boolean(profile && runner.github && !legacy);
           const others = sharedWith(r.name, r.user);
           return <TableRow key={r.name}>
+            <TableSelectRow id={'select-' + r.name} name={'select-' + r.name} aria-label={'Select ' + r.name} checked={selected.includes(r.name)}
+              onSelect={() => setSelected(selected.includes(r.name) ? selected.filter((name) => name !== r.name) : [...selected, r.name])} />
             <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => setAction({ kind: 'details', runner })}>{r.name}</button>
-              <span className="cell-detail">{legacy ? r.target.host + '/' : ''}{r.target.name} · runs as {r.user}
+              <span className="cell-detail cell-detail--clamped" title={r.target.name}>{legacy ? r.target.host + '/' : ''}{r.target.name}</span>
+              <span className="cell-detail">runs as {r.user}
               {r.profile === 'standard' ? ' · standard profile' : ' · restricted'}{others.length ? ' · user shared with ' + others.join(', ') : ''}{runner.record.runner_version ? ' · v' + runner.record.runner_version : ''}</span>
               {runner.problem && <span className="cell-detail cell-detail--warning">{runner.problem}</span>}
               {legacy && <button type="button" className="link-button cell-detail" onClick={() => void Browser.OpenURL(migrationGuide)}>How to migrate this runner</button>}</TableCell>
@@ -769,6 +859,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect }: { profi
     </TableContainer>}
     {!items && !error && <InlineLoading description="Reading runners on this computer…" />}
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
+    {bulk && <BulkRunners {...bulk} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
     {action?.kind === 'details' && <RunnerDetails runner={action.runner} others={sharedWith(action.runner.record.request.name, action.runner.record.request.user)}
       onClose={() => setAction(undefined)}
       onAction={(kind) => kind === 'repair' ? (action.runner.record.registered ? control(action.runner, 'repair') : setAction({ kind: 'resume', runner: action.runner }))

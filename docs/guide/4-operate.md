@@ -161,6 +161,6 @@ ghrunner runner bulk update build-01 build-02 --version latest
 
 One administrator approval covers them all; each runner is changed and
 recorded on its own, and one failure does not stop the others. Desktop:
-**Operations → Health → Change several runners**.
+select the runners in **Runners**, then choose an action from **Change selected**.
 
 Next: [health check and diagnostics](5-diagnostics.md).
