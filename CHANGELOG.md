@@ -7,6 +7,8 @@
   except for DEB packages managed by APT.
 - Select the portable package for Windows x64 folders that were not installed
   by the installer.
+- Add and remove toolchains on Windows without the delay of 20 seconds or more
+  per step seen on computers with many PowerShell modules.
 
 ## [0.1.1-beta.1] - 2026-12-22
 

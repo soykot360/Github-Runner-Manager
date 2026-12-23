@@ -163,7 +163,7 @@ func TestWindowsHostAccount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "who.cmd"), []byte("@echo user=%USERNAME% token=%GHRM_T%\r\n@whoami\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // four scripts take seconds; each took 20 or more when PowerShell searched its modules
 	defer cancel()
 	out, err := h.RunAs(ctx, a, work, []string{"GHRM_T=passed"}, "who.cmd", "arg one")
 	if err != nil {
