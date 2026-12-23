@@ -1,6 +1,8 @@
 # Release policy
 
 Changes enter `production` through pull requests with required CI and CodeQL checks.
+A pull request without platform-specific changes is tested on Linux only. Every
+platform is tested after the merge, and a release requires all of them to pass.
 Use Conventional Commits and squash merges. A fix normally changes the patch
 version, a feature the minor version, and a breaking change the major version.
 Documentation, test, and CI changes ordinarily leave the product version alone.

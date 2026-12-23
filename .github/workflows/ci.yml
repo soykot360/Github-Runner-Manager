@@ -24,6 +24,21 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.release_version || 'normal' }}
   cancel-in-progress: true
 jobs:
+  scope:
+    name: Choose platforms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        run: python3 -B .github/scripts/ci_scope.py
   native:
     name: Native tests (${{ matrix.os }})
     strategy:
@@ -31,20 +46,11 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-26.04, arch: amd64}
-          - {os: ubuntu-26.04-arm, arch: arm64}
-          # Ubuntu 24.04 LTS gets its own DEBs, linked against its own SQLCipher 4, GTK 4 and WebKitGTK 6.0.
-          # 22.04 is not supported: it ships SQLCipher 3, and the encrypted state requires SQLCipher 4.
-          - {os: ubuntu-24.04, arch: amd64}
-          - {os: ubuntu-24.04-arm, arch: arm64}
-          - {os: windows-2025, arch: amd64}
-          - {os: windows-11-arm, arch: arm64}
-          - {os: macos-26, arch: arm64}
-          - {os: macos-26-intel, arch: amd64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
-    steps:
+    steps: &native-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -328,10 +334,34 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+  # The other platforms: always on production and for releases, in pull requests only when they can be affected.
+  platforms:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    name: Native tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-26.04-arm, arch: arm64}
+          # Ubuntu 24.04 LTS gets its own DEBs, linked against its own SQLCipher 4, GTK 4 and WebKitGTK 6.0.
+          # 22.04 is not supported: it ships SQLCipher 3, and the encrypted state requires SQLCipher 4.
+          - {os: ubuntu-24.04, arch: amd64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+          - {os: windows-2025, arch: amd64}
+          - {os: windows-11-arm, arch: arm64}
+          - {os: macos-26, arch: arm64}
+          - {os: macos-26-intel, arch: amd64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps: *native-steps
   fedora:
     name: Fedora RPM packages (${{ matrix.arch }})
     # Reuses the dependency notices the Ubuntu build of the same commit collected.
-    needs: native
+    needs: [scope, native, platforms]
+    if: needs.scope.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -488,17 +518,21 @@ jobs:
   gate:
     name: CI passed
     if: always()
-    needs: [native, fedora, security, ui]
+    needs: [scope, native, platforms, fedora, security, ui]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Reject failed, cancelled or skipped checks
         env:
+          SCOPE: ${{ needs.scope.result }}
+          # Only a pull request that cannot affect them may skip the other platforms.
+          OTHERS: ${{ github.event_name == 'pull_request' && needs.scope.outputs.full == 'false' && 'skipped' || 'success' }}
           NATIVE: ${{ needs.native.result }}
+          PLATFORMS: ${{ needs.platforms.result }}
           FEDORA: ${{ needs.fedora.result }}
           SECURITY: ${{ needs.security.result }}
           UI: ${{ needs.ui.result }}
-        run: test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$UI" = success
+        run: test "$SCOPE" = success && test "$NATIVE" = success && test "$PLATFORMS" = "$OTHERS" && test "$FEDORA" = "$OTHERS" && test "$SECURITY" = success && test "$UI" = success
   attest-preview:
     name: Attest preview artifacts
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'
