@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
 import { api } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, RunnerPlan, RunnerRequest } from './backend';
@@ -55,6 +55,9 @@ function useSetupReview(profile: string, name: string, op: ReturnType<typeof use
   return { preview, outcome, setDone, follow };
 }
 
+// Serving can run for hours, so it outlives the page: coming back finds it again, with its Stop button.
+const servingCalls = new Map<string, ReturnType<typeof api.superviseJIT>>();
+
 // What can change on a runner that is already set up, and what starts from its settings.
 export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRunner; profile: string; onChanged: () => void }) {
   const op = useOperation();
@@ -70,7 +73,7 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
   const [cloneName, setCloneName] = useState('');
   const [cloneUser, setCloneUser] = useState('');
   const [jobs, setJobs] = useState(1);
-  const supervising = useRef<ReturnType<typeof api.superviseJIT> | undefined>(undefined);
+  const [serving, setServing] = useState(() => servingCalls.get(name));
   // Follows the saved settings, not each refresh of the list: that would discard what is being typed.
   const saved = JSON.stringify(current);
   useEffect(() => {
@@ -96,19 +99,24 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
     if (request.jit && !profile) throw new Error('A just-in-time runner registers through an account for each job: choose an account in the top bar.');
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });
-  const supervise = async () => {
+  const supervise = () => {
     follow();
-    await op.run('Serving jobs as ' + name + '…', async () => {
-      const call = api.superviseJIT(name, profile, jobs);
-      supervising.current = call;
+    const call = api.superviseJIT(name, profile, jobs);
+    servingCalls.set(name, call);
+    const ended = () => { servingCalls.delete(name); };
+    call.then(ended, ended);
+    setServing(call);
+  };
+  useEffect(() => {
+    if (serving) void op.run('Serving jobs as ' + name + '…', async () => {
       try {
-        await call;
+        await serving;
         setDone(name + ' finished its jobs.');
       } finally {
-        supervising.current = undefined;
+        setServing(undefined);
       }
     });
-  };
+  }, [serving]); // eslint-disable-line react-hooks/exhaustive-deps
   return <section className="ops-panel" aria-label="Settings">
     <h2 className="section-heading">Reconfigure in place</h2>
     <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
@@ -140,7 +148,7 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
       <NumberInput id="life-jobs" label="Jobs (0: until stopped)" min={0} max={1000} value={jobs} onChange={(_, { value }) => setJobs(Number(value) || 0)} />
       <div className="button-row">
         <Button size="sm" disabled={!profile || !!op.busy} onClick={supervise}>Start</Button>
-        <Button size="sm" kind="secondary" disabled={!op.busy.startsWith('Serving')} onClick={() => supervising.current?.cancel()}>Stop</Button>
+        <Button size="sm" kind="secondary" disabled={!serving} onClick={() => serving?.cancel()}>Stop</Button>
       </div>
     </>}
     {outcome}

@@ -168,6 +168,25 @@ test('runner details show access, toolchains and lifecycle in one place', async 
   await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
 });
 
+test('leaving a runner page keeps just-in-time serving under control', async ({ page }) => {
+  const base = localRunners[0];
+  await mockBackend(page, {
+    LocalRunners: () => [{ ...base, record: { ...base.record, request: { ...base.record.request, jit: true } } }],
+    SuperviseJIT: () => new Promise(() => {}),
+  });
+  await page.goto('/#local/linux-build-01');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(settings.getByText('Serving jobs as linux-build-01…')).toBeVisible();
+  await page.getByRole('link', { name: 'Runners', exact: true }).click();
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(settings.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+  await expect(settings.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
+});
+
 test('a runner page has its own address, history entry and logs on request', async ({ page }) => {
   let reads = 0;
   await mockBackend(page, {

@@ -305,7 +305,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   </Dialog>;
 }
 
-function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; profiles: Account[]; onClose: (changed: boolean) => void }) {
+function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; profiles: Account[]; onClose: (changed: boolean, removed: boolean) => void }) {
   const record = runner.record;
   const legacy = legacyTarget(record.request.target);
   const eligible = profiles;
@@ -342,8 +342,8 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
   return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name} modalLabel={record.request.target.name}
     primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
-    onRequestClose={() => !working && onClose(done || steps.length > 0)}
-    onRequestSubmit={() => done ? onClose(true) : void remove()}>
+    onRequestClose={() => !working && onClose(done || steps.length > 0, done)}
+    onRequestSubmit={() => done ? onClose(true, true) : void remove()}>
     <div className="stack">
       {!done && <>
         <p>Removes the runner from this computer: its service stops and is uninstalled, the folder and Docker access setup added is revoked, and the runner files are deleted. To pause instead, close this and choose Stop or Don’t start at boot.</p>
@@ -641,7 +641,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
         <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time' : 'Persistent'}</dd>
       </dl></TabPanel>
       <TabPanel>{tab === 1 && (r.target.scope !== 'repo' || legacy ? <p>GitHub lists recent jobs for repository runners only. This one serves {r.target.name}.</p>
-        : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView runner={runner} account={account} />)}</TabPanel>
+        : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView key={account} runner={runner} account={account} />)}</TabPanel>
       <TabPanel><div className="stack">
         <div><Button size="sm" kind="tertiary" onClick={() => setLogs(logs + 1)}>{logs ? 'Read again' : 'Read logs'}</Button></div>
         {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">Reading logs asks for administrator authorization.</p>}
@@ -856,7 +856,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
     {bulk && <BulkRunners action={bulk.action} runners={(items ?? []).filter((runner) => bulk.names.includes(runner.record.request.name))} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
     {action?.kind === 'control' && <ControlRunner runner={action.runner} verb={action.verb} onClose={closed(verbs[action.verb].done)} />}
-    {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed) => { closed()(changed); if (changed && name) open(''); }} />}
+    {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed, removed) => { closed()(changed); if (removed && name) open(''); }} />}
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
     {action?.kind === 'logs' && <Dialog passiveModal hasScrollingContent modalHeading={'Logs for ' + action.runner.record.request.name}
       onRequestClose={() => setAction(undefined)}><LogsView name={action.runner.record.request.name} /></Dialog>}
