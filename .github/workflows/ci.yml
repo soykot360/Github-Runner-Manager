@@ -75,11 +75,9 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '26.0'
         run: |
-          brew install pkgconf
           bash packaging/macos/build-sqlcipher.sh "$RUNNER_TEMP/sqlcipher"
           echo "$RUNNER_TEMP/sqlcipher/bin" >> "$GITHUB_PATH"
           {
-            echo "PKG_CONFIG_PATH=$RUNNER_TEMP/sqlcipher/lib/pkgconfig"
             echo "GHRUNNER_SQLCIPHER_NOTICES=$RUNNER_TEMP/sqlcipher/share/sqlcipher"
             echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"
             echo "CGO_CFLAGS=-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"

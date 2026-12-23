@@ -19,6 +19,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/accounts"
+	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
 	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 )
@@ -875,6 +876,13 @@ func groupMembershipCommands(profile *string) []*cobra.Command {
 		repo("allow-repo", "Let a repository use a group with selected-repository access", true),
 		repo("deny-repo", "Stop a repository from using a group", false),
 	}
+}
+
+// remoteCommand answers the Desktop on another computer, over its SSH session.
+func remoteCommand() *cobra.Command {
+	return &cobra.Command{Use: "remote", Hidden: true, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		return desktopbackend.ServeRemote(cmd.Context(), "cli", cmd.InOrStdin(), cmd.OutOrStdout())
+	}}
 }
 
 func helperCommand() *cobra.Command {

@@ -93,6 +93,27 @@ runners switch to the shared copy at their next `runner update`. Services are na
 upstream's `svc.sh`, or a LaunchDaemon with `UserName` so it runs without a
 signed-in session. Status and the runner list are read without privileges.
 
+## Other computers over SSH
+
+The Desktop manages another computer's runners by starting the `ghrunner`
+installed there through the system's `ssh`, one short session per operation:
+
+```mermaid
+flowchart LR
+    UI[Desktop here] -->|token request| GitHub[GitHub API]
+    UI -->|ssh, JSON lines| Remote[ghrunner remote]
+    Remote -->|sudo -n, or already root| Helper[Runner helper there]
+```
+
+`internal/desktopbackend/remote.go` holds both ends. The request names one of
+`hostCalls`, a fixed list of the operations the local Desktop uses itself;
+progress and the result come back as JSON lines. Closing the connection
+cancels before the next step. Work that needs a GitHub account (tokens,
+labels, groups, online state) is done here, so no account reaches the other
+computer. `remoteProtocol` changes when the two ends stop being compatible.
+Requests from here run unattended there, so the helper is started with
+`sudo -n` and never prompts.
+
 ### Decision: one-shot helper and a plaintext hash-chained audit trail
 
 The original plan called for a long-running management daemon that owns local

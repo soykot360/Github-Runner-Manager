@@ -29,9 +29,9 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('main').evaluate((main) => { main.scrollTop = 0; });
     await page.mouse.move(0, 0); // the row now under the pointer would be drawn hovered
   },
-  repositories: async (page) => {
-    await openView(page, 'Repositories');
-    await expect(page.getByRole('table')).toBeVisible();
+  computers: async (page) => {
+    await openView(page, 'Computers');
+    await expect(page.getByRole('table', { name: 'Computers' })).toBeVisible();
   },
   'runner-details': async (page) => {
     await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();

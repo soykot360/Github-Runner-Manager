@@ -6,7 +6,7 @@ export type AppChoice = { app: { id: number; slug: string; name: string }; insta
 export type DevicePrompt = {id: string; user_code: string; expires_at: string};
 type NativeCall<T> = ReturnType<typeof Call.ByName> & Promise<T>;
 export type CLISession = {host: string; login: string; state: string; active: boolean};
-export type View = 'local' | 'accounts' | 'repositories' | 'organizations' | 'runners' | 'groups' | 'operations' | 'packages' | 'updates';
+export type View = 'local' | 'accounts' | 'computers' | 'runners' | 'operations' | 'updates';
 export type InventoryView = 'repositories' | 'organizations' | 'runners' | 'groups';
 export type InventoryItem = {
   id: number;
@@ -17,10 +17,6 @@ export type InventoryItem = {
   os?: string;
   status?: string;
   busy?: boolean;
-  visibility?: string;
-  default?: boolean;
-  inherited?: boolean;
-  allows_public_repositories?: boolean;
   labels?: {name: string}[];
 };
 export type RunnerDetails = {
@@ -84,21 +80,39 @@ export type Health = {
   disks: {path: string; free_bytes: number; total_bytes: number}[]; runners: LocalRunner[]; alerts: Check[];
 };
 export type HelperResult = {error?: string; text?: string};
-export type ToolRequest = {action: string; tool: string; spec?: string; runners?: string[]; copy?: boolean; purge?: boolean};
-export type ToolState = {
-  store: {tool: string; version: string; arch: string; path: string; digest: string; installed: string}[] | null;
-  attached: {runner: string; tool: string; version: string; arch: string; mode: string; verified: string}[] | null;
-  pins: {runner: string; tool: string; spec: string}[] | null;
-  history: {time: string; action: string; runner?: string; tool: string; from?: string; to?: string; detail?: string}[] | null;
-};
-export type AccessView = {grants: {role: string; kind: string; name: string; id: string}[] | null; sudoers?: string};
-export type FleetChange = {runner: string; action: 'add' | 'reconfigure' | 'unchanged' | 'remove' | 'conflict'; detail?: string};
-export type WorkflowRun = {id: number; name: string; display_title?: string; status: string; conclusion?: string; head_branch: string; event: string; html_url: string; created_at: string; run_attempt: number};
 export type RestoreReport = {format: string; restored: string[] | null; skipped?: Record<string, string>; access_policy: string};
 export type RunnerStateResult = {path: string; runners?: number; report?: RestoreReport};
 export type AdoptCandidate = {request: RunnerRequest; busy: boolean; checked: boolean};
 
 const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopbackend.Console';
+
+// The computer whose runners are shown: '' is this one, anything else is an SSH address.
+let computer = '';
+export function selectComputer(address: string) { computer = address; }
+export const here = () => computer || 'this computer';
+// Names another computer in a confirmation; on this one nothing needs saying.
+export const onComputer = () => computer && ' on ' + computer;
+export const authorizes = () => computer ? `Changes are made on ${computer} as root or with sudo.` : 'You authorize as an administrator.';
+
+// While a change runs the computer can't be switched, so its result and progress stay on screen.
+const changes = new Set(['AddRunner', 'RemoveRunner', 'ReconfigureRunner', 'ControlRunner', 'RepairRunner', 'UpdateRunner', 'BulkRunners',
+  'InstallRunnerDependencies', 'RunnerState']);
+let changing = 0;
+const watchers = new Set<() => void>();
+export const watchChanges = (update: () => void) => { watchers.add(update); return () => { watchers.delete(update); }; };
+export const isChanging = () => changing > 0;
+function count(step: number) { changing += step; watchers.forEach((update) => update()); }
+
+// Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
+const host = (method: string, ...args: unknown[]) => {
+  const call = computer ? Call.ByName(service + '.OnComputer', computer, method, args) : Call.ByName(service + '.' + method, ...args);
+  if (changes.has(method)) {
+    count(1);
+    const done = () => count(-1);
+    call.then(done, done);
+  }
+  return call;
+};
 
 export const api = {
   probeCredential: (token: string, scope: string, owner: string, repo: string) =>
@@ -112,13 +126,15 @@ export const api = {
   updatePackage: (download: boolean) => Call.ByName(service + '.UpdatePackage', download) as Promise<UpdateResult>,
   installUpdate: (version: string, source: string, digest: string) =>
     Call.ByName(service + '.InstallUpdate', version, source, digest) as Promise<UpdateResult>,
+  checkComputer: (address: string) => Call.ByName(service + '.OnComputer', address, 'Version', []) as Promise<string>,
+  checkComputerUpdate: (address: string) => Call.ByName(service + '.OnComputer', address, 'CheckUpdate', []) as Promise<UpdateResult>,
+  installComputerUpdate: (address: string, version: string, source: string, digest: string) =>
+    Call.ByName(service + '.OnComputer', address, 'InstallUpdate', [version, source, digest]) as Promise<UpdateResult>,
   version: () => Call.ByName(service + '.Version') as Promise<string>,
   profileBackup: (passphrase: string, restore: boolean) =>
     Call.ByName(service + '.ProfileBackup', passphrase, restore) as Promise<{path: string; restored_profiles: number}>,
   runnerState: (passphrase: string, restore: boolean) =>
-    Call.ByName(service + '.RunnerState', passphrase, restore) as Promise<RunnerStateResult>,
-  checkDatabase: () => Call.ByName(service + '.CheckDatabase') as Promise<void>,
-  rotateDatabaseKey: () => Call.ByName(service + '.RotateDatabaseKey') as Promise<void>,
+    host('RunnerState', passphrase, restore) as Promise<RunnerStateResult>,
   accounts: () => Call.ByName(service + '.Accounts') as Promise<Account[]>,
   browserConfigured: () => Call.ByName(service + '.BrowserAuthorizationConfigured') as Promise<boolean>,
   browserStart: (privateRepos: boolean) => Call.ByName(service + '.StartBrowserAuthorization', privateRepos) as NativeCall<DevicePrompt>,
@@ -141,61 +157,41 @@ export const api = {
       : Call.ByName(service + '.Inventory', id, view, scope, target)) as Promise<InventoryItem[]>,
   inspectRunner: (id: string, scope: string, target: string, runnerID: string) =>
     Call.ByName(service + '.InspectRunner', id, scope, target, runnerID) as Promise<RunnerDetails>,
-  stage: () => Call.ByName(service + '.StageRunner') as Promise<{path: string; version: string}>,
-  download: () => Call.ByName(service + '.DownloadRunner') as Promise<{path: string; version: string}>,
-  runnerDefaults: () => Call.ByName(service + '.RunnerDefaults') as Promise<RunnerDefaults>,
+  runnerDefaults: () => host('RunnerDefaults') as Promise<RunnerDefaults>,
   parseRunnerTarget: (url: string, name: string) => Call.ByName(service + '.ParseRunnerTarget', url, name) as Promise<TargetInfo>,
-  previewRunner: (request: RunnerRequest, accountID: string) => Call.ByName(service + '.PreviewRunner', request, accountID) as Promise<RunnerPlan>,
+  previewRunner: (request: RunnerRequest, accountID: string) => host('PreviewRunner', request, accountID) as Promise<RunnerPlan>,
   // Cancellable: cancelling stops setup before its next step; running it again resumes.
   addRunner: (request: RunnerRequest, accountID: string, token: string) =>
-    Call.ByName(service + '.AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
-  localRunners: (accountID: string) => Call.ByName(service + '.LocalRunners', accountID) as Promise<LocalRunner[]>,
-  controlRunner: (name: string, action: string, force: boolean) => Call.ByName(service + '.ControlRunner', name, action, force) as Promise<void>,
-  repairRunner: (name: string, force: boolean) => Call.ByName(service + '.RepairRunner', name, force) as NativeCall<RunnerRecord>,
+    host('AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
+  localRunners: (accountID: string) => host('LocalRunners', accountID) as Promise<LocalRunner[]>,
+  controlRunner: (name: string, action: string, force: boolean) => host('ControlRunner', name, action, force) as Promise<void>,
+  repairRunner: (name: string, force: boolean) => host('RepairRunner', name, force) as NativeCall<RunnerRecord>,
   // Describes start, stop, restart, enable, disable or repair before it runs; changes nothing.
-  planRunnerControl: (name: string, action: string) => Call.ByName(service + '.PlanRunnerControl', name, action) as Promise<ReviewItem[]>,
-  planRunnerUpdate: (name: string, version: string, rollback: boolean) => Call.ByName(service + '.PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
-  updateRunner: (name: string, version: string, rollback: boolean, force: boolean) => Call.ByName(service + '.UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
-  planRunnerRemoval: (name: string, options: RemoveOptions) => Call.ByName(service + '.PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
+  planRunnerControl: (name: string, action: string) => host('PlanRunnerControl', name, action) as Promise<ReviewItem[]>,
+  planRunnerUpdate: (name: string, version: string, rollback: boolean) => host('PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
+  updateRunner: (name: string, version: string, rollback: boolean, force: boolean) => host('UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
+  planRunnerRemoval: (name: string, options: RemoveOptions) => host('PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
-    Call.ByName(service + '.RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
-  runnerLogs: (name: string) => Call.ByName(service + '.RunnerLogs', name) as Promise<string>,
-  runnerDependencies: () => Call.ByName(service + '.RunnerDependencies') as Promise<string[] | null>,
-  installRunnerDependencies: () => Call.ByName(service + '.InstallRunnerDependencies') as Promise<string>,
+    host('RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
+  runnerLogs: (name: string) => host('RunnerLogs', name) as Promise<string>,
+  runnerDependencies: () => host('RunnerDependencies') as Promise<string[] | null>,
+  installRunnerDependencies: () => host('InstallRunnerDependencies') as Promise<string>,
   setRunnerLabels: (accountID: string, scope: string, target: string, runnerID: string, labels: string[]) =>
     Call.ByName(service + '.SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
   deleteRemoteRunner: (accountID: string, scope: string, target: string, runnerID: string) =>
     Call.ByName(service + '.DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
   setRunnerGroup: (accountID: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
     Call.ByName(service + '.SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
-  setGroupRepository: (accountID: string, org: string, groupID: number, repository: string, allowed: boolean) =>
-    Call.ByName(service + '.SetGroupRepository', accountID, org, groupID, repository, allowed) as Promise<void>,
   runnerJobs: (accountID: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, repository, runner) as Promise<Job[]>,
   reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean) =>
-    Call.ByName(service + '.ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
-  cloneRunnerRequest: (source: string, name: string) => Call.ByName(service + '.CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
-  adoptRunnerRequest: (folder: string, accountID: string) => Call.ByName(service + '.AdoptRunnerRequest', folder, accountID) as Promise<AdoptCandidate>,
-  // Cancellable: runs until the job count is reached or the call is cancelled.
-  superviseJIT: (name: string, accountID: string, jobs: number) => Call.ByName(service + '.SuperviseJIT', name, accountID, jobs) as NativeCall<RunnerRecord>,
+    host('ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
+  cloneRunnerRequest: (source: string, name: string) => host('CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
+  adoptRunnerRequest: (folder: string, accountID: string) => host('AdoptRunnerRequest', folder, accountID) as Promise<AdoptCandidate>,
   bulkRunners: (action: string, names: string[], force: boolean, version: string) =>
-    Call.ByName(service + '.BulkRunners', action, names, force, version) as Promise<HelperResult[]>,
-  hostHealth: (accountID: string) => Call.ByName(service + '.HostHealth', accountID) as Promise<Health>,
-  preflight: (url: string, workspace: string) => Call.ByName(service + '.Preflight', url, workspace) as Promise<Check[]>,
-  toolchainVersions: (tool: string) => Call.ByName(service + '.ToolchainVersions', tool) as Promise<string[]>,
-  toolchainState: () => Call.ByName(service + '.ToolchainState') as Promise<ToolState>,
-  changeToolchain: (request: ToolRequest) => Call.ByName(service + '.ChangeToolchain', request) as NativeCall<ToolState>,
-  audit: (action: string, limit: number) => Call.ByName(service + '.Audit', action, limit) as Promise<string>,
-  access: (action: string, role: string, kind: string, name: string) => Call.ByName(service + '.Access', action, role, kind, name) as Promise<AccessView>,
-  exportFleet: () => Call.ByName(service + '.ExportFleet') as Promise<string>,
-  planFleet: (text: string) => Call.ByName(service + '.PlanFleet', text) as Promise<FleetChange[]>,
-  applyFleet: (text: string, accountID: string, force: boolean) => Call.ByName(service + '.ApplyFleet', text, accountID, force) as NativeCall<FleetChange[]>,
-  workflowRuns: (accountID: string, repository: string, status: string) =>
-    Call.ByName(service + '.WorkflowRuns', accountID, repository, status) as Promise<WorkflowRun[]>,
-  dispatchWorkflow: (accountID: string, repository: string, workflow: string, ref: string, inputs: Record<string, string>) =>
-    Call.ByName(service + '.DispatchWorkflow', accountID, repository, workflow, ref, inputs) as Promise<number>,
-  workflowRunAction: (accountID: string, repository: string, runID: number, action: string) =>
-    Call.ByName(service + '.WorkflowRunAction', accountID, repository, runID, action) as Promise<void>,
+    host('BulkRunners', action, names, force, version) as Promise<HelperResult[]>,
+  hostHealth: (accountID: string) => host('HostHealth', accountID) as Promise<Health>,
+  preflight: (url: string, workspace: string) => host('Preflight', url, workspace) as Promise<Check[]>,
 };
 
 // Profiles and runner records from older versions can name a GitHub Enterprise host. They are kept

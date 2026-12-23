@@ -23,20 +23,23 @@ make -j "$(sysctl -n hw.logicalcpu)" sqlite3 libsqlite3.a
 test "$(./sqlite3 :memory: "PRAGMA key='provider-test'; PRAGMA cipher_provider;" | tail -n 1)" = commoncrypto
 test "$(./sqlite3 :memory: 'PRAGMA cipher_version;')" = "$version community"
 
-mkdir -p "$install_dir/bin" "$install_dir/include" "$install_dir/lib/pkgconfig" "$install_dir/share/sqlcipher"
+mkdir -p "$install_dir/bin" "$install_dir/include" "$install_dir/lib" "$install_dir/share/sqlcipher"
 install -m755 sqlite3 "$install_dir/bin/sqlcipher"
 install -m644 sqlite3.h "$install_dir/include/"
 install -m644 libsqlite3.a "$install_dir/lib/libsqlcipher.a"
 install -m644 "$source_dir/LICENSE.md" "$install_dir/share/sqlcipher/SQLCipher-LICENSE.md"
 install -m644 "$source_dir/SQLITE_LICENSE.md" "$install_dir/share/sqlcipher/SQLite-LICENSE.md"
-cat > "$install_dir/lib/pkgconfig/sqlcipher.pc" <<PKGCONFIG
-prefix=$install_dir
-Name: SQLCipher
-Description: SQLCipher Community Edition with CommonCrypto
-Version: $version
-Libs: "$install_dir/lib/libsqlcipher.a" -framework Security -framework CoreFoundation -lz
-Cflags: -I\${prefix}/include
+# cgo asks pkg-config for this one library. macOS has none, and Homebrew's no longer
+# comes prebuilt for Intel, so this answers instead.
+cat > "$install_dir/bin/pkg-config" <<PKGCONFIG
+#!/bin/sh
+case "\$*" in
+"--cflags sqlcipher" | "--cflags -- sqlcipher") echo '"-I$install_dir/include"' ;;
+"--libs sqlcipher" | "--libs -- sqlcipher") echo '"$install_dir/lib/libsqlcipher.a" -framework Security -framework CoreFoundation -lz' ;;
+*) echo "pkg-config: only sqlcipher is available here, not: \$*" >&2; exit 1 ;;
+esac
 PKGCONFIG
+chmod 755 "$install_dir/bin/pkg-config"
 cat > "$install_dir/share/sqlcipher/native-sqlcipher.cdx.json" <<SBOM
 {
   "bomFormat": "CycloneDX",

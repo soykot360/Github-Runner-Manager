@@ -44,7 +44,7 @@ func launch() error {
 					}
 					if (document.querySelector("main h1")?.textContent === "Accounts" &&
 						document.querySelector("main .empty")?.textContent === "No GitHub accounts are connected." &&
-						!document.querySelector("main [role=alert]")) {
+						!document.querySelector("main [role=alert]:not(:empty)")) {
 						clearInterval(probe);
 						fetch("/__desktop-smoke-ready", { method: "POST" });
 					}

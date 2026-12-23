@@ -78,11 +78,10 @@ user. It shares account profiles with the CLI and uses embedded assets.
 
 `ghrunner runner package stage DIRECTORY` prepares the verified runner files in a
 separate subdirectory. Staging keeps the official runner executables and skips
-the bundled Node command symlinks. The equivalent desktop command is **Prepare
-directory** under **Runner packages**.
+the bundled Node command symlinks.
 
 List runner groups with `ghrunner --account ID groups list org ORGANIZATION`.
-In the desktop use **Runner groups**. GitHub makes these views available according to the
+GitHub makes them available according to the
 selected token's permissions and the target's plan.
 
 ## Preview build evidence
@@ -97,8 +96,7 @@ information and CycloneDX SBOMs. Repository push runs attest the files after CI
 passes. The binaries require the corresponding native runtime libraries
 described above.
 
-Run `ghrunner database check` or choose **Check local database** under **Accounts**
-to verify SQLCipher page authentication and the SQLite structure.
+Run `ghrunner database check` to verify SQLCipher page authentication and the SQLite structure.
 
 See the [user guide](docs/guide/README.md), [administrator guide](docs/administration.md),
 [developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
