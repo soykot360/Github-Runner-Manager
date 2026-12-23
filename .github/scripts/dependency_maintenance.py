@@ -870,6 +870,15 @@ def ensure_validation_runs(pull, head, dry_run):
     return dispatched
 
 
+def delete_merged_branch(ref):
+    # GitHub left the branch behind when this workflow's token merged #72, despite the repository setting.
+    try:
+        repo_api(f"git/refs/heads/{ref}", "--method", "DELETE")
+        print(f"Deleted {ref}")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        print(f"Could not delete {ref}; it may already be gone")
+
+
 def review(number, base, dry_run):
     pull = repo_api(f"pulls/{number}")
     if not bot_pull(pull):
@@ -931,6 +940,7 @@ def review(number, base, dry_run):
         raise RuntimeError("GitHub rejected the protected squash merge")
     print(f"Merged #{number} at {merged['sha']}")
     validate_production(merged["sha"], dry_run=False)
+    delete_merged_branch(current["head"]["ref"])
     return None
 
 

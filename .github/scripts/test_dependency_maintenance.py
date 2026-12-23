@@ -1,7 +1,17 @@
 import json
+import subprocess
 import unittest
+from unittest.mock import patch
 
-from dependency_maintenance import Decision, assess, bot_pull, checks_pass, verified_bot_commit
+from dependency_maintenance import (
+    REPO,
+    Decision,
+    assess,
+    bot_pull,
+    checks_pass,
+    delete_merged_branch,
+    verified_bot_commit,
+)
 
 
 def npm(version, license_name="MIT", scripts=None, pw_digest=None):
@@ -155,6 +165,15 @@ class PolicyTests(unittest.TestCase):
             )}),
             Decision(checks=(("sqlcipher_macos", "4.22.0", h2),)),
         )
+
+    def test_merged_branch_is_deleted_and_a_failure_does_not_stop_the_run(self):
+        with patch("dependency_maintenance.subprocess.check_output", return_value=b"") as call:
+            delete_merged_branch("dependabot/go_modules/x")
+        self.assertEqual(call.call_args.args[0], ["gh", "api", f"repos/{REPO}/git/refs/heads/dependabot/go_modules/x",
+                                                  "--method", "DELETE"])
+        with patch("dependency_maintenance.subprocess.check_output",
+                   side_effect=subprocess.CalledProcessError(1, "gh")):
+            delete_merged_branch("dependabot/go_modules/x")
 
     def test_trusted_identities_and_exact_required_results(self):
         repo = "soykot360/Github-Runner-Manager"
