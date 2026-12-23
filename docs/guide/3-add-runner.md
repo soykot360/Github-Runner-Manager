@@ -47,7 +47,8 @@ the app runs as administrator.
 
 ## Desktop
 
-1. Open **Runners** (under **This computer**) and choose **Add runner**.
+1. Open **Runners** (under **This computer**, or the name of the
+   [other computer](4-operate.md#other-computers) you chose) and choose **Add runner**.
 2. **Target and credential**: choose **Use a saved account** and search for
    the repository or organization, or type its URL. Without an account,
    choose **Paste a registration token from GitHub** and paste the token.

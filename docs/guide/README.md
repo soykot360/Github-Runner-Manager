@@ -32,7 +32,7 @@ first.
    a one-hour registration token.
 3. [Add a runner](3-add-runner.md): set one up and use it in a workflow.
 4. [Operate runners](4-operate.md): status, logs, start, stop, labels,
-   settings and versions.
+   settings, versions and your other computers.
 5. [Health check and diagnostics](5-diagnostics.md): a checkup routine, and
    what to do when something is wrong.
 6. [Maintain](6-maintain.md): app updates, toolchains, backups, roles, the
@@ -93,4 +93,6 @@ GitHub page, and jobs with `runs-on: self-hosted` run on it.
 | Your saved accounts (encrypted database) | Linux: `~/.config/GitHubRunnerManager`; macOS: `~/Library/Application Support/GitHubRunnerManager` | `%LOCALAPPDATA%\GitHubRunnerManager` |
 | Account secrets and the database key | Secret Service (Linux), Keychain (macOS) | Credential Manager |
 
-Nothing is kept in your home folder except your own saved accounts.
+Nothing is kept in your home folder except your own saved accounts and the
+app's preferences, such as the theme, the update channel and the list of your
+other computers.

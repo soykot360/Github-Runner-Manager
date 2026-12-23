@@ -16,8 +16,8 @@ See [other computers](https://github.com/soykot360/Github-Runner-Manager/blob/pr
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -52,8 +52,8 @@ password. See [other computers](https://github.com/soykot360/Github-Runner-Manag
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -86,8 +86,8 @@ result message; the operation continues.
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -113,8 +113,8 @@ This prerelease improves the Desktop layout and runner and account workflows.
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -145,8 +145,8 @@ This beta comes with a complete user guide and clearer command help.
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -173,8 +173,8 @@ Dependency update: `github.com/go-openapi/runtime` 0.33.6.
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
@@ -217,8 +217,8 @@ Dependency updates: `golang.org/x/sys` 0.51.0, `github.com/go-openapi/loads`
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
 ARM64);
 Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
-tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
-includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
 has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
 keyless build provenance; see
 [installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).

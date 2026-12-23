@@ -7,6 +7,12 @@ mocked backend (`desktop/ui/tests/gallery.spec.ts`), at the minimum
 CI keeps the full set for each commit as the `desktop-screenshots` artifact;
 pixel baselines (`tests/__screenshots__`) were updated only after review.
 
+This page records that review, so its pictures show the Desktop of the time.
+Since then each runner has its own page (0.1.1-beta.2), and 0.1.1-beta.3 added
+**Computers** and moved toolchains, runner packages, runner groups and the
+repository and organization lists to the CLI. The [user guide](guide/README.md)
+shows the current screens.
+
 ## Issue register
 
 | # | Screen | State | Severity | Found | Expected, and now |
@@ -34,7 +40,7 @@ pixel baselines (`tests/__screenshots__`) were updated only after review.
 | ![Accounts with no visible current account](images/desktop-review/before-accounts.png) | ![Accounts in the dark theme: current account in the top bar, legacy profile flagged](images/desktop-review/after-accounts-dark.png) |
 | ![Runner actions menu: Stop runs at once](images/desktop-review/before-runner-actions.png) | ![Stop dialog: plan, running-job warning and consent](images/desktop-review/after-runner-stop.png) |
 | ![Add runner offering enterprise and custom-host URLs](images/desktop-review/before-add-runner.png) | ![Add runner network step: port filter, not an allowlist](images/desktop-review/after-add-runner-network.png) |
-| ![Connect dialog mixing methods](images/desktop-review/before-connect.png) | ![Connect chooser explaining each method](images/connect-account.png) |
+| ![Connect dialog mixing methods](images/desktop-review/before-connect.png) | ![Connect chooser explaining each method](guide/images/accounts-connect.png) |
 | (no first-run screen) | ![First run: add runner with a token or connect an account](images/desktop-review/after-onboarding.png) |
 | (no details view) | ![Runner details: overview, access, toolchains, lifecycle](images/desktop-review/after-runner-details.png) |
 
@@ -46,6 +52,6 @@ pixel baselines (`tests/__screenshots__`) were updated only after review.
 - Keyboard use, focus restored after dialogs, accessible names, contrast and
   axe WCAG 2.x A/AA in both themes (`layout.spec.ts`, `accounts.spec.ts`,
   `runners.spec.ts`).
-- The installed app on all six Desktop targets through each platform's
+- Up to 0.1.1-beta.2, the installed app on all six Desktop targets through each platform's
   accessibility API (*Desktop click-through* jobs, see
   [acceptance](https://github.com/soykot360/Github-Runner-Manager/blob/v0.1.1-beta.2/docs/acceptance.md)).

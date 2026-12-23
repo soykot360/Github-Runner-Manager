@@ -34,6 +34,14 @@ another directory or use **Verify downloaded package** to authenticate it agains
 its own immutable release. A newer release does not affect this check. To
 install a saved package yourself, see [Installation](installation.md).
 
+## Other computers
+
+**Computers → Update app…** updates the app on a computer you manage over SSH.
+That computer finds the newest release on the channel chosen here, verifies it
+itself and installs it, together with the desktop app if a Linux computer has
+both. It needs root or `sudo` without a password there. See
+[other computers](guide/4-operate.md#other-computers).
+
 ## Command line
 
 ```sh

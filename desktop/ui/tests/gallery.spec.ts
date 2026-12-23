@@ -60,7 +60,14 @@ const screens: Record<string, Screen> = {
   'accounts-menu': { open: async (page) => { await accounts(page); await menu(page, 'Actions for octo-operator'); } },
   'github-runners': { open: async (page) => { await openView(page, 'Runners on GitHub'); } },
   'operations': { open: async (page) => { await openView(page, 'Operations'); } },
-  'computers': { open: async (page) => { await openView(page, 'Computers'); } },
+  'computers': { overrides: { OnComputer: () => '0.9.0' }, open: async (page) => {
+    await page.evaluate(() => {
+      localStorage.setItem('grm.computers', '["laptop","build@build-server"]');
+      localStorage.setItem('grm.computer-names', '{"build@build-server":"Build server"}');
+    });
+    await page.reload();
+    await openView(page, 'Computers');
+  } },
   'updates': { open: async (page) => { await openView(page, 'Application updates'); } },
 };
 

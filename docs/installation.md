@@ -3,10 +3,13 @@
 Download standalone packages from [GitHub Releases](https://github.com/soykot360/Github-Runner-Manager/releases).
 The preview manages repository and organization runners on github.com:
 discovery, setup with a registration token or a saved account, restricted
-service users, operation and removal. See the
+service users, operation and removal, here and on your other computers over
+SSH. See the
 [capability matrix](runner-capabilities.md) for each platform.
 
-For an installed version, see [application update checks](updates.md).
+For an installed version, see [application updates](updates.md). To install the
+app on another Ubuntu computer from the Desktop, see
+[other computers](guide/4-operate.md#other-computers).
 
 ## Verify downloads
 
@@ -17,7 +20,7 @@ payload's size and SHA-256 digest.
 
 ```sh
 repo=soykot360/Github-Runner-Manager
-tag=v0.1.0-beta.5
+tag=v0.1.1-beta.4    # the release you chose
 gh release verify "$tag" --repo "$repo"
 cosign verify-blob --bundle manifest.cosign.bundle.json \
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \

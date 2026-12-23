@@ -1,4 +1,4 @@
-# Administer the development preview
+# Administrator guide
 
 ## Workstation prerequisites
 
@@ -6,13 +6,14 @@ Run the Desktop and CLI in the same regular user's session. Encrypted profile
 metadata and vault entries belong to that user's desktop identity. On Ubuntu an
 unlocked Secret Service collection must be running. Windows uses Credential
 Manager. macOS uses the active user's Keychain. See [installation](installation.md)
-for compatible preview packages and verification steps.
+for compatible preview packages and verification steps. On a server without a
+desktop session, add runners with registration tokens instead; they need no
+vault.
 
-Use a GitHub Cloud token scoped to the account and resources you intend to read.
-Repository runner endpoints require repository Administration read permission
-for fine-grained tokens. Organization runner endpoints require Self-hosted
-runners read permission. Check the official permission table before creating a
-token. Enterprise-level runners and GitHub Enterprise Server aren't supported;
+Scope a github.com token to the resources you manage. With fine-grained tokens,
+repository runners need repository Administration permission and organization
+runners need organization Self-hosted runners permission: read to list them,
+write to add, remove or relabel them. See [authentication](authentication.md). Enterprise-level runners and GitHub Enterprise Server aren't supported;
 see [migration](migration.md#from-versions-that-managed-github-enterprise). [GitHub self-hosted runner REST API](https://docs.github.com/en/rest/actions/self-hosted-runners)
 
 Use a saved account ID for automation and send secrets through the prompt or
@@ -40,15 +41,28 @@ vault and retry. If the database key is missing, preserve the state files
 before attempting recovery from a portable backup. Use
 `ghrunner database check` to check database integrity.
 
-## Runner packages
+## Runners and who may change them
 
-The `ghrunner runner package stage` command downloads and extracts a pinned
-official runner. Keep the staging directory
-within a user-controlled location. Runner provisioning, service management,
-and workspace ACL configuration remain outside the preview. Use a disposable
-host for running jobs and follow GitHub's account and repository access
-guidance. A job can execute arbitrary workflow-provided code under its runner
-identity. [GitHub self-hosted runner security](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners)
+Setting up a runner creates its user, folders, service and access, after the
+operating system authorizes it; removal undoes what setup created. See the
+[user guide](guide/README.md). People manage the runners they set up;
+administrators can give others a [role](guide/6-maintain.md#roles), and every
+change is in the [audit trail](guide/6-maintain.md#audit-trail).
+
+A job runs whatever code its workflow contains, as the runner user. Keep the
+default restricted profile, use self-hosted runners with private repositories,
+and use separate virtual machines for untrusted workflows. [GitHub self-hosted runner security](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners)
+
+`ghrunner runner package download` and `stage` fetch and verify GitHub's official
+runner archive without setting up a runner, for inspection or offline use.
+
+## Other computers
+
+The Desktop manages other Linux and macOS computers through your own `ssh`. The
+other computer needs the app, and root or `sudo` without a password to change
+runners. [Other computers](guide/4-operate.md#other-computers) has a `sudoers`
+rule limited to this app. Anyone who holds that SSH key can then change the
+runners there: see the [threat model](threat-model.md).
 
 ## Build verification
 

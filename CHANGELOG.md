@@ -2,11 +2,7 @@
 
 ## Unreleased
 
-- Install verified updates from Desktop and with `ghrunner update install`,
-  without a manual installation step. Replacements that fail are rolled back,
-  except for DEB packages managed by APT.
-- Select the portable package for Windows x64 folders that were not installed
-  by the installer.
+- Bring the documentation and its pictures up to date with the current app.
 
 ## [0.1.1-beta.4] - 2026-12-24
 
@@ -68,6 +64,18 @@
 ### Changed
 
 - Update Go and frontend dependencies.
+
+## 0.1.0-beta.5 to 0.1.0-beta.8 - 2026-12-09 to 2026-12-11
+
+See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/releases).
+
+## 0.1.0-beta.4 - 2026-12-04
+
+- Install verified updates from Desktop and with `ghrunner update install`,
+  without a manual installation step. Replacements that fail are rolled back,
+  except for DEB packages managed by APT.
+- Select the portable package for Windows x64 folders that were not installed
+  by the installer.
 
 ## 0.1.0-beta.3
 

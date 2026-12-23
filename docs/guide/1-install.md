@@ -18,6 +18,9 @@ server without a desktop).
 `ARCH` is `amd64` (Intel and AMD) or `arm64` (Apple Silicon, ARM servers and
 Windows on ARM). Ubuntu 22.04 and older are not supported.
 
+Already have the Desktop on one computer? It can install the app on your other
+Ubuntu computers over SSH: see [other computers](4-operate.md#other-computers).
+
 ## Verify the download
 
 Every release lists the SHA-256 of each file in `SHA256SUMS`. Download it next
@@ -35,7 +38,7 @@ with `gh` and `cosign`, see [installation and verification](../installation.md#v
 ## Ubuntu
 
 ```sh
-version=0.1.0-beta.7    # the release you chose
+version=0.1.1-beta.4    # the release you chose
 arch=$(dpkg --print-architecture)
 . /etc/os-release; series=$([ "$VERSION_ID" = 24.04 ] && echo ubuntu2404_)
 base=https://github.com/soykot360/Github-Runner-Manager/releases/download/v$version
@@ -93,7 +96,7 @@ tarball on Linux, copy `ghrunner` into a root-owned folder such as
 ## Check the installation
 
 ```sh
-ghrunner version     # prints the version, e.g. 0.1.0-beta.7
+ghrunner version     # prints the version, e.g. 0.1.1-beta.4
 ghrunner doctor      # OS, architecture, and whether git, docker and the service manager are present
 ```
 

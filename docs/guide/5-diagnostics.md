@@ -85,6 +85,7 @@ look at the last lines for the reason.
 | Stop, update or removal says a job is running | `ghrunner runner stop NAME --dry-run` | Wait for the job, or add `--force` to cancel it |
 | Setup ended with exit code 3 | The message names the failed step | Fix it and run the same command again; a registration token may need renewing |
 | `administrator authorization` is refused | Where the app is installed | Run the installed package, not a copy in your home folder ([install](1-install.md#where-to-install)) |
+| The Desktop can't reach another computer | `ssh ADDRESS` in a terminal: does it sign in without asking anything? | See the [messages for other computers](4-operate.md#other-computers) |
 | `belongs to another user` | Who set the runner up | Ask an administrator for a [role](6-maintain.md#roles) |
 | Account commands fail on a Linux server | The vault | See [the account vault on servers](1-install.md#linux-the-account-vault) |
 | `401` or `Bad credentials` from GitHub | `ghrunner account verify` | The token expired or was revoked: `ghrunner account rotate ID` |

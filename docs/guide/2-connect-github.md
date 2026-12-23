@@ -59,7 +59,8 @@ expiry, then copy the token once.
      **Find installations** and pick one.
 3. The account appears in **Saved accounts**. The account in the bar at the
    top of the window is the **current** one: every GitHub action uses it.
-   Choose **Use** on another row to switch.
+   Choose **Use** on another row to switch. Accounts stay on this computer,
+   also while you manage [another one](4-operate.md#other-computers).
 
 ![Connect GitHub account: browser, GitHub CLI session, personal access token or GitHub App](images/accounts-connect.png)
 
@@ -71,7 +72,7 @@ Each account's **Actions** menu has:
 | **Check access** | Probes a repository or organization: visibility, runner list and groups, read-only |
 | **Rename** | Changes the name shown in this app only |
 | **Set as default** / **Clear default** | The default account is preselected when the app starts and used by the CLI without `--account` |
-| **Replace token** / **Replace key** | Saves a new token (it must belong to the same GitHub user) or a new App key |
+| **Replace token** / **Replace key** | Saves a new token (it must belong to the same GitHub user) or a new App key. A GitHub CLI session has neither: run `gh auth refresh` |
 | **Remove** | Deletes the saved account and its secret from this computer. Revoke the token on GitHub yourself |
 
 ![An account's Actions menu, and the local account data tools](images/accounts-menu.png)

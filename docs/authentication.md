@@ -1,11 +1,11 @@
 # GitHub authentication
 
-Open **Accounts → Connect account** and pick an available method.
+Open **Accounts → Connect GitHub account** and pick an available method.
 
-![Desktop connect chooser: browser sign-in, GitHub CLI session, personal access token or GitHub App](images/connect-account.png)
+![Desktop connect chooser: browser sign-in, GitHub CLI session, personal access token or GitHub App](guide/images/accounts-connect.png)
 
 - **GitHub CLI** connects a session already signed in with the official
-  `gh` CLI. Choose the displayed login and hostname. Use GitHub CLI 2.105.0
+  `gh` CLI. Choose the displayed login. Use GitHub CLI 2.105.0
   or later, with access to its credential store. The app resolves your chosen
   session when needed and keeps no credential copy. It also leaves the active
   account and configuration unchanged. To reauthenticate, use `gh auth login`
@@ -13,7 +13,7 @@ Open **Accounts → Connect account** and pick an available method.
 - **Personal access token** works without GitHub CLI. Paste a token to detect
   its format, validate its identity, and check basic discovery. You can save a
   limited account and check runner access to a specific resource afterward.
-- **Authorize in browser** appears when the deployment configures a GitHub
+- **Sign in with GitHub in your browser** appears when the deployment configures a GitHub
   OAuth App. Get a device code, open GitHub in your system browser, enter the
   code, and approve. The default asks for organization read access. Private
   repository access is optional and requests the broad OAuth `repo` scope.
@@ -77,12 +77,12 @@ ghrunner --account ID repos
    `GHRUNNER_OAUTH_CLIENT_ID` for the app process. Distributor builds can use
    Go linker symbol `github.com/soykot360/Github-Runner-Manager/internal/accounts.publicOAuthClientID`.
    Device authorization uses only the public client ID.
-3. Run `ghrunner account connect-browser` or use **Authorize in browser** in
-   Desktop. The CLI prints the device URL and code on standard error and
+3. Run `ghrunner account connect-browser` or use **Sign in with GitHub in your browser** in
+   Desktop. The command is hidden from the help until a client ID is set. The CLI prints the device URL and code on standard error and
    emits profile JSON on success. Use `--private-repos` only when needed.
 
-Production preview packages use PAT and GitHub CLI by default. This deployment
-integration requires an OAuth App client ID before browser sign-in is available.
+Published packages have no OAuth App client ID, so they offer GitHub CLI
+sessions, personal access tokens and GitHub Apps only.
 
 [Register a GitHub OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) ·
 [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow) ·
@@ -90,12 +90,12 @@ integration requires an OAuth App client ID before browser sign-in is available.
 
 ## Create a fine-grained token
 
-![Desktop personal access token dialog with the authentication method, permission guide and token settings link](images/permission-guide.png)
+![Desktop personal access token dialog with the authentication method, permission guide and token settings link](guide/images/accounts-token.png)
 
 1. Open **GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Give it an identifiable name and an expiration that fits the work.
 3. Select the correct resource owner. For repository work, select **Only select repositories** and choose the required repositories.
-4. Use the read permissions below for the features you want.
+4. Set the permissions below for the features you want: read to look, write to add, remove or relabel runners.
 5. Generate the token, enter it in the masked field, and choose **Validate connection and access**. Save the connection once you have reviewed the results.
 
 [Open GitHub fine-grained token settings](https://github.com/settings/personal-access-tokens/new)
@@ -116,18 +116,18 @@ and organizations. Prefer the fine-grained token when the endpoint supports it.
 | Discover organizations with `GET /user/orgs` | No additional permission documented for the list call | GitHub filters the organizations by the authorization. `read:org` can expose memberships and teams when those calls are needed |
 | List or inspect runners with `GET /repos/{owner}/{repo}/actions/runners` | Repository **Administration: Read** | GitHub documents `repo`, including for public repositories. The account also needs administrator access. `public_repo` alone is insufficient |
 | List organization runners and groups with `GET /orgs/{org}/actions/runners` or `GET /orgs/{org}/actions/runner-groups` | Organization **Self-hosted runners: Read** | `admin:org` is broader than inventory. GitHub documents an additional `repo` requirement for applicable private repository access |
-| Registration/removal token endpoints, runner labels, and runner deletion | Repository **Administration: Write** or organization **Self-hosted runners: Write**, as documented for the endpoint | Broader runner administration. These writes are unnecessary for this preview |
-| Assign repositories to an organization runner group | Organization **Self-hosted runners: Write** and the endpoint's required repository **Metadata: Read** | Group access changes are unavailable in this preview |
-| List workflow runs and jobs | Repository **Actions: Read** | Select only scopes the individual endpoint documents. Monitoring is unavailable in this preview |
-| Dispatch, cancel, or rerun workflows | Repository **Actions: Write** | Workflow execution and changing workflow files are separate. The `workflow` scope can apply to editing workflow files and is unnecessary for runner inventory |
-| Edit repository files | Repository **Contents: Write** only for explicitly authorized file mutations | Neither Contents read nor write is required for the preview's runner inventory |
+| Registration/removal token endpoints, runner labels, and runner deletion | Repository **Administration: Write** or organization **Self-hosted runners: Write**, as documented for the endpoint | `repo` for repositories, `admin:org` for organizations. Needed to add, remove or relabel runners with a saved account; without it, use a registration token |
+| Assign repositories to an organization runner group | Organization **Self-hosted runners: Write** and the endpoint's required repository **Metadata: Read** | `admin:org`. Used by `ghrunner groups allow-repo` and `deny-repo` |
+| List workflow runs and jobs | Repository **Actions: Read** | `repo`. Used for a runner's recent jobs and `ghrunner workflow runs` |
+| Dispatch, cancel, or rerun workflows | Repository **Actions: Write** | `repo`. Used by `ghrunner workflow dispatch`, `cancel` and `rerun`. The `workflow` scope is for editing workflow files and is not needed |
+| Edit repository files | Not needed: the app never reads or writes repository contents | Not needed |
 
 [Runner API](https://docs.github.com/en/rest/actions/self-hosted-runners) ·
 [Runner group API](https://docs.github.com/en/rest/actions/self-hosted-runner-groups) ·
 [Fine-grained endpoint permission reference](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
 
 Repository deletion, SSH and GPG keys, billing, package deletion, webhooks,
-secrets, Copilot, issues, pull requests and deployments are unnecessary for the verified preview features.
+secrets, Copilot, issues, pull requests and deployments permissions are never needed.
 
 ## Validate, rotate, and troubleshoot
 
@@ -148,6 +148,7 @@ where GitHub requires it. **Remove** erases the local profile and vault
 credential. Revoke a token in GitHub to end its remote access.
 
 Short-lived runner registration and removal tokens are distinct from account
-credentials.
+credentials. While you manage [another computer](guide/4-operate.md#other-computers),
+only such a token is sent there; accounts stay on this computer.
 
 [GitHub token lifecycle and organization policy](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)

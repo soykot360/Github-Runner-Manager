@@ -1,6 +1,6 @@
 # Development guide
 
-Follow the platform dependencies in the [README](../README.md). Run commands
+Follow the platform dependencies in the [README](../README.md#build-and-test). Run commands
 from the repository root.
 
 ```sh
@@ -43,10 +43,25 @@ npm --prefix desktop/ui run test:visual  # pixel comparison in the pinned Playwr
 
 Chromium stands in for WebView2 and WebKit for WKWebView and WebKitGTK. The
 tests answer Wails calls with fixtures from `desktop/ui/tests/fixtures.ts`.
+Install both browsers once with `npx playwright install chromium webkit` in
+`desktop/ui`.
 The CI smoke tests still launch the native application on every platform.
 Pixel baselines live in `desktop/ui/tests/__screenshots__`. After an
 intended visual change, run `npm run test:visual -- --update-snapshots=all`,
-then review every changed image before committing it.
+then review every changed image before committing it. Without Docker, take the
+`*-actual.png` files from the `ui-test-report` artifact of the CI run.
+
+The pictures in the user guide come from the same fixtures. After a visible
+change, build the UI and copy the `light-default` Chromium pictures to
+`docs/guide/images`:
+
+```sh
+cd desktop/ui
+GALLERY_DIR=/tmp/gallery npx playwright test gallery --project=chromium --grep "light default"
+```
+
+`docs/guide/cli-reference.md` is generated. After changing a command, run
+`UPDATE_CLI_REFERENCE=1 go test ./cmd/ghrunner -run TestCLIReference`.
 
 The desktop build embeds the frontend bundle. The CLI can be built separately
 with `go build ./cmd/ghrunner`. The CI matrix checks native vault integration,
