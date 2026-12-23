@@ -29,7 +29,6 @@ func TestTmpTiming(t *testing.T) {
 	}
 	root := os.Getenv("SystemRoot")
 	ps := filepath.Join(root, `System32\WindowsPowerShell\v1.0\powershell.exe`)
-	mods := "PSModulePath=" + filepath.Join(root, `System32\WindowsPowerShell\v1.0\Modules`)
 	run := func(label string, env []string, name string, args ...string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
@@ -41,11 +40,20 @@ func TestTmpTiming(t *testing.T) {
 		run(label, append(env, "GHRM_SCRIPT="+s), ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "& ([scriptblock]::Create($env:GHRM_SCRIPT))")
 	}
 	item := `$i = Get-Item -LiteralPath C:\Windows -Force; [Console]::Out.Write($i.Name)`
+	full := `Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1"; `
+	work := filepath.Join(Base, "work")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := giveTo(work, a); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
-		run("cmd only", nil, filepath.Join(root, `System32\whoami.exe`))
 		script("ps, .NET only", `[Console]::Out.Write([IO.Directory]::Exists('C:\Windows'))`)
-		script("ps, Get-Item", item)
-		script("ps, Get-Item, path", item, mods)
-		script("ps, module path shown", `[Console]::Out.Write($env:PSModulePath)`)
+		script("import by path", full+item)
+		script("import by name", `Import-Module Microsoft.PowerShell.Management; `+item)
+		script("cache path set", item, "PSModuleAnalysisCachePath="+filepath.Join(work, "cache"))
+		script("no autoload+import", `$PSModuleAutoLoadingPreference = 'None'; `+full+item)
+		script("profile folders set", item, "LOCALAPPDATA="+work, "APPDATA="+work, "USERPROFILE="+work)
 	}
 }
