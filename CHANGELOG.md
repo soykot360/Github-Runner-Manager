@@ -2,16 +2,21 @@
 
 ## Unreleased
 
-- Give another computer a name of your choice with **Rename…** under
-  **Computers**.
-- Install GitHub Runner Manager on another Ubuntu computer from **Computers**,
-  as the command-line tool or the desktop app, when it is not there yet.
-- Import computers from your SSH configuration (`~/.ssh/config`).
 - Install verified updates from Desktop and with `ghrunner update install`,
   without a manual installation step. Replacements that fail are rolled back,
   except for DEB packages managed by APT.
 - Select the portable package for Windows x64 folders that were not installed
   by the installer.
+
+## [0.1.1-beta.4] - 2026-12-24
+
+### Added
+
+- Install GitHub Runner Manager on another Ubuntu 24.04 or 26.04 computer from
+  **Computers**, as the command-line tool or the desktop app, when it is not
+  there yet. [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
+- Give another computer a name of your choice with **Rename…**. [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
+- Import computers from your SSH configuration (`~/.ssh/config`). [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
 
 ## [0.1.1-beta.3] - 2026-12-24
 
@@ -104,3 +109,4 @@
 [0.1.1-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.0-beta.8...v0.1.1-beta.1
 [0.1.1-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.1...v0.1.1-beta.2
 [0.1.1-beta.3]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.2...v0.1.1-beta.3
+[0.1.1-beta.4]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.3...v0.1.1-beta.4

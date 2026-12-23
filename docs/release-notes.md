@@ -1,3 +1,35 @@
+## GitHub Runner Manager 0.1.1-beta.4
+
+This prerelease makes it easier to add your other computers.
+
+- **Install over SSH.** When a computer you add does not have GitHub Runner
+  Manager, the Desktop offers to install it there, as the command-line tool or
+  the desktop app. The package is verified on your computer, sent over SSH and
+  checked again before APT installs it. This works on Ubuntu 24.04 and 26.04,
+  as root or with `sudo` without a password. [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
+- **Names.** **Rename…** gives a computer a name of your choice. [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
+- **Import.** Add computers from your SSH configuration (`~/.ssh/config`)
+  without typing their addresses. Your keys are never read. [#93](https://github.com/soykot360/Github-Runner-Manager/pull/93)
+
+See [other computers](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/4-operate.md#other-computers).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
+includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.3...v0.1.1-beta.4](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.3...v0.1.1-beta.4).
+
 ## GitHub Runner Manager 0.1.1-beta.3
 
 This prerelease manages the runners of your other computers over SSH and
