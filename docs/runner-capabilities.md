@@ -23,7 +23,7 @@ Evidence keys:
 Required by the project plan and still open, so the stable release stays
 gated: the OAuth device sign-in has run against a fake GitHub only. A live run
 needs an OAuth or GitHub App with device flow enabled and a person to enter the
-code in a browser (see [acceptance](acceptance.md#not-yet-covered)).
+code in a browser (see [acceptance](https://github.com/soykot360/Github-Runner-Manager/blob/v0.1.1-beta.2/docs/acceptance.md#not-yet-covered)).
 
 Removed, not missing: enterprise-level runners, GitHub Enterprise Server and
 GHE.com. Records from older versions are kept and flagged; see

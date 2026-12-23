@@ -48,4 +48,4 @@ pixel baselines (`tests/__screenshots__`) were updated only after review.
   `runners.spec.ts`).
 - The installed app on all six Desktop targets through each platform's
   accessibility API (*Desktop click-through* jobs, see
-  [acceptance](acceptance.md)).
+  [acceptance](https://github.com/soykot360/Github-Runner-Manager/blob/v0.1.1-beta.2/docs/acceptance.md)).

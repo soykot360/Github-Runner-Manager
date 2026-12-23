@@ -268,6 +268,5 @@ toolchain state live under the root-owned manager folder and hold no secrets.
 | macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG, live runner acceptance |
 
 [GitHub Actions](https://github.com/soykot360/Github-Runner-Manager/actions)
-contains the native and security test results, and the
-[live acceptance](acceptance.md) runs on every host above (see the
-[capability matrix](runner-capabilities.md)). See the [roadmap](../ROADMAP.md).
+contains the native and security test results. Earlier
+[live acceptance](https://github.com/soykot360/Github-Runner-Manager/blob/v0.1.1-beta.2/docs/acceptance.md) runs covered every host above (see the [capability matrix](runner-capabilities.md)). See the [roadmap](../ROADMAP.md).

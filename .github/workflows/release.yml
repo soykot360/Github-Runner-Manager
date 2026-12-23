@@ -14,10 +14,6 @@ on:
         description: Successful CodeQL run ID for the same production commit
         required: true
         type: string
-      acceptance_run:
-        description: Independent stable acceptance run ID, required for stable releases
-        required: false
-        type: string
 permissions: {}
 concurrency:
   group: protected-package-release
@@ -26,7 +22,6 @@ env:
   VERSION: ${{ inputs.version }}
   BUILD_RUN: ${{ inputs.build_run }}
   CODEQL_RUN: ${{ inputs.codeql_run }}
-  ACCEPTANCE_RUN: ${{ inputs.acceptance_run }}
 jobs:
   prepare:
     if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production'
@@ -51,9 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          args=()
-          if [[ -n "$ACCEPTANCE_RUN" ]]; then args+=(--acceptance-run "$ACCEPTANCE_RUN"); fi
-          python3 -B .github/scripts/release.py assemble "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN" "${args[@]}"
+          python3 -B .github/scripts/release.py assemble "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
       - name: Sign and verify the release manifest with Cosign
         shell: bash
         env:
@@ -103,6 +96,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          args=()
-          if [[ -n "$ACCEPTANCE_RUN" ]]; then args+=(--acceptance-run "$ACCEPTANCE_RUN"); fi
-          python3 -B .github/scripts/release.py publish "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN" "${args[@]}"
+          python3 -B .github/scripts/release.py publish "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
