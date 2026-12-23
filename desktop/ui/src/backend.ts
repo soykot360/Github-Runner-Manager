@@ -88,11 +88,13 @@ const service = 'github.com/soykot360/Github-Runner-Manager/internal/desktopback
 
 // The computer whose runners are shown: '' is this one, anything else is an SSH address.
 let computer = '';
-export function selectComputer(address: string) { computer = address; }
-export const here = () => computer || 'this computer';
+let computerName = ''; // for people only; calls always go to the address
+export function selectComputer(address: string, name: string) { computer = address; computerName = name; }
+export const currentAddress = () => computer;
+export const here = () => computerName || 'this computer';
 // Names another computer in a confirmation; on this one nothing needs saying.
-export const onComputer = () => computer && ' on ' + computer;
-export const authorizes = () => computer ? `Changes are made on ${computer} as root or with sudo.` : 'You authorize as an administrator.';
+export const onComputer = () => computer && ' on ' + computerName;
+export const authorizes = () => computer ? `Changes are made on ${computerName} as root or with sudo.` : 'You authorize as an administrator.';
 
 // While a change runs the computer can't be switched, so its result and progress stay on screen.
 const changes = new Set(['AddRunner', 'RemoveRunner', 'ReconfigureRunner', 'ControlRunner', 'RepairRunner', 'UpdateRunner', 'BulkRunners',
@@ -126,7 +128,9 @@ export const api = {
   updatePackage: (download: boolean) => Call.ByName(service + '.UpdatePackage', download) as Promise<UpdateResult>,
   installUpdate: (version: string, source: string, digest: string) =>
     Call.ByName(service + '.InstallUpdate', version, source, digest) as Promise<UpdateResult>,
+  sshComputers: () => Call.ByName(service + '.SSHComputers') as Promise<string[]>,
   checkComputer: (address: string) => Call.ByName(service + '.OnComputer', address, 'Version', []) as Promise<string>,
+  installOnComputer: (address: string, product: 'cli' | 'desktop') => Call.ByName(service + '.InstallOnComputer', address, product) as Promise<string>,
   checkComputerUpdate: (address: string) => Call.ByName(service + '.OnComputer', address, 'CheckUpdate', []) as Promise<UpdateResult>,
   installComputerUpdate: (address: string, version: string, source: string, digest: string) =>
     Call.ByName(service + '.OnComputer', address, 'InstallUpdate', [version, source, digest]) as Promise<UpdateResult>,

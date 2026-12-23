@@ -35,18 +35,28 @@ The `service` part of each runner in `runner list` reads like
 The Desktop can manage the runners of your other Linux and macOS computers
 over SSH, such as a laptop or a server without a screen.
 
-1. On the other computer, install GitHub Runner Manager (the CLI is enough),
-   in the same version as here.
-2. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
+1. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
    nothing. Ports, keys and jump hosts come from your SSH configuration.
-3. In the Desktop open **Computers**, enter the address (`laptop`,
-   `user@host` or `ssh://user@host:2222`) and choose **Add computer**.
+2. In the Desktop open **Computers**, enter the address (`laptop`,
+   `user@host` or `ssh://user@host:2222`) and choose **Add computer**. Or
+   choose **Import from SSH configuration…** and pick from the computers named
+   in `~/.ssh/config`. Only their names are read, never your keys.
+3. If the computer does not have GitHub Runner Manager yet, the Desktop offers
+   to install it: the command-line tool for a server, or the desktop app. This
+   works on Ubuntu 24.04 and 26.04, as root or with `sudo` without a password.
+   The release is verified on this computer, sent over SSH, checked again there
+   and installed with APT, in the same version as here. On Fedora and macOS,
+   install it there yourself first; the CLI is enough. After an import, use
+   **Check connection** to be offered the installation.
 4. Choose it in the bar at the top. **Runners** and **Operations** now act on
    it: add, start, stop, update, repair, remove, logs, health and backups.
 
+**Rename…** in the list gives a computer a name of your choice. It is shown
+only in this app; the connection keeps using the address.
+
 Changing runners there needs root, or an account that can run `sudo` without a
 password; otherwise you can only look. To allow only what this app
-needs, add this on the other computer with `sudo visudo -f
+needs once it is installed, add this on the other computer with `sudo visudo -f
 /etc/sudoers.d/ghrunner-remote`:
 
 ```text
@@ -64,7 +74,8 @@ and installs it, together with the desktop app if a Linux computer has both.
 | --- | --- |
 | **is not a known SSH host yet** | Run `ssh ADDRESS` once in a terminal and accept its key |
 | **refused the SSH sign-in** | Set up key-based sign-in for that address |
-| **does not have GitHub Runner Manager**, **is too old** | Install or update it there once; later updates work from here |
+| **does not have GitHub Runner Manager** | Choose **Check connection** under **Computers** and install it |
+| **is too old** | Update it there once; later updates work from here |
 | **needs administrator rights on that computer** | Connect as root or allow `sudo` as above |
 
 ## Runner details

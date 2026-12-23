@@ -114,6 +114,12 @@ computer. `remoteProtocol` changes when the two ends stop being compatible.
 Requests from here run unattended there, so the helper is started with
 `sudo -n` and never prompts.
 
+A computer without the app gets it from `remote_install.go`: a fixed probe
+reads its system, the DEB of this exact version is authenticated here against
+the signed release manifest (as for an update), and a fixed shell program
+receives it on standard input, compares its SHA-256 and runs APT. The checksum
+is the only value placed in that program.
+
 ### Decision: one-shot helper and a plaintext hash-chained audit trail
 
 The original plan called for a long-running management daemon that owns local

@@ -45,7 +45,7 @@ func fakeSSH(t *testing.T, mode string) {
 	t.Helper()
 	real := sshCommand
 	t.Cleanup(func() { sshCommand = real })
-	sshCommand = func(ctx context.Context, _ string) *exec.Cmd {
+	sshCommand = func(ctx context.Context, _, _ string) *exec.Cmd {
 		cmd := exec.CommandContext(ctx, os.Args[0])
 		cmd.Env = append(os.Environ(), "GHRUNNER_TEST_REMOTE="+mode)
 		return cmd
@@ -150,7 +150,7 @@ func TestProgressReachesTheWindow(t *testing.T) {
 
 func TestConnectionFailuresAreExplained(t *testing.T) {
 	c := &Console{}
-	for mode, want := range map[string]string{"missing": "install the ghrunner command there", "old": "too old", "newer": "same version"} {
+	for mode, want := range map[string]string{"missing": "does not have GitHub Runner Manager", "old": "too old", "newer": "same version"} {
 		fakeSSH(t, mode)
 		if err := c.callHost(context.Background(), "laptop", nil, "Version"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", mode, err)
@@ -181,7 +181,7 @@ func TestCancelEndsTheConnection(t *testing.T) {
 
 func TestComputerAddress(t *testing.T) {
 	for address, ok := range map[string]bool{
-		"laptop": true, "me@10.0.0.5": true, "ssh://me@host.example:2222": true, "build-01.lan": true,
+		"laptop": true, "me@10.0.0.5": true, "ssh://me@host.example:2222": true, "build-01.lan": true, "my_server": true,
 		"": false, "-oProxyCommand=sh": false, "host;id": false, "a b": false, "me@-host": false, "$(id)": false, "host:22": false, "ssh://-x": false, "a\nb": false,
 	} {
 		if validComputer(address) != ok {

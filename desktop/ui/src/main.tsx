@@ -16,8 +16,8 @@ import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
 import { LocalRunners } from './Runners';
 import { Operations } from './Operations';
-import { Computers, storeComputers, storedComputers } from './Computers';
-import { accountLabel, api, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
+import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
+import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
 
@@ -47,7 +47,7 @@ function viewFromHash(): View {
 function runnerFromHash() {
   if (!location.hash.startsWith('#local/')) return '';
   // A page of a runner on another computer than the chosen one: a runner here may have the same name.
-  if ((history.state?.computer ?? 'this computer') !== here()) return '';
+  if ((history.state?.computer ?? '') !== currentAddress()) return '';
   try {
     return decodeURIComponent(location.hash.slice('#local/'.length));
   } catch {
@@ -107,7 +107,7 @@ function App() {
   const [runner, setRunner] = useState(runnerFromHash);
   function navigate(next: View, name = '') {
     const hash = '#' + next + (name && '/' + encodeURIComponent(name));
-    history[location.hash === hash ? 'replaceState' : 'pushState']({ computer: here() }, '', hash);
+    history[location.hash === hash ? 'replaceState' : 'pushState']({ computer: currentAddress() }, '', hash);
     setView(next);
     setRunner(name);
   }
@@ -127,14 +127,25 @@ function App() {
   }, []);
   const [computers, setComputers] = useState(storedComputers);
   useEffect(() => storeComputers(computers), [computers]);
+  const [names, setNames] = useState(storedNames);
+  useEffect(() => storeNames(names), [names]);
+  const nameOf = (address: string) => names.get(address) ?? address;
   const changing = useSyncExternalStore(watchChanges, isChanging);
   const [computer, setComputer] = useState('');
   // Every view of a computer is mounted anew for the next one, so nothing from the last stays on screen.
   function choose(address: string) {
-    selectComputer(address);
+    selectComputer(address, nameOf(address));
     setComputer(address);
     requestAddRunner(undefined);
     if (runner) navigate('local');
+  }
+  function renameComputer(address: string, name: string) {
+    setNames((current) => {
+      const next = new Map(current);
+      if (name && name !== address) next.set(address, name); else next.delete(address);
+      return next;
+    });
+    if (address === computer) selectComputer(address, name || address);
   }
   const [connectRequest, requestConnect] = useState(0);
   const [version, setVersion] = useState('');
@@ -185,7 +196,7 @@ function App() {
           {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer} disabled={changing}
             title={changing ? 'Wait for the current change to finish' : computer || undefined} onChange={(event) => choose(event.target.value)}>
             <SelectItem value="" text="This computer" />
-            {computers.map((address) => <SelectItem key={address} value={address} text={address} />)}
+            {computers.map((address) => <SelectItem key={address} value={address} text={nameOf(address)} />)}
           </Select>}
           {usable.length > 0 && <Select id="profile" className="account-switcher" size="sm" inline labelText="GitHub account" value={profile}
             title={usable.some((account) => account.id === profile) ? switcherLabel(usable.find((account) => account.id === profile)!) : undefined}
@@ -212,7 +223,7 @@ function App() {
       </Dialog>}
       <nav className="navigation" aria-label="Workspace">
         {groups.map((group) => <div key={group} className="nav-group" role="group" aria-labelledby={'nav-' + group}>
-          <span id={'nav-' + group} className="nav-group__label">{group !== 'Computer' ? group : computer || 'This computer'}</span>
+          <span id={'nav-' + group} className="nav-group__label">{group !== 'Computer' ? group : nameOf(computer) || 'This computer'}</span>
           {items.filter((item) => item.group === group).map(({id, title, icon: Icon}) => (
             <button key={id} type="button" title={title} aria-current={id === view ? 'page' : undefined} onClick={() => open(id)}>
               <Icon size={16} aria-hidden="true" /><span className="nav-label">{title}</span>
@@ -232,7 +243,7 @@ function App() {
         </header>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
-        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} current={computer} changing={changing} change={setComputers} choose={choose} /></div>
+        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} nameOf={nameOf} rename={renameComputer} current={computer} changing={changing} change={setComputers} choose={choose} /></div>
         {view === 'updates' || view === 'computers' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} current={profile} loading={loading} available={!error} reload={loadProfiles} connectRequest={connectRequest}
             select={(id) => setProfile(id)} addRunner={addWithToken} />

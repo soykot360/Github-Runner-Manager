@@ -164,7 +164,7 @@ func invoke(ctx context.Context, call any, args []json.RawMessage) (json.RawMess
 // computerAddress accepts a name from the SSH configuration, user@host, or
 // ssh://user@host:port. It never starts with a dash, so ssh cannot read it as
 // an option.
-var computerAddress = regexp.MustCompile(`^(ssh://)?([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?$`)
+var computerAddress = regexp.MustCompile(`^(ssh://)?([A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?$`)
 
 func validComputer(address string) bool {
 	return len(address) <= 255 && computerAddress.MatchString(address) &&
@@ -177,11 +177,11 @@ const remoteProgram = `sh -c 'for p in ghrunner /usr/local/bin/ghrunner /opt/hom
 	`for p in ghrunner-desktop "/Applications/GitHub Runner Manager.app/Contents/MacOS/ghrunner-desktop"; do command -v "$p" >/dev/null 2>&1 && exec "$p" --remote; done; exit 127'`
 
 // sshCommand is replaced in tests.
-var sshCommand = func(ctx context.Context, computer string) *exec.Cmd {
+var sshCommand = func(ctx context.Context, computer, program string) *exec.Cmd {
 	// BatchMode: there is no terminal here to ask for a password or a new host key.
 	return exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-		"-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "--", computer, remoteProgram)
+		"-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "--", computer, program)
 }
 
 // callHost runs one of hostCalls on another computer and decodes its result.
@@ -201,7 +201,7 @@ func (c *Console) callHost(ctx context.Context, computer string, out any, method
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := sshCommand(ctx, computer)
+	cmd := sshCommand(ctx, computer, remoteProgram)
 	cmd.WaitDelay = 5 * time.Second
 	hideWindow(cmd)
 	var stderr bytes.Buffer
@@ -260,7 +260,7 @@ func connectionError(computer, stderr string, err error) error {
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 127:
-		return fmt.Errorf("%s does not have GitHub Runner Manager; install the ghrunner command there", computer)
+		return fmt.Errorf("%s does not have GitHub Runner Manager; choose Check connection under Computers to install it there", computer)
 	case strings.Contains(stderr, "unknown command"):
 		return fmt.Errorf("the GitHub Runner Manager on %s is too old to be managed from here; update it there once", computer)
 	case strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED"):

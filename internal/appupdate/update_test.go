@@ -97,3 +97,15 @@ func TestManifestBindsSourcePlatformAndArtifact(t *testing.T) {
 		t.Fatal("substituted asset metadata was accepted")
 	}
 }
+
+func TestUbuntuPackage(t *testing.T) {
+	for in, want := range map[[3]string][2]string{
+		{"cli", "26.04", "amd64"}:     {"ghrunner-cli_1.2.3_amd64.deb", "linux_amd64"},
+		{"desktop", "24.04", "arm64"}: {"ghrunner-desktop_1.2.3_ubuntu2404_arm64.deb", "ubuntu2404_arm64"},
+		{"cli", "22.04", "amd64"}:     {}, {"portable", "26.04", "amd64"}: {}, {"cli", "26.04", "riscv64"}: {},
+	} {
+		if name, platform := ubuntuPackage("1.2.3", in[0], in[1], in[2]); name != want[0] || platform != want[1] {
+			t.Errorf("%v: %s %s, want %v", in, name, platform, want)
+		}
+	}
+}
