@@ -160,15 +160,18 @@ export async function layoutProblems(page: Page, scheme: keyof typeof background
   }, backgrounds[scheme]);
 }
 
+// Carbon shows a menu before it moves it into place, so this waits for a position that fits.
 export async function withinViewport(page: Page, selector: string) {
-  const box = await page.locator(selector).first().boundingBox();
-  const size = page.viewportSize();
-  expect(box, `${selector} is rendered`).not.toBeNull();
-  if (!box || !size) return;
-  expect(box.x, `${selector} left edge`).toBeGreaterThanOrEqual(-1);
-  expect(box.y, `${selector} top edge`).toBeGreaterThanOrEqual(-1);
-  expect(box.x + box.width, `${selector} right edge`).toBeLessThanOrEqual(size.width + 1);
-  expect(box.y + box.height, `${selector} bottom edge`).toBeLessThanOrEqual(size.height + 1);
+  await expect(async () => {
+    const box = await page.locator(selector).first().boundingBox();
+    const size = page.viewportSize();
+    expect(box, `${selector} is rendered`).not.toBeNull();
+    if (!box || !size) return;
+    expect(box.x, `${selector} left edge`).toBeGreaterThanOrEqual(-1);
+    expect(box.y, `${selector} top edge`).toBeGreaterThanOrEqual(-1);
+    expect(box.x + box.width, `${selector} right edge`).toBeLessThanOrEqual(size.width + 1);
+    expect(box.y + box.height, `${selector} bottom edge`).toBeLessThanOrEqual(size.height + 1);
+  }).toPass({ timeout: 3000 });
 }
 
 // Axe measures colours as drawn: wait until Carbon's transitions (a button turning enabled) have finished.
