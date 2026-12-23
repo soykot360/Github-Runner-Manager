@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Show **Update available** on runners older than the version this app installs,
+  with an **Update runner…** button in the list and on the runner's page.
+- Choose how many **jobs at the same time** a runner takes in its **Settings**: the
+  app adds or removes copies of it. Copies of a runner with a long name now get a
+  user each instead of the same cut name.
+- Give another computer a name while adding it by its SSH address.
 - Bring the documentation and its pictures up to date with the current app.
 
 ## [0.1.1-beta.4] - 2026-12-24

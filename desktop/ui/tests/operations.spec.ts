@@ -1,4 +1,4 @@
-import { axe, test, expect, localRunners, mockBackend, openView } from './fixtures';
+import { axe, test, expect, localRunners, mockBackend, openView, viewports } from './fixtures';
 
 const health = {
   time: '2026-12-05T10:00:00Z', memory: { total_bytes: 16 * 2 ** 30, available_bytes: 4 * 2 ** 30 }, load_1m: 1.5, cpus: 8,
@@ -109,6 +109,52 @@ test('clone without an account asks for a one-time registration token and the CL
   const [request, account, token] = added[0] as [Record<string, unknown>, string, string];
   expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder' });
   expect([account, token]).toEqual(['', 'AAAATESTTOKEN']);
+});
+
+test('the number of jobs at the same time adds copies of a runner and removes them again', async ({ page }) => {
+  const source = { ...localRunners[0], record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name: 'build' } } };
+  const named = (name: string, change = {}) => ({ ...source, record: { ...source.record, registered: true, request: { ...source.record.request, name, ...change } } });
+  // build-2 has other labels, so it is no copy; its name is still taken.
+  let all = [source, named('build-2', { labels: ['other'] })];
+  const removed: unknown[][] = [];
+  let refuse = true;
+  await mockBackend(page, {
+    LocalRunners: () => all,
+    CloneRunnerRequest: ([, name]) => named(String(name)).record.request,
+    AddRunner: ([request]) => { all = [...all, named((request as { name: string }).name)]; return { steps: [] }; },
+    PlanRunnerRemoval: ([name]) => [{ title: 'User', detail: `${name}’s user is deleted` }],
+    RemoveRunner: (args) => { if (refuse) { refuse = false; throw new Error('a job is running'); } removed.push(args); all = all.filter((item) => item.record.request.name !== args[0]); return { steps: [] }; },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'build', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  const jobs = page.getByRole('spinbutton', { name: 'Jobs at the same time' });
+  const review = page.getByRole('button', { name: 'Review change' });
+  await expect(jobs).toHaveValue('1');
+  await expect(review).toBeDisabled();
+  await jobs.fill('17');
+  await expect(page.getByText('Enter a number from 1 to 16.')).toBeVisible();
+  await expect(review).toBeDisabled();
+  await jobs.fill('3');
+  await review.click();
+  const dialog = page.getByRole('dialog', { name: 'Up to 3 jobs at the same time' });
+  await expect(dialog.getByText('Adds build-3, build-4.')).toBeVisible();
+  await axe(page, 'jobs at the same time');
+  await dialog.getByRole('button', { name: 'Add 2 runners' }).click();
+  await expect(page.getByText('Takes up to 3 jobs at the same time.')).toBeVisible();
+  await expect(page.getByText('Copies: build-3, build-4.')).toBeVisible();
+
+  await jobs.fill('1');
+  await review.click();
+  await page.getByRole('button', { name: 'Remove 2 runners' }).click();
+  await expect(page.getByText(/^Stopped at build-4; .*a job is running$/)).toBeVisible();
+  expect(removed).toEqual([]);
+  await review.click();
+  await expect(page.getByText('build-3’s user is deleted')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove 2 runners' }).click();
+  await expect(page.getByText('Takes one job at a time.', { exact: true })).toBeVisible();
+  expect(removed.map(([name, options]) => [name, (options as { force: boolean }).force])).toEqual([['build-4', false], ['build-3', false]]);
 });
 
 test('adopting a busy runner needs consent and sends the chosen user, profile and Docker', async ({ page }) => {

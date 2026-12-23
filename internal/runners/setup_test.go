@@ -794,6 +794,21 @@ func TestCloneRequest(t *testing.T) {
 	if req.User == DefaultUser(req.Name) && c.User != DefaultUser("build-02") {
 		t.Fatalf("a dedicated user is not shared with the clone: %s", c.User)
 	}
+	// Names cut to the same user name must still get a user each.
+	long := req
+	long.Name = "build-with-a-very-long-runner-name"
+	long.User, long.CreateUser = DefaultUser(long.Name), true
+	if _, err := Install(context.Background(), h, long, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	users := map[string]bool{long.User: true}
+	for _, name := range []string{long.Name + "-2", long.Name + "-3"} {
+		c, err := CloneRequest(long.Name, name)
+		if err != nil || users[c.User] {
+			t.Fatalf("clone %s: user %q, %v", name, c.User, err)
+		}
+		users[c.User] = true
+	}
 	if _, err := CloneRequest(req.Name, req.Name); err == nil {
 		t.Fatal("a clone must have a new name")
 	}

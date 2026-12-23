@@ -39,6 +39,8 @@ type RunnerDefaults struct {
 	Docker    runners.DockerInfo `json:"docker"`
 	Supported bool               `json:"supported"`
 	Reason    string             `json:"reason,omitempty"`
+	// RunnerVersion is the runner release this app installs by default.
+	RunnerVersion string `json:"runner_version"`
 }
 
 var hostnameChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -52,7 +54,7 @@ func (c *Console) RunnerDefaults() RunnerDefaults {
 	if len(name) > 40 {
 		name = name[:40]
 	}
-	d := RunnerDefaults{Name: name, OS: runtime.GOOS, Base: runners.Base, Supported: true}
+	d := RunnerDefaults{Name: name, OS: runtime.GOOS, Base: runners.Base, Supported: true, RunnerVersion: runnerpkg.Version}
 	d.Docker, _ = runners.NativeHost().Docker()
 	return d
 }

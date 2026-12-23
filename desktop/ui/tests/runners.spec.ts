@@ -463,6 +463,51 @@ test('changing the runner version reviews the release, needs consent on a busy r
   expect(plans.at(-1)).toEqual(['linux-build-01', 'latest', true]);
 });
 
+test('an outdated runner offers its update in the list, on its page and in bulk', async ({ page }) => {
+  const plans: unknown[][] = [];
+  const updates: unknown[][] = [];
+  const at = (name: string, saved?: string, reported?: string) => ({ ...localRunners[0], service: { ...localRunners[0].service, busy: false },
+    record: { ...localRunners[0].record, runner_version: saved, request: { ...localRunners[0].record.request, name } }, github: { ...localRunners[0].github, version: reported } });
+  await mockBackend(page, {
+    RunnerDefaults: () => ({ ...(fixtures.RunnerDefaults([]) as object), runner_version: '2.339.10' }),
+    LocalRunners: () => [at('old', updates.length ? '2.339.10' : '2.339.9'), at('self-updated', '2.338.2', '2.339.10'), at('ahead', '2.340.0'), at('unknown')],
+    PlanRunnerUpdate: (args) => { plans.push(args); if (plans.length === 1) throw new Error('offline'); return [{ title: 'Runner version', detail: '2.339.9 → 2.339.10' }]; },
+    UpdateRunner: (args) => { updates.push(args); return { steps: [] }; },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await expect(page.getByText('Update available: 2.339.10')).toHaveCount(1);
+  await axe(page, 'outdated runner');
+  const row = page.getByRole('group', { name: 'Actions for old' });
+  await withinViewport(page, '[aria-label="Actions for old"] button'); // not cut off at the right
+  expect(await layoutProblems(page, 'light')).toEqual([]);
+  await row.getByRole('button', { name: 'Update runner…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Update old to 2.339.10' });
+  const apply = dialog.getByRole('button', { name: 'Update runner', exact: true });
+  await expect(dialog.getByText('offline')).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByText('2.339.9 → 2.339.10')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('checkbox', { name: 'Select old' }).check({ force: true });
+  await page.getByRole('checkbox', { name: 'Select ahead' }).check({ force: true });
+  await page.getByRole('button', { name: 'Change 2 selected' }).click();
+  await page.getByRole('menuitem', { name: 'Update runner…' }).click();
+  const bulk = page.getByRole('dialog', { name: 'Update runner: 1 runner' });
+  await expect(bulk.getByText('Installs runner version 2.339.10.')).toBeVisible();
+  await expect(bulk.getByText('they have a newer version: ahead.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('button', { name: 'old', exact: true }).click();
+  await expect(page.getByText('Update available: 2.339.10')).toBeVisible();
+  await page.getByRole('button', { name: 'Update runner…' }).click();
+  await apply.click();
+  await expect(page.getByText('Updated: old')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Update runner…' })).toHaveCount(0);
+  expect(updates).toEqual([['old', '2.339.10', false, false]]);
+});
+
 test('token add stays account-free even with saved accounts', async ({ page }) => {
   await mockBackend(page, { LocalRunners: () => [] });
   await page.goto('/');

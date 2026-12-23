@@ -54,7 +54,7 @@ export type RunnerRequest = {
 };
 export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string; rootless: boolean; rootless_reason?: string};
 export type Isolation = {name: string; available: boolean; enforced: boolean; detail: string};
-export type RunnerDefaults = {name: string; os: string; base: string; docker: DockerInfo; supported: boolean; reason?: string};
+export type RunnerDefaults = {name: string; os: string; base: string; docker: DockerInfo; supported: boolean; reason?: string; runner_version?: string};
 export type TargetInfo = {target: RunnerTarget; url: string; settings_url: string; permission: string; default_user?: string};
 export type ReviewItem = {title: string; detail: string; risk?: string};
 export type RunnerPlan = {review: ReviewItem[]; dependencies: string[]; docker: DockerInfo; supported: boolean; reason?: string};

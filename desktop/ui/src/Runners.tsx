@@ -295,7 +295,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
       {page === 'progress' && <>
         {steps.length === 0 && working && <InlineLoading description={waiting()} />}
         <StepList steps={steps} label="Setup progress" />
-        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Serve jobs with ghrunner runner jit.' : 'The runner is set up and connected to GitHub.'}</p>}
+        {result === 'done' && <p role="status" className="feedback">{jit ? 'The runner is set up. Serve jobs with ghrunner runner jit.' : 'The runner is set up and connected to GitHub. To run several jobs at the same time, open it and choose Settings.'}</p>}
         {result && result !== 'done' && <p>{result === 'cancelled' ? 'Setup stopped.' : 'Setup stopped at the failed step.'} Steps already done are kept. Choose Retry to continue from where it stopped{needsToken ? ' (you’ll need a fresh registration token)' : ''}, or remove the runner to undo them.</p>}
       </>}
       {working && page !== 'progress' && <InlineLoading description="Checking…" />}
@@ -439,9 +439,24 @@ function JobsView({ runner, account }: { runner: LocalRunner; account: string })
   </>;
 }
 
-function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rollback: boolean; onClose: (changed: boolean) => void }) {
+const newer = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) > 0;
+
+// A runner that updated itself reports its version to GitHub; the record here knows only updates made by this app.
+function installedVersion({ record, github }: LocalRunner) {
+  const [saved, reported] = [record.runner_version ?? '', github?.version ?? ''];
+  return newer(reported, saved) ? reported : saved;
+}
+
+// The version to offer, or '' when the runner has it or a newer one.
+function updateFor(runner: LocalRunner, offered = '') {
+  const installed = installedVersion(runner);
+  return runner.record.installed && installed && newer(offered, installed) ? offered : '';
+}
+
+// With target, the version is already chosen and reviewed at once.
+function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRunner; rollback: boolean; target?: string; onClose: (changed: boolean) => void }) {
   const name = runner.record.request.name;
-  const [version, setVersion] = useState('latest');
+  const [version, setVersion] = useState(target ?? 'latest');
   const [plan, setPlan] = useState<ReviewItem[]>();
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -451,17 +466,17 @@ function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rol
     setBusy(true); setError(''); setPlan(undefined);
     try { setPlan(await api.planRunnerUpdate(name, version.trim(), rollback)); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
   }
-  useEffect(() => { if (rollback) void review(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (rollback || target) void review(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   async function apply() {
     setBusy(true); setError('');
     try { await api.updateRunner(name, version.trim(), rollback, force); onClose(true); } catch (failure) { setError(message(failure)); setBusy(false); }
   }
-  const heading = (rollback ? 'Roll back ' + name : 'Change the runner version of ' + name) + onComputer();
-  return <Dialog modalHeading={heading} primaryButtonText={rollback ? 'Roll back' : 'Switch version'} secondaryButtonText="Cancel"
+  const heading = (rollback ? 'Roll back ' + name : target ? `Update ${name} to ${target}` : 'Change the runner version of ' + name) + onComputer();
+  return <Dialog modalHeading={heading} primaryButtonText={rollback ? 'Roll back' : target ? 'Update runner' : 'Switch version'} secondaryButtonText="Cancel"
     primaryButtonDisabled={busy || !plan || (risky && !force)} onRequestClose={() => !busy && onClose(false)} onRequestSubmit={() => void apply()}>
     <div className="stack">
-      <p>Current version: {runner.record.runner_version ?? 'unknown'}. The replaced version stays beside the new one, so you can roll back.</p>
-      {!rollback && <div className="toolbar">
+      <p>Current version: {installedVersion(runner) || 'unknown'}{runner.record.runner_version && installedVersion(runner) !== runner.record.runner_version ? ` (it updated itself from ${runner.record.runner_version}, the version saved here)` : ''}. The replaced version stays beside the new one, so you can roll back.</p>
+      {!rollback && !target && <div className="toolbar">
         <TextInput id="runner-version" labelText="Version" helperText="latest, an exact version such as 2.338.2, or empty for the version this app pins"
           value={version} disabled={busy} onChange={(event) => { setVersion(event.target.value); setPlan(undefined); }} />
         <div><Button size="md" kind="tertiary" disabled={busy} onClick={() => void review()}>Review</Button></div>
@@ -472,12 +487,13 @@ function RunnerVersion({ runner, rollback, onClose }: { runner: LocalRunner; rol
       {risky && <Checkbox id="runner-version-force" labelText={(runner.service.busy ? 'A job is running.' : 'The app couldn’t tell whether a job is running.') + ' Cancel it and switch now'}
         checked={force} disabled={busy} onChange={(_, { checked }) => setForce(checked)} />}
       <ErrorNotice error={error} />
+      {error && target && !plan && <div><Button size="sm" kind="tertiary" disabled={busy} onClick={() => void review()}>Try again</Button></div>}
     </div>
   </Dialog>;
 }
 
 type Verb = 'start' | 'stop' | 'restart' | 'enable' | 'disable' | 'repair';
-type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'update' | 'rollback'; runner: LocalRunner }
+type Action = { kind: 'remove' | 'labels' | 'logs' | 'jobs' | 'resume' | 'update' | 'rollback'; runner: LocalRunner; target?: string }
   | { kind: 'control'; runner: LocalRunner; verb: Verb };
 
 const verbs: Record<Verb, { title: string; button: string; done: string }> = {
@@ -493,7 +509,7 @@ const verbs: Record<Verb, { title: string; button: string; done: string }> = {
 type BulkAction = Verb | 'update';
 const bulkTitles: Record<BulkAction, string> = {
   start: 'Start', stop: 'Stop', restart: 'Restart', enable: 'Start at boot', disable: 'Don’t start at boot', repair: 'Repair',
-  update: 'Update to this app’s runner version',
+  update: 'Update runner',
 };
 const interruptsJobs = (action: BulkAction) => ['stop', 'restart', 'repair', 'update'].includes(action);
 
@@ -546,11 +562,14 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
 }
 
 // One action on several runners under one authorization; each runner reports its own result.
-function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; action: BulkAction; onClose: (changed: boolean) => void }) {
+function BulkRunners({ runners: selected, action, version, onClose }: { runners: LocalRunner[]; action: BulkAction; version?: string; onClose: (changed: boolean) => void }) {
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [results, setResults] = useState<{ name: string; error: string }[]>();
+  // An update never takes a runner back to an older version; only its own dialog can do that.
+  const ahead = action === 'update' && version ? selected.filter((runner) => newer(installedVersion(runner), version)) : [];
+  const runners = selected.filter((runner) => !ahead.includes(runner));
   const names = runners.map((runner) => runner.record.request.name);
   const count = `${names.length} ${names.length === 1 ? 'runner' : 'runners'}`;
   const atRisk = interruptsJobs(action) ? runners.filter((runner) => runner.service.busy || jobUnknown(runner)).map((runner) => runner.record.request.name) : [];
@@ -571,13 +590,15 @@ function BulkRunners({ runners, action, onClose }: { runners: LocalRunner[]; act
   }
   const close = () => { if (!busy) onClose(Boolean(results || error)); };
   return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}${onComputer()}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
-    secondaryButtonText={results ? '' : 'Cancel'} primaryButtonDisabled={busy} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
+    secondaryButtonText={results ? '' : 'Cancel'} primaryButtonDisabled={busy || !names.length} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
     <div className="stack">
       {results ? <dl className="details-list" role="status" aria-label="Results">
         {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
           <dd>{item.error ? <><strong className="risk">Failed</strong> · {item.error}</> : 'Done'}</dd></div>)}
       </dl> : <>
         <p>{names.join(', ')}</p>
+        {action === 'update' && <p>Installs runner version {version ?? 'pinned by this app'}. The replaced version is kept for rollback.</p>}
+        {ahead.length > 0 && <p>Left unchanged, because they have a newer version: {ahead.map((runner) => runner.record.request.name).join(', ')}.</p>}
         <p className="helper">{authorizes()} Each runner is changed and recorded on its own, and one failure doesn’t stop the others.</p>
         {atRisk.length > 0 && <InlineNotification kind="warning" lowContrast hideCloseButton title="Jobs may be running"
           subtitle={`${atRisk.join(', ')}: running a job, or the job state is unknown. These are left unchanged unless you cancel running jobs.`} />}
@@ -602,8 +623,8 @@ function githubState(runner: LocalRunner, profile: string) {
 }
 
 // One place for everything about a runner: its state, jobs, logs, access and settings.
-function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
-  runner: LocalRunner; refresh: ReactNode; others: string[]; account: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove') => void; onChanged: () => void;
+function RunnerPage({ runner, all, refresh, others, account, update, onAction, onChanged }: {
+  runner: LocalRunner; all: LocalRunner[]; refresh: ReactNode; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove', target?: string) => void; onChanged: () => void;
 }) {
   const { record, service, github } = runner;
   const r = record.request;
@@ -616,6 +637,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
     {runner.problem && !legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Needs attention" subtitle={runner.problem} />}
     <div className="toolbar">
       {!record.registered && runner.problem && !legacy && <Button size="md" onClick={() => onAction('resume')}>Finish setup…</Button>}
+      {update && <Button size="md" onClick={() => onAction('update', update)}>Update runner…</Button>}
       {service.running ? <Button size="md" kind="tertiary" onClick={() => onAction('stop')}>Stop…</Button>
         : <Button size="md" kind="tertiary" disabled={!service.installed} onClick={() => onAction('start')}>Start…</Button>}
       <Button size="md" kind="ghost" disabled={!service.installed} onClick={() => onAction('restart')}>Restart…</Button>
@@ -631,7 +653,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
         <dt>On GitHub</dt><dd>{githubState(runner, account)}{github && ' · runner ID ' + github.id}</dd>
         <dt>Labels</dt><dd>{github ? github.labels.map((label) => label.name).join(', ') : (['self-hosted', ...(r.labels ?? [])].join(', ') + ' (as saved here)')}</dd>
         {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
-        <dt>Runner version</dt><dd>{record.runner_version ?? 'Unknown'}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
+        <dt>Runner version</dt><dd>{installedVersion(runner) || 'Unknown'}{update && <> <Tag size="sm" type="blue">Update available: {update}</Tag></>}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
         <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time: serve jobs with ghrunner runner jit' : 'Persistent'}</dd>
       </dl></TabPanel>
       <TabPanel>{tab === 1 && (r.target.scope !== 'repo' || legacy ? <p>GitHub lists recent jobs for repository runners only. This one serves {r.target.name}.</p>
@@ -651,7 +673,7 @@ function RunnerPage({ runner, refresh, others, account, onAction, onChanged }: {
           <dd><strong className={item.available && !item.enforced ? 'risk' : undefined}>{!item.available ? 'Not available' : item.enforced ? 'In force' : 'Not in force'}</strong> · {item.detail}</dd></div>)}
         {!record.controls?.length && <><dt>Security controls</dt><dd>Not checked yet. Repair the runner to check them.</dd></>}
       </dl></TabPanel>
-      <TabPanel><RunnerSettings runner={runner} profile={account} onChanged={onChanged} /></TabPanel>
+      <TabPanel><RunnerSettings runner={runner} all={all} profile={account} onChanged={onChanged} /></TabPanel>
       <TabPanel><div className="stack">
         <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
         {record.steps.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
@@ -784,13 +806,15 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
           const legacy = legacyTarget(r.target);
           const canRemote = Boolean(profile && runner.github && !legacy);
           const others = sharedWith(r.name, r.user);
+          const update = updateFor(runner, defaults?.runner_version);
           return <TableRow key={r.name}>
             <TableSelectRow id={'select-' + r.name} name={'select-' + r.name} aria-label={'Select ' + r.name} checked={selected.includes(r.name)}
               onSelect={() => setSelected(selected.includes(r.name) ? selected.filter((name) => name !== r.name) : [...selected, r.name])} />
             <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => open(r.name)}>{r.name}</button>
               <span className="cell-detail cell-detail--clamped" title={r.target.name}>{legacy ? r.target.host + '/' : ''}{r.target.name}</span>
               <span className="cell-detail">runs as {r.user}
-              {r.profile === 'standard' ? ' · standard profile' : ' · restricted'}{others.length ? ' · user shared with ' + others.join(', ') : ''}{runner.record.runner_version ? ' · v' + runner.record.runner_version : ''}</span>
+              {r.profile === 'standard' ? ' · standard profile' : ' · restricted'}{others.length ? ' · user shared with ' + others.join(', ') : ''}{installedVersion(runner) ? ' · v' + installedVersion(runner) : ''}</span>
+              {update && <span className="cell-detail cell-detail--warning">Update available: {update}</span>}
               {runner.problem && <span className="cell-detail cell-detail--warning">{runner.problem}</span>}
               {legacy && <button type="button" className="link-button cell-detail" onClick={() => void Browser.OpenURL(migrationGuide)}>How to migrate this runner</button>}</TableCell>
             <TableCell>{serviceTag(runner)}<span className="cell-detail">{runner.service.start_at_boot ? 'Starts at boot' : 'Doesn’t start at boot'}</span></TableCell>
@@ -799,6 +823,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
               <div className="toolbar" role="group" aria-label={'Actions for ' + r.name}>
               {!runner.record.registered && runner.problem && !legacy &&
                 <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
+              {update && <Button size="sm" kind="tertiary" onClick={() => { setNotice(''); setAction({ kind: 'update', runner, target: update }); }}>Update runner…</Button>}
               <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" ref={(element: HTMLDivElement | null) =>
                 element?.querySelector('.cds--menu-button__trigger')?.setAttribute('aria-describedby', 'runner-' + r.name)}>
                 <MenuItem label="Details" onClick={() => open(r.name)} />
@@ -832,15 +857,15 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on ' + here()}>
     {!name ? list : <>
       {messages}
-      {runner ? <RunnerPage key={name} runner={runner} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} onChanged={reload}
-        onAction={(kind) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'remove', runner })} />
+      {runner ? <RunnerPage key={name} runner={runner} all={items ?? []} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} update={updateFor(runner, defaults?.runner_version)} onChanged={reload}
+        onAction={(kind, target) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'remove', runner, target })} />
         : items && <EmptyState title={'This runner isn’t on ' + here()}>
           <p>It may have been removed.</p>
           <div className="toolbar"><Button size="md" kind="tertiary" onClick={() => open('')}>Show all runners</Button></div>
         </EmptyState>}
     </>}
     {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
-    {bulk && <BulkRunners action={bulk.action} runners={(items ?? []).filter((runner) => bulk.names.includes(runner.record.request.name))} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
+    {bulk && <BulkRunners action={bulk.action} version={defaults?.runner_version} runners={(items ?? []).filter((runner) => bulk.names.includes(runner.record.request.name))} onClose={(changed) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } }} />}
     {action?.kind === 'control' && <ControlRunner runner={action.runner} verb={action.verb} onClose={closed(verbs[action.verb].done)} />}
     {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed, removed) => { closed()(changed); if (removed && name) open(''); }} />}
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
@@ -849,7 +874,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     {action?.kind === 'jobs' && <Dialog passiveModal hasScrollingContent modalHeading={'Recent jobs on ' + action.runner.record.request.name}
       modalLabel={action.runner.record.request.target.name} onRequestClose={() => setAction(undefined)}><JobsView runner={action.runner} account={profile} /></Dialog>}
     {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
-    {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'}
-      onClose={closed()} />}
+    {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'} target={action.target}
+      onClose={closed(action.kind === 'update' ? 'Updated' : 'Rolled back')} />}
   </section>;
 }

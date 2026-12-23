@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
 
 // TestMain lets the test binary stand in for ssh and the ghrunner behind it.
@@ -60,7 +62,7 @@ func TestCallsRunOnTheOtherComputer(t *testing.T) {
 		t.Fatalf("version %q, %v", version, err)
 	}
 	got, err := c.OnComputer(context.Background(), "laptop", "RunnerDefaults", nil)
-	if raw, _ := got.(json.RawMessage); err != nil || !strings.Contains(string(raw), `"base"`) {
+	if raw, _ := got.(json.RawMessage); err != nil || !strings.Contains(string(raw), `"runner_version":"`+runnerpkg.Version+`"`) {
 		t.Fatalf("defaults %s, %v", got, err)
 	}
 	if _, err := c.OnComputer(context.Background(), "laptop", "PlanRunnerControl", []json.RawMessage{[]byte(`"../etc"`), []byte(`"stop"`)}); err == nil || !strings.Contains(err.Error(), "invalid runner name") {

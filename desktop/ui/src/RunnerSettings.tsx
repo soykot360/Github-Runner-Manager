@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineNotification, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
+import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
 import { api, here, onComputer } from './backend';
-import type { AdoptCandidate, FolderGrant, LocalRunner, RunnerPlan, RunnerRequest } from './backend';
-import { Dialog, Status, StepList, settingsURL, useOperation, useProgress } from './ui';
+import type { AdoptCandidate, FolderGrant, LocalRunner, ReviewItem, RunnerPlan, RunnerRequest } from './backend';
+import { Dialog, Status, StepList, message, settingsURL, useOperation, useProgress } from './ui';
 
 const labelList = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean);
 
@@ -55,8 +55,99 @@ function useSetupReview(profile: string, name: string, op: ReturnType<typeof use
   return { preview, outcome, setDone, follow };
 }
 
+const maxJobs = 16;
+
+// Copies are named NAME-2, NAME-3… and take the same jobs: same target, group and labels.
+const sameJobs = ({ record: { request } }: LocalRunner) =>
+  JSON.stringify([request.target.host, request.target.scope, request.target.name, request.group ?? '', [...request.labels ?? []].sort()]);
+function copiesOf(source: LocalRunner, all: LocalRunner[]) {
+  const prefix = source.record.request.name + '-';
+  const number = ({ record: { request: { name } } }: LocalRunner) => name.startsWith(prefix) && /^[1-9]\d*$/.test(name.slice(prefix.length)) ? Number(name.slice(prefix.length)) : 0;
+  return all.filter((item) => number(item) > 1 && sameJobs(item) === sameJobs(source)).sort((a, b) => number(a) - number(b));
+}
+
+// A GitHub runner takes one job at a time, so more jobs at once means more runners with the same settings.
+function ConcurrentJobs({ runner, all, profile, onChanged }: { runner: LocalRunner; all: LocalRunner[]; profile: string; onChanged: () => void }) {
+  const op = useOperation();
+  const name = runner.record.request.name;
+  const copies = copiesOf(runner, all);
+  const source = all.find((item) => item !== runner && copiesOf(item, all).includes(runner));
+  const now = copies.length + 1;
+  const [jobs, setJobs] = useState(now);
+  const [review, setReview] = useState<{ add: RunnerRequest[]; remove: LocalRunner[]; items: ReviewItem[]; problem?: string }>();
+  const [token, setToken] = useState('');
+  const [done, setDone] = useState('');
+  useEffect(() => setJobs(now), [now]);
+  const valid = Number.isInteger(jobs) && jobs >= 1 && jobs <= maxJobs;
+  const lowerNeedsAccount = jobs < now && !profile;
+
+  const prepare = () => op.run('Checking…', async () => {
+    setDone('');
+    setToken('');
+    if (jobs > now) {
+      const taken = new Set(all.map((item) => item.record.request.name));
+      const names: string[] = [];
+      for (let i = 2; names.length < jobs - now; i++) if (!taken.has(`${name}-${i}`)) names.push(`${name}-${i}`);
+      const add = await Promise.all(names.map((copy) => api.cloneRunnerRequest(name, copy)));
+      const plan = await api.previewRunner(add[0], profile);
+      setReview({ add, remove: [], items: plan.review, problem: plan.supported ? undefined : plan.reason });
+    } else {
+      const remove = copies.slice(jobs - 1).reverse();
+      const plans = await Promise.all(remove.map((item) => api.planRunnerRemoval(item.record.request.name, removal(item))));
+      setReview({ add: [], remove, items: plans.flatMap((items, i) => items.map((item) => ({ ...item, title: remove[i].record.request.name + ': ' + item.title }))) });
+    }
+  });
+  const removal = (item: LocalRunner) => ({ unregister: item.record.registered, delete_workspace: true, delete_user: item.record.request.create_user, force: false });
+  const apply = () => {
+    if (!review) return;
+    const secret = token.trim();
+    setReview(undefined);
+    setToken('');
+    void op.run(review.add.length ? 'Adding runners…' : 'Removing runners…', async () => {
+      let current = '';
+      try {
+        for (const request of review.add) { current = request.name; await api.addRunner(request, profile, profile ? '' : secret); }
+        for (const item of review.remove) { current = item.record.request.name; await api.removeRunner(current, removal(item), profile, ''); }
+        setDone(jobs === 1 ? 'Takes one job at a time.' : `Takes up to ${jobs} jobs at the same time.`);
+      } catch (failure) {
+        throw new Error(`Stopped at ${current}; changes made before it are kept. ${message(failure)}`);
+      } finally {
+        onChanged();
+      }
+    });
+  };
+  const names = review ? [...review.add.map((request) => request.name), ...review.remove.map((item) => item.record.request.name)] : [];
+
+  return <>
+    <h2 className="section-heading">Jobs at the same time</h2>
+    {source ? <p>This runner is one of the copies of {source.record.request.name}. Change the number of jobs there.</p>
+      : runner.record.request.jit ? <p>A just-in-time runner takes one job at a time. Clone it to serve more.</p> : <>
+        <NumberInput id="life-jobs" label="Jobs at the same time" min={1} max={maxJobs} step={1} value={jobs} disabled={!!op.busy}
+          invalid={!valid} invalidText={`Enter a number from 1 to ${maxJobs}.`}
+          helperText="A GitHub runner takes one job at a time, so the app adds copies of this runner with the same settings. They share this computer’s processor, memory and disk."
+          onChange={(_, { value }) => setJobs(value === '' ? NaN : Number(value))} />
+        {copies.length > 0 && <p className="helper">Copies: {copies.map((item) => item.record.request.name).join(', ')}. Later changes to this runner’s settings don’t reach them; one with other labels no longer counts here.</p>}
+        {lowerNeedsAccount && <p className="helper">Choose a GitHub account in the top bar to remove copies.</p>}
+        <Button size="sm" disabled={!valid || jobs === now || lowerNeedsAccount || !!op.busy} onClick={prepare}>Review change</Button>
+      </>}
+    <Status {...op} />
+    {done && <InlineNotification kind="success" lowContrast hideCloseButton title={done} />}
+    {review && <Dialog modalHeading={`${jobs === 1 ? 'One job' : `Up to ${jobs} jobs`} at the same time` + onComputer()} danger={review.remove.length > 0}
+      primaryButtonText={`${review.add.length ? 'Add' : 'Remove'} ${names.length} runner${names.length === 1 ? '' : 's'}`} secondaryButtonText="Cancel"
+      primaryButtonDisabled={!!review.problem || (review.add.length > 0 && !profile && !token.trim())}
+      onRequestClose={() => { setReview(undefined); setToken(''); }} onRequestSubmit={apply}>
+      <p>{review.add.length ? 'Adds' : 'Removes'} {names.join(', ')}.{review.remove.length > 0 && ' A runner that is running a job is not removed.'}</p>
+      {review.problem && <InlineNotification kind="error" lowContrast hideCloseButton title={'Not supported on ' + here()} subtitle={review.problem} />}
+      {review.add.length > 1 && <p>The changes for {names[0]}; the others are set up the same way, each with its own name and work folder:</p>}
+      <ul className="review-list">{review.items.map((item) => <li key={item.title}><strong>{item.title}</strong> {item.detail}{item.risk && <em> {item.risk}</em>}</li>)}</ul>
+      {review.add.length > 0 && !profile && <PasswordInput id="jobs-token" labelText="Registration token" autoComplete="off" value={token}
+        helperText={'Copy it from ' + settingsURL(runner.record.request.target) + ' (New runner). It is used for these runners and not saved.'} onChange={(event) => setToken(event.target.value)} />}
+    </Dialog>}
+  </>;
+}
+
 // What can change on a runner that is already set up, and what starts from its settings.
-export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRunner; profile: string; onChanged: () => void }) {
+export function RunnerSettings({ runner, all, profile, onChanged }: { runner: LocalRunner; all: LocalRunner[]; profile: string; onChanged: () => void }) {
   const op = useOperation();
   const current = runner.record.request;
   const name = current.name;
@@ -95,6 +186,7 @@ export function RunnerSettings({ runner, profile, onChanged }: { runner: LocalRu
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });
   return <section className="ops-panel" aria-label="Settings">
+    <ConcurrentJobs runner={runner} all={all} profile={profile} onChanged={onChanged} />
     <h2 className="section-heading">Reconfigure in place</h2>
     <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
     {current.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}
