@@ -23,14 +23,11 @@ WORKFLOW_FILES = {
     ".github/workflows/dependency-maintenance.yml",
     ".github/workflows/privacy.yml",
     ".github/workflows/release.yml",
-    ".github/workflows/stable-acceptance.yml",
     ".github/workflows/toolchain-report.yml",
-    ".github/acceptance/probe.yml",
 }
 ACTIONS = {
     "actions/attest-build-provenance",
     "actions/checkout",
-    "actions/create-github-app-token",
     "actions/dependency-review-action",
     "actions/download-artifact",
     "actions/setup-go",
@@ -51,8 +48,6 @@ NPM_FILES = {"desktop/ui/package.json", "desktop/ui/package-lock.json"}
 NPM_SECTIONS = {"dependencies", "devDependencies", "optionalDependencies", "peerDependencies"}
 NPM_LICENSES = {"0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "OFL-1.1"}
 PIN_FILES = {
-    ".github/acceptance/fedora-host.sh",
-    ".github/scripts/acceptance.py",
     "README.md",
     "docs/dependency-maintenance.md",
     "internal/runnerpkg/download.go",
@@ -89,7 +84,6 @@ RUNNER_ENTRY = re.compile(
     r'^(\t"(?:linux|darwin|windows)/(?:amd64|arm64)":\s+\{")'
     r'(linux-x64|linux-arm64|osx-x64|osx-arm64|win-x64|win-arm64)(",\s+)([1-9][0-9]*)(,\s+")([0-9a-f]{64})("\},)$'
 )
-ACCEPTANCE_PIN = re.compile(rf'^(PINNED, OLDER = ")({VERSION})(", ")({VERSION})(")$')
 
 
 @dataclass(frozen=True)
@@ -506,24 +500,6 @@ def runner_updates(original, updated, state):
     state["checks"].append(("runner", new_ver, tuple(sorted(assets))))
 
 
-def acceptance_updates(original, updated, state):
-    old_lines, new_lines = original.splitlines(), updated.splitlines()
-    if len(old_lines) != len(new_lines):
-        raise ValueError("acceptance.py line count changed")
-    pin = None
-    for old, new in zip(old_lines, new_lines, strict=True):
-        if old == new:
-            continue
-        m_old, m_new = ACCEPTANCE_PIN.fullmatch(old), ACCEPTANCE_PIN.fullmatch(new)
-        if m_old and m_new and pin is None:
-            pin = (m_new[4], m_new[2])
-        else:
-            raise ValueError("unexpected change in acceptance.py")
-    if not pin:
-        raise ValueError("no verifiable pin update in acceptance.py")
-    state["acceptance_runner"] = pin
-
-
 def tool_env_updates(original, updated, state):
     old_lines, new_lines = original.splitlines(), updated.splitlines()
     if len(old_lines) != len(new_lines):
@@ -580,8 +556,6 @@ def assess(files):
             npm_updates(files, state)
         for path in sorted(set(files) & WORKFLOW_FILES):
             workflow_updates(path, *files[path], state)
-        if ".github/acceptance/fedora-host.sh" in files:
-            workflow_updates(".github/acceptance/fedora-host.sh", *files[".github/acceptance/fedora-host.sh"], state)
         if "packaging/macos/requirements.txt" in files:
             pip_updates(*files["packaging/macos/requirements.txt"], state)
         if "packaging/macos/build-sqlcipher.sh" in files:
@@ -590,8 +564,6 @@ def assess(files):
             sqlcipher_msys2_updates(*files["packaging/windows/install-sqlcipher.sh"], state)
         if "internal/runnerpkg/download.go" in files:
             runner_updates(*files["internal/runnerpkg/download.go"], state)
-        if ".github/scripts/acceptance.py" in files:
-            acceptance_updates(*files[".github/scripts/acceptance.py"], state)
         if "scripts/tool-versions.env" in files:
             tool_env_updates(*files["scripts/tool-versions.env"], state)
         for doc in ("README.md", "docs/dependency-maintenance.md"):
@@ -608,10 +580,6 @@ def assess(files):
             if not (pw_npm and pw_ci and pw_script and pw_ci == pw_script):
                 raise ValueError("Playwright npm package and both container digests must update together")
             state["checks"].append(("playwright_image", pw_npm, pw_ci))
-        if ("internal/runnerpkg/download.go" in files) != (".github/scripts/acceptance.py" in files):
-            raise ValueError("runnerpkg/download.go and acceptance.py runner pins must update together")
-        if "runner_version" in state and state.get("acceptance_runner") != state["runner_version"]:
-            raise ValueError("acceptance.py runner pin disagrees with runnerpkg/download.go")
         if len(state["node_versions"]) > 1:
             raise ValueError("workflow Node.js versions must move to a single LTS version")
         if len(state["fedora_digests"]) > 1:

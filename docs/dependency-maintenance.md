@@ -7,7 +7,7 @@ in `desktop/ui` to install the locked frontend dependencies. Follow the
 [developer guide](development.md) for the native SQLCipher and WebView prerequisites.
 
 Dependabot checks the Go module, frontend npm lockfile, macOS Python packaging
-requirements and GitHub Actions (including acceptance workflows) daily on
+requirements and GitHub Actions daily on
 `production`. Coupled dependencies (`@playwright/test` with the pinned
 Playwright container digest, and `github.com/wailsapp/wails/v3` with
 `@wailsio/runtime`) are excluded from standalone Dependabot version bumps so

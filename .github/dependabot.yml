@@ -34,9 +34,7 @@ updates:
       prefix: fix
       include: scope
   - package-ecosystem: github-actions
-    directories:
-      - "/"
-      - "/.github/acceptance"
+    directory: "/"
     schedule:
       interval: cron
       cronjob: "37 3 * * *"

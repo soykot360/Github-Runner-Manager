@@ -55,5 +55,4 @@ identity. [GitHub self-hosted runner security](https://docs.github.com/en/action
 CI artifacts have a short retention period. Use a successful `production`
 push run and verify its digest, signer workflow, repository and commit as
 described in [installation](installation.md). The preview version identifies a
-CI run. Protected release approval and native runner acceptance are required
-before publishing release packages. See the [release policy](release-policy.md).
+CI run. Protected release approval is required before publishing release packages. See the [release policy](release-policy.md).

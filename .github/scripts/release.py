@@ -97,17 +97,9 @@ def build_jobs():
     return names
 
 
-def stable_jobs():
-    """Every live acceptance job a stable release needs; require_jobs refuses a run where any is missing or failed."""
-    desktops = [host for host in PLATFORMS if not host.startswith("fedora-")]
-    return ({f"Native lifecycle ({host})" for host in PLATFORMS} | {f"Desktop click-through ({host})" for host in desktops}
-            | {f"Recovery and upgrades ({host})" for host in ("macos-26", "macos-26-intel", "windows-2025", "windows-11-arm",
-                                                              "fedora-45-amd64")}
-            | {"Privilege and permissions", "Recovery and upgrades", "Shared restricted user",
-               "Roles, audit and fleet operations", "Interactive CLI Manager"})
-
-
-def evidence(version, build_id, codeql_id, acceptance_id, sha):
+def evidence(version, build_id, codeql_id, sha):
+    if channel(version) == "stable":
+        raise ValueError("A stable release needs live acceptance on every platform, which this repository no longer runs")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source commit")
     if repo_api("git/ref/heads/production")["object"]["sha"] != sha:
@@ -115,13 +107,6 @@ def evidence(version, build_id, codeql_id, acceptance_id, sha):
     checked_run(build_id, "ci.yml", sha)
     require_jobs(build_id, build_jobs())
     checked_run(codeql_id, "codeql.yml", sha)
-    if channel(version) == "stable":
-        if not acceptance_id:
-            raise ValueError("Stable release requires an independently validated acceptance run")
-        checked_run(acceptance_id, "stable-acceptance.yml", sha)
-        require_jobs(acceptance_id, stable_jobs())
-    elif acceptance_id:
-        raise ValueError("The stable acceptance run applies only to stable releases")
 
 
 def packages(platform, version):
@@ -138,7 +123,7 @@ def packages(platform, version):
     return archives | {f"ghrunner-desktop_{version}_{platform}.exe"}
 
 
-def assemble(build, output, version, build_id, codeql_id, acceptance_id, sha):
+def assemble(build, output, version, build_id, codeql_id, sha):
     output.mkdir()
     bundle = build / "build-provenance" / "build-provenance.sigstore.json"
     if not bundle.is_file():
@@ -170,7 +155,7 @@ def assemble(build, output, version, build_id, codeql_id, acceptance_id, sha):
     manifest = {
         "schema": 1, "repository": REPO, "source_ref": SOURCE, "source_commit": sha,
         "tag": f"v{version}", "version": version, "channel": channel(version),
-        "build_run": build_id, "codeql_run": codeql_id, "stable_acceptance_run": acceptance_id,
+        "build_run": build_id, "codeql_run": codeql_id,
         "assets": sorted(records, key=lambda item: item["name"]),
     }
     (output / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -249,7 +234,6 @@ def main():
     parser.add_argument("version")
     parser.add_argument("--build-run", type=int)
     parser.add_argument("--codeql-run", type=int)
-    parser.add_argument("--acceptance-run", type=int)
     args = parser.parse_args()
     channel(args.version)
     if args.mode == "check":
@@ -257,9 +241,9 @@ def main():
             raise ValueError("Versioned releases build only on production")
         return
     sha = os.environ["GITHUB_SHA"]
-    evidence(args.version, args.build_run, args.codeql_run, args.acceptance_run, sha)
+    evidence(args.version, args.build_run, args.codeql_run, sha)
     if args.mode == "assemble":
-        assemble(Path("native-build"), Path("release-assets"), args.version, args.build_run, args.codeql_run, args.acceptance_run, sha)
+        assemble(Path("native-build"), Path("release-assets"), args.version, args.build_run, args.codeql_run, sha)
     else:
         publish(Path("release-assets"), args.version, sha)
 

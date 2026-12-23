@@ -170,7 +170,6 @@ def update_wails(root, summary):
 
 def update_official_runner(root, summary):
     dl_path = root / "internal/runnerpkg/download.go"
-    acc_path = root / ".github/scripts/acceptance.py"
     dl_text = dl_path.read_text()
     cur = re.search(rf'const Version = "({VERSION})"', dl_text)[1]
     rel = latest_github_release("actions/runner")
@@ -202,13 +201,6 @@ def update_official_runner(root, summary):
             count=1,
         )
     dl_path.write_text(updated)
-    acc_path.write_text(re.sub(
-        rf'^PINNED, OLDER = "{VERSION}", "{VERSION}"$',
-        f'PINNED, OLDER = "{new}", "{cur}"',
-        acc_path.read_text(),
-        count=1,
-        flags=re.M,
-    ))
     summary.append(f"Official GitHub Actions runner `{cur}` -> `{new}`")
 
 
@@ -312,8 +304,6 @@ def update_tools_and_containers(root, summary):
     cur_fedora = re.search(r"fedora:45@sha256:([0-9a-f]{64})", ci_text)[1]
     if fedora_digest != cur_fedora:
         ci_text = ci_text.replace(f"fedora:45@sha256:{cur_fedora}", f"fedora:45@sha256:{fedora_digest}")
-        fhost = root / ".github/acceptance/fedora-host.sh"
-        fhost.write_text(fhost.read_text().replace(f"fedora:45@sha256:{cur_fedora}", f"fedora:45@sha256:{fedora_digest}"))
         summary.append(f"`fedora:45` container digest `{cur_fedora[:12]}…` -> `{fedora_digest[:12]}…`")
     ci_path.write_text(ci_text)
 
@@ -356,8 +346,6 @@ def collect_changes(root, originals):
 
 def tracked_originals(root):
     candidates = (
-        ".github/acceptance/fedora-host.sh",
-        ".github/scripts/acceptance.py",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
         ".github/workflows/release.yml",
