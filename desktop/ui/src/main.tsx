@@ -1,8 +1,8 @@
 import { Browser, Events, Window } from '@wailsio/runtime';
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
+  Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag, TextInput, Theme,
 } from '@carbon/react';
@@ -25,7 +25,7 @@ const items = [
   { id: 'local', group: 'This computer', title: 'Runners', icon: ListBoxes,
     description: 'Runner services installed here: their state, permissions and lifecycle.' },
   { id: 'operations', group: 'This computer', title: 'Operations', icon: Dashboard,
-    description: 'Health, runner lifecycle, toolchains, fleet files, workflows, roles and audit.' },
+    description: 'Health, adopting runners, toolchains, fleet files, workflows, roles and audit.' },
   { id: 'runners', group: 'GitHub', title: 'Runners on GitHub', icon: Cloud,
     description: 'Runners registered to a repository or organization, as GitHub reports them.' },
   { id: 'repositories', group: 'GitHub', title: 'Repositories', icon: RepoSourceCode,
@@ -43,9 +43,19 @@ const items = [
 ] as const;
 const groups = ['This computer', 'GitHub', 'Settings'] as const;
 
+// #view, or #local/NAME for one runner's page.
 function viewFromHash(): View {
-  const id = location.hash.slice(1);
+  const id = location.hash.slice(1).split('/')[0];
   return items.find((item) => item.id === id)?.id ?? 'local';
+}
+
+function runnerFromHash() {
+  if (!location.hash.startsWith('#local/')) return '';
+  try {
+    return decodeURIComponent(location.hash.slice('#local/'.length));
+  } catch {
+    return '';
+  }
 }
 
 type ThemeChoice = 'system' | 'light' | 'dark';
@@ -97,12 +107,24 @@ function App() {
   useEffect(() => Events.On('application:update-check', openUpdates), []);
   const [view, setView] = useState<View>(viewFromHash);
   // Each view is a history entry, so Back and Forward move between views.
-  function navigate(next: View) {
-    if (location.hash !== '#' + next) history.pushState(null, '', '#' + next);
+  const [runner, setRunner] = useState(runnerFromHash);
+  function navigate(next: View, name = '') {
+    const hash = '#' + next + (name && '/' + encodeURIComponent(name));
+    if (location.hash !== hash) history.pushState(null, '', hash);
     setView(next);
+    setRunner(name);
   }
+  // Opening or leaving a runner replaces the page, and the control that was pressed is gone.
+  const shownRunner = useRef(runner);
   useEffect(() => {
-    const restore = () => { setView(viewFromHash()); requestAddRunner(undefined); };
+    if (shownRunner.current === runner) return;
+    shownRunner.current = runner;
+    if (view !== 'local') return;
+    document.querySelector('main')?.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('main h1')?.focus();
+  }, [runner, view]);
+  useEffect(() => {
+    const restore = () => { setView(viewFromHash()); setRunner(runnerFromHash()); requestAddRunner(undefined); };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -188,8 +210,9 @@ function App() {
       </nav>
       <main className="workspace">
         <header className="page-header">
-          <h1 tabIndex={-1}>{page.title}</h1>
-          <p className="description">{page.description}</p>
+          {runner && <Breadcrumb noTrailingSlash><BreadcrumbItem href="#local">Runners</BreadcrumbItem></Breadcrumb>}
+          <h1 tabIndex={-1}>{runner || page.title}</h1>
+          {!runner && <p className="description">{page.description}</p>}
           {view === 'runners' && <div className="toolbar">
             <Button size="md" onClick={() => showAddRunner('default')}>Add runner</Button>
           </div>}
@@ -201,7 +224,8 @@ function App() {
             select={(id) => setProfile(id)} addRunner={addWithToken} />
         ) : view === 'packages' ? <Packages />
           : view === 'operations' ? <Operations profiles={usable} profile={profile} />
-          : view === 'local' ? <LocalRunners profiles={usable} profile={profile} addRequest={addRunner} connect={connect} />
+          : view === 'local' ? <LocalRunners profiles={usable} profile={profile} addRequest={addRunner} connect={connect}
+            name={runner} open={(name) => navigate('local', name)} />
           : profile ? <Inventory key={view + ':' + profile} view={view} profile={profile} />
           : <EmptyState title="Choose an account">
             <p>{usable.length ? 'Choose the GitHub account to use in the bar at the top of the window.' : 'Connect a GitHub account in Accounts to see what it can access on GitHub.'}</p>

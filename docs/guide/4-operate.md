@@ -32,17 +32,18 @@ The `service` part of each runner in `runner list` reads like
 
 ## Runner details
 
-Select a runner's name (Desktop) to open its details:
+Select a runner's name (Desktop) to open its page. **Stop**, **Restart** and
+**Edit labels** are at the top; the rest is in tabs:
 
 | Tab or button | Shows |
 | --- | --- |
 | **Overview** | Target, service, GitHub status and ID, labels, runner version, persistent or ephemeral |
 | **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on this computer |
 | **Toolchains** | Node.js, Python, Go, Java and .NET versions installed for it ([step 6](6-maintain.md#toolchains)) |
-| **Lifecycle** | The last setup or repair, step by step |
-| **Logs** | Recent service and runner logs, secrets removed |
 | **Recent jobs** | Jobs it ran recently in its repository |
-| **Edit labels** | Its custom labels on GitHub |
+| **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
+| **Settings** | Reconfigure in place, clone, and serve just-in-time jobs |
+| **Lifecycle** | The last setup or repair, step by step; start at boot, repair, runner version, removal |
 
 ![Runner details: overview](images/runner-details.png)
 
@@ -110,7 +111,7 @@ ghrunner runner reconfigure NAME --start-at-boot=false
 ghrunner runner reconfigure NAME --group builders            # organization runners
 ```
 
-Desktop: **Operations → Runners → Reconfigure in place**.
+Desktop: open the runner, then **Settings → Reconfigure in place**.
 
 The runner user, work folder, profile and registration can't change in place.
 Make a new runner with them instead, then remove the old one:

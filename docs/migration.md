@@ -100,5 +100,5 @@ the current one and `ghrunner runner rollback NAME` returns to it.
 ## From hand-written JIT or ephemeral scripts
 
 `ghrunner runner add --jit ...` creates a runner that registers just in time
-for each job; `ghrunner runner jit NAME --jobs N` (or **Operations → Runners →
-Serve jobs**) runs it under supervision with an account token kept in memory.
+for each job; `ghrunner runner jit NAME --jobs N` (or the runner's **Settings →
+Serve jobs just in time**) runs it under supervision with an account token kept in memory.

@@ -1,6 +1,8 @@
-import { useEffect, useId, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
-import { ComboBox, InlineNotification, Modal, Tag } from '@carbon/react';
+import { useCallback, useEffect, useId, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { ComboBox, InlineLoading, InlineNotification, Modal, Tag } from '@carbon/react';
+import { Events } from '@wailsio/runtime';
 import { createPortal } from 'react-dom';
+import type { RunnerTarget, SetupStep } from './backend';
 
 export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -113,4 +115,77 @@ export function ResourcePicker({ id, label, kind, resources, loading, value, onC
     selectedItem={selected} onChange={({ selectedItem }) => onChange(selectedItem?.name ?? '')}
     onInputChange={setQuery}
     placeholder={loading ? 'Loading…' : 'Search by owner or name'} helperText={helper} />;
+}
+
+const stepTitles: Record<string, string> = {
+  user: 'Operating-system user', directories: 'Runner and work folders', package: 'Verified runner package',
+  dependencies: 'Runner libraries', folders: 'Extra folder access', docker: 'Docker access', register: 'GitHub registration',
+  service: 'Service', verify: 'Checks as the runner user',
+  'remove: stop service': 'Stop and uninstall the service', 'remove: unregister': 'Remove from GitHub',
+  'remove: docker access': 'Revoke Docker access', 'remove: folder access': 'Revoke folder access',
+  'remove: runner files': 'Delete runner files', 'remove: workspace': 'Work folder', 'remove: user': 'Runner user',
+};
+const statusText: Record<SetupStep['status'], string> = {
+  pending: 'Waiting', running: 'In progress', done: 'Done', failed: 'Failed', cancelled: 'Stopped', skipped: 'Skipped',
+};
+const statusTag: Record<SetupStep['status'], 'gray' | 'blue' | 'green' | 'red' | 'magenta' | 'cool-gray'> = {
+  pending: 'gray', running: 'blue', done: 'green', failed: 'red', cancelled: 'magenta', skipped: 'cool-gray',
+};
+
+// The GitHub page where a runner's registration or removal token is copied.
+export function settingsURL(target: RunnerTarget) {
+  return 'https://github.com/' + (target.scope === 'org' ? 'organizations/' + target.name : target.name) + '/settings/actions/runners';
+}
+
+// Follows runner:progress events for one runner while an operation runs.
+export function useProgress(runner: string) {
+  const [steps, setSteps] = useState<SetupStep[]>([]);
+  useEffect(() => Events.On('runner:progress', (event: {data: {runner: string; step: SetupStep}}) => {
+    if (event.data?.runner !== runner) return;
+    setSteps((current) => {
+      const index = current.findIndex((step) => step.name === event.data.step.name);
+      return index < 0 ? [...current, event.data.step] : current.map((step, i) => i === index ? event.data.step : step);
+    });
+  }), [runner]);
+  return [steps, setSteps] as const;
+}
+
+export function StepList({ steps, label }: { steps: SetupStep[]; label: string }) {
+  return <ol className="step-list" aria-label={label} aria-live="polite">
+    {steps.map((step) => <li key={step.name}>
+      <Tag size="sm" type={statusTag[step.status]}>{statusText[step.status]}</Tag>
+      <span><strong>{stepTitles[step.name] ?? step.name}</strong>{step.detail && <span className="step-detail">{step.detail}</span>}</span>
+    </li>)}
+  </ol>;
+}
+
+// One operation at a time per panel, with its error.
+export function useOperation() {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const running = useRef(false);
+  const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
+    if (running.current) return false;
+    running.current = true;
+    setBusy(label);
+    setError('');
+    try {
+      await action();
+      return true;
+    } catch (failure) {
+      setError(message(failure));
+      return false;
+    } finally {
+      running.current = false;
+      setBusy('');
+    }
+  }, []);
+  return { busy, error, run, setError };
+}
+
+export function Status({ busy, error }: { busy: string; error: string }) {
+  return <>
+    {busy && <InlineLoading description={busy} />}
+    <ErrorNotice error={error} />
+  </>;
 }

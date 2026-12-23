@@ -1,50 +1,18 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  Button, Checkbox, InlineLoading, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
+  Button, Checkbox, InlineNotification, PasswordInput, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
 } from '@carbon/react';
 import { accountLabel, api } from './backend';
 import type {
-  Account, AccessView, AdoptCandidate, Check, FleetChange, FolderGrant, Health, LocalRunner, RestoreReport, RunnerPlan, RunnerRequest, ToolState, WorkflowRun,
+  Account, AccessView, Check, FleetChange, Health, LocalRunner, RestoreReport, ToolState, WorkflowRun,
 } from './backend';
-import { StepList, settingsURL, useProgress } from './Runners';
-import { Dialog, EmptyState, ErrorNotice, message } from './ui';
+import { AdoptRunner } from './RunnerSettings';
+import { Dialog, EmptyState, Status, StepList, useOperation, useProgress } from './ui';
 
 type Props = { profiles: Account[]; profile: string };
 
 const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1) + ' GiB';
-const labelList = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean);
-
-// One operation at a time per panel, with its error.
-function useOperation() {
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const running = useRef(false);
-  const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
-    if (running.current) return false;
-    running.current = true;
-    setBusy(label);
-    setError('');
-    try {
-      await action();
-      return true;
-    } catch (failure) {
-      setError(message(failure));
-      return false;
-    } finally {
-      running.current = false;
-      setBusy('');
-    }
-  }, []);
-  return { busy, error, run, setError };
-}
-
-function Status({ busy, error }: { busy: string; error: string }) {
-  return <>
-    {busy && <InlineLoading description={busy} />}
-    <ErrorNotice error={error} />
-  </>;
-}
 
 function SimpleTable({ title, headers, rows, empty }: { title: string; headers: string[]; rows: ReactNode[][]; empty: string }) {
   if (!rows.length) return <EmptyState title={empty} />;
@@ -196,160 +164,6 @@ function ToolchainPanel({ profile }: { profile: string }) {
       <SimpleTable title="History" headers={['When', 'Action', 'Runner', 'Tool', 'Change']} empty="No changes yet."
         rows={(state.history ?? []).slice(-50).reverse().map((event) => [new Date(event.time).toLocaleString(), event.action, event.runner ?? 'shared', event.tool, [event.from, event.to].filter(Boolean).join(' → ') || event.detail || ''])} />
     </>}
-  </section>;
-}
-
-function LifecyclePanel({ profile }: { profile: string }) {
-  const op = useOperation();
-  const { runners, reload } = useRunners(profile);
-  const [name, setName] = useState('');
-  const runner = runners.find((item) => item.record.request.name === name);
-  const [labels, setLabels] = useState('');
-  const [group, setGroup] = useState('');
-  const [boot, setBoot] = useState(false);
-  const [docker, setDocker] = useState(false);
-  const [web, setWeb] = useState(false);
-  const [folders, setFolders] = useState<FolderGrant[]>([]);
-  const [cloneName, setCloneName] = useState('');
-  const [cloneUser, setCloneUser] = useState('');
-  const [token, setToken] = useState('');
-  const [folder, setFolder] = useState('');
-  const [adoptUser, setAdoptUser] = useState('');
-  const [adoptProfile, setAdoptProfile] = useState<'restricted' | 'standard'>('restricted');
-  const [adoptDocker, setAdoptDocker] = useState(false);
-  const [force, setForce] = useState(false);
-  const [jobs, setJobs] = useState(1);
-  // needsToken: a clone without an account registers with a pasted token; busy: adopting cancels a running job.
-  const [review, setReview] = useState<{title: string; request: RunnerRequest; plan: RunnerPlan; warning?: string; needsToken?: boolean; busy?: boolean}>();
-  const [done, setDone] = useState('');
-  const supervising = useRef<ReturnType<typeof api.superviseJIT> | undefined>(undefined);
-  const [steps, setSteps] = useProgress(review?.request.name ?? name);
-  useEffect(() => { void op.run('Loading runners…', reload); }, [reload]);
-  useEffect(() => {
-    const request = runner?.record.request;
-    setLabels((request?.labels ?? []).join(', '));
-    setGroup(request?.group ?? '');
-    setBoot(!!request?.start_at_boot);
-    setDocker(!!request?.docker);
-    setWeb(request?.outbound === 'web');
-    setFolders(request?.folders ?? []);
-  }, [runner]);
-  const reconfigure = () => runner && op.run('Reconfiguring…', async () => {
-    setSteps([]);
-    const want = { ...runner.record.request, labels: labelList(labels), group, start_at_boot: boot, docker, docker_rootful: docker && !!runner.record.request.docker_rootful,
-      folders: folders.map((grant) => ({ ...grant, path: grant.path.trim() })), outbound: web ? 'web' as const : '' as const };
-    await api.reconfigureRunner(want, profile, false);
-    setDone(name + ' was reconfigured.');
-    await reload();
-  });
-  // Called inside clone and adopt's op.run: a nested op.run would return without running.
-  const preview = async (title: string, request: RunnerRequest, extra?: {warning?: string; needsToken?: boolean; busy?: boolean}) => {
-    setToken('');
-    setForce(false);
-    setReview({ title, request, plan: await api.previewRunner(request, profile), ...extra });
-  };
-  const closeReview = () => { setReview(undefined); setToken(''); setForce(false); };
-  const apply = () => review && op.run('Setting up ' + review.request.name + '…', async () => {
-    const request = review.request;
-    const secret = review.needsToken ? token.trim() : '';
-    closeReview();
-    setSteps([]);
-    await api.addRunner(request, profile, secret);
-    setDone(request.name + ' is set up.');
-    await reload();
-  });
-  const clone = () => op.run('Copying settings…', async () => {
-    const request = await api.cloneRunnerRequest(name, cloneName);
-    if (cloneUser.trim()) request.user = cloneUser.trim();
-    if (request.jit && !profile) throw new Error('A just-in-time runner registers through an account for each job: choose an account in the top bar.');
-    await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
-  });
-  // Same choices as ghrunner runner adopt --user, --profile and --docker; without an account it runs as --offline.
-  const adopt = () => op.run('Reading the runner folder…', async () => {
-    const found: AdoptCandidate = await api.adoptRunnerRequest(folder.trim(), profile);
-    const request = { ...found.request, profile: adoptProfile, docker: adoptDocker, docker_rootful: false,
-      ...(adoptUser.trim() ? { user: adoptUser.trim(), create_user: false } : {}) };
-    await preview('Adopt ' + found.request.name, request, {
-      busy: found.busy,
-      warning: found.busy ? 'This runner is running a job; adopting it now cancels the job.' : found.checked ? undefined : 'No account is chosen: custom labels aren’t kept and GitHub isn’t asked whether the runner is idle.',
-    });
-  });
-  const supervise = async () => {
-    setSteps([]);
-    await op.run('Serving jobs as ' + name + '…', async () => {
-      const call = api.superviseJIT(name, profile, jobs);
-      supervising.current = call;
-      try {
-        await call;
-        setDone(name + ' finished its jobs.');
-      } finally {
-        supervising.current = undefined;
-      }
-    });
-  };
-  return <section className="ops-panel" aria-labelledby="life-heading">
-    <h2 id="life-heading" className="section-heading">Change a runner</h2>
-    <Select id="life-runner" labelText="Runner" value={name} onChange={(event) => { setName(event.target.value); setDone(''); }}>
-      <SelectItem value="" text="Choose a runner" />
-      {runners.map(({ record }) => <SelectItem key={record.request.name} value={record.request.name} text={record.request.name + (record.request.jit ? ' (JIT)' : '')} />)}
-    </Select>
-    {runner && <>
-      <h3 className="section-heading">Reconfigure in place</h3>
-      <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
-      {runner.record.request.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}
-      <Checkbox id="life-boot" labelText="Start when the computer starts" checked={boot} disabled={runner.record.request.jit} onChange={(_, { checked }) => setBoot(checked)} />
-      <Checkbox id="life-docker" labelText="Let jobs use Docker" checked={docker} onChange={(_, { checked }) => setDocker(checked)} />
-      <Checkbox id="life-web" labelText="Only allow DNS, HTTP and HTTPS ports out (any host)" checked={web} onChange={(_, { checked }) => setWeb(checked)} />
-      <fieldset className="stack-tight"><legend className="cds--label">Extra folders the runner can use</legend>
-        {folders.map((folder, index) => <div className="form-row" key={index}>
-          <div className="field"><TextInput id={'life-folder-' + index} labelText={`Folder ${index + 1}`} value={folder.path}
-            onChange={(event) => setFolders(folders.map((item, i) => i === index ? { ...item, path: event.target.value } : item))} /></div>
-          <div className="field field--narrow"><Select id={'life-access-' + index} labelText="Access" value={folder.access}
-            onChange={(event) => setFolders(folders.map((item, i) => i === index ? { ...item, access: event.target.value as FolderGrant['access'] } : item))}>
-            <SelectItem value="read" text="Read only" /><SelectItem value="write" text="Read and write" />
-          </Select></div>
-          <Button kind="ghost" size="md" onClick={() => setFolders(folders.filter((_, i) => i !== index))}>Remove folder {index + 1}</Button>
-        </div>)}
-        <div><Button kind="tertiary" size="sm" onClick={() => setFolders([...folders, { path: '', access: 'read' }])}>Add folder</Button></div>
-      </fieldset>
-      <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim())} onClick={reconfigure}>Reconfigure</Button>
-      <h3 className="section-heading">Clone</h3>
-      <TextInput id="life-clone" labelText="New runner name" value={cloneName} onChange={(event) => setCloneName(event.target.value.trim())} />
-      <TextInput id="life-clone-user" labelText="Run the clone as this user (optional)" helperText="Leave empty to follow the source runner’s user choice."
-        value={cloneUser} onChange={(event) => setCloneUser(event.target.value)} />
-      <Button size="sm" kind="secondary" disabled={!cloneName || !!op.busy} onClick={clone}>Review clone</Button>
-      {!profile && <p className="helper">Without an account, the review asks for a registration token copied from GitHub.</p>}
-      {runner.record.request.jit && <>
-        <h3 className="section-heading">Serve jobs just in time</h3>
-        <NumberInput id="life-jobs" label="Jobs (0: until stopped)" min={0} max={1000} value={jobs} onChange={(_, { value }) => setJobs(Number(value) || 0)} />
-        <div className="button-row">
-          <Button size="sm" disabled={!profile || !!op.busy} onClick={supervise}>Start</Button>
-          <Button size="sm" kind="secondary" disabled={!op.busy.startsWith('Serving')} onClick={() => supervising.current?.cancel()}>Stop</Button>
-        </div>
-      </>}
-    </>}
-    <h3 className="section-heading">Adopt a runner set up by hand</h3>
-    <TextInput id="life-adopt" labelText="Runner folder (absolute path)" value={folder} onChange={(event) => setFolder(event.target.value)} />
-    <TextInput id="life-adopt-user" labelText="Run it as this existing user (optional)" helperText="Leave empty to create a dedicated non-admin user."
-      value={adoptUser} onChange={(event) => setAdoptUser(event.target.value)} />
-    <Select id="life-adopt-profile" labelText="Profile" value={adoptProfile} onChange={(event) => setAdoptProfile(event.target.value as 'restricted' | 'standard')}>
-      <SelectItem value="restricted" text="Restricted (no login, SSH or sudo)" /><SelectItem value="standard" text="Standard" />
-    </Select>
-    <Checkbox id="life-adopt-docker" labelText="Let jobs use rootless Docker" checked={adoptDocker} onChange={(_, { checked }) => setAdoptDocker(checked)} />
-    <Button size="sm" kind="secondary" disabled={!folder.trim() || !!op.busy} onClick={adopt}>Review adoption</Button>
-    <Status {...op} />
-    {done && <InlineNotification kind="success" lowContrast hideCloseButton title={done} />}
-    {steps.length > 0 && <StepList steps={steps} label="Progress" />}
-    {review && <Dialog modalHeading={review.title} primaryButtonText="Apply" secondaryButtonText="Cancel" danger={review.busy}
-      primaryButtonDisabled={!review.plan.supported || (review.needsToken && !token.trim()) || (review.busy && !force)}
-      onRequestClose={closeReview} onRequestSubmit={apply}>
-      {review.warning && <InlineNotification kind="warning" lowContrast hideCloseButton title="Check first" subtitle={review.warning} />}
-      {review.busy && <Checkbox id="life-force" labelText="Cancel the running job and adopt now" checked={force} onChange={(_, { checked }) => setForce(checked)} />}
-      {review.needsToken && <PasswordInput id="life-token" labelText="Registration token" autoComplete="off" value={token}
-        helperText={'Copy it from ' + settingsURL(review.request.target) + ' (New runner). It is used once and not saved.'} onChange={(event) => setToken(event.target.value)} />}
-      {!review.plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title="Not supported here" subtitle={review.plan.reason} />}
-      <ul className="review-list">{review.plan.review.map((item) => <li key={item.title}><strong>{item.title}</strong> {item.detail}{item.risk && <em> {item.risk}</em>}</li>)}</ul>
-    </Dialog>}
   </section>;
 }
 
@@ -553,7 +367,7 @@ export function Operations({ profiles, profile }: Props) {
       </TabList>
       <TabPanels>
         <TabPanel><HealthPanel profile={profile} /></TabPanel>
-        <TabPanel><LifecyclePanel profile={profile} /></TabPanel>
+        <TabPanel><AdoptRunner profile={profile} /></TabPanel>
         <TabPanel><ToolchainPanel profile={profile} /></TabPanel>
         <TabPanel><FleetPanel profile={profile} /></TabPanel>
         <TabPanel><WorkflowPanel profiles={profiles} profile={profile} /></TabPanel>

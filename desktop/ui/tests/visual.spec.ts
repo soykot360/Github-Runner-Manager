@@ -35,7 +35,7 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
   },
   'runner-details': async (page) => {
     await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
-    await expect(page.getByRole('dialog').getByText('runner ID 7')).toBeVisible();
+    await expect(page.getByText('runner ID 7')).toBeVisible();
   },
   'add-runner-review': async (page) => {
     await page.getByRole('button', { name: 'Add runner' }).first().click();

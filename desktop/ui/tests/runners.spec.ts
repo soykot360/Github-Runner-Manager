@@ -150,7 +150,8 @@ test('runner details show access, toolchains and lifecycle in one place', async 
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
   await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'linux-build-01' });
+  const dialog = page.getByRole('main');
+  await expect(page.getByRole('heading', { level: 1, name: 'linux-build-01' })).toBeFocused();
   await expect(dialog.getByText('runner ID 7')).toBeVisible();
   await dialog.getByRole('tab', { name: 'Access and security' }).click();
   await expect(dialog.getByText('Restricted: no login, SSH, SFTP or sudo')).toBeVisible();
@@ -158,10 +159,37 @@ test('runner details show access, toolchains and lifecycle in one place', async 
   await dialog.getByRole('tab', { name: 'Toolchains' }).click();
   await expect(dialog.getByText('22.11.0 (x64) · link · pinned to 22')).toBeVisible();
   await dialog.getByRole('tab', { name: 'Lifecycle' }).click();
-  await withinViewport(page, '.cds--modal.is-visible .cds--modal-container');
+  expect(await layoutProblems(page, 'light')).toEqual([]);
   await axe(page, 'runner details');
   await dialog.getByRole('button', { name: 'Remove from this computer…' }).click();
-  await expect(page.getByRole('dialog', { name: 'Remove linux-build-01' })).toBeVisible();
+  const remove = page.getByRole('dialog', { name: 'Remove linux-build-01' });
+  await remove.getByRole('button', { name: 'Remove runner' }).click();
+  await remove.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+});
+
+test('a runner page has its own address, history entry and logs on request', async ({ page }) => {
+  let reads = 0;
+  await mockBackend(page, {
+    RunnerLogs: () => { reads++; return 'listening for jobs'; },
+    RunnerJobs: () => [{ id: 1, name: 'build', workflow_name: 'CI', status: 'completed', conclusion: 'success' }],
+  });
+  await page.goto('/#local/linux-build-01');
+  await expect(page.getByRole('heading', { level: 1, name: 'linux-build-01' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Logs' }).click();
+  await expect(page.getByText('Reading logs asks for administrator authorization.')).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole('button', { name: 'Read logs' }).click();
+  await expect(page.getByText('listening for jobs')).toBeVisible();
+  await page.getByRole('tab', { name: 'Recent jobs' }).click();
+  await expect(page.getByRole('table', { name: 'Recent jobs' })).toContainText('CI · build');
+  await page.getByRole('link', { name: 'Runners', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'linux-build-01' })).toBeVisible();
+  await page.goto('/#local/gone');
+  await page.getByRole('button', { name: 'Show all runners' }).click();
+  await expect(page.getByRole('table', { name: 'Runners on this computer' })).toBeVisible();
 });
 
 test('a runner registered on an Enterprise host is flagged and can only be removed locally', async ({ page }) => {
