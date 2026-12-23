@@ -1,3 +1,39 @@
+## GitHub Runner Manager 0.1.1-beta.3
+
+This prerelease manages the runners of your other computers over SSH and
+reduces the Desktop to everyday work.
+
+- **Other computers.** Add a Linux or macOS computer under **Computers** by its
+  SSH address and choose it in the bar at the top. Runners and Operations then
+  act on it: add, start, stop, update, repair and remove runners, logs, health
+  and backups. **Update app…** updates GitHub Runner Manager there. It uses your
+  own `ssh`, and your GitHub accounts stay on the computer you use. [#89](https://github.com/soykot360/Github-Runner-Manager/pull/89)
+- **Simpler Desktop.** Toolchains, fleet files, workflow runs, roles, the audit
+  trail, just-in-time serving, runner packages, database key tools, the runner
+  groups page and the repository and organization lists are now in the
+  `ghrunner` command only. [#89](https://github.com/soykot360/Github-Runner-Manager/pull/89)
+
+Install this version on the other computer too, once; later versions can be
+installed from here. Changing runners there needs root or `sudo` without a
+password. See [other computers](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/4-operate.md#other-computers).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); a Windows x64 Desktop installer that
+includes the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.2...v0.1.1-beta.3](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.2...v0.1.1-beta.3).
+
 ## GitHub Runner Manager 0.1.1-beta.2
 
 This prerelease gives each runner its own page and keeps the runner list live.
