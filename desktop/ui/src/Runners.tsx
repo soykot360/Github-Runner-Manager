@@ -11,7 +11,7 @@ import type {
   Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
 } from './backend';
 import { RunnerSettings } from './RunnerSettings';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, StepList, TextInput, message, settingsURL, useProgress, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, StepList, TextInput, message, settingsURL, useProgress, type Resource } from './ui';
 
 const tokenKinds = <ul className="plain-list">
   <li><strong>Registration token</strong>: lets one runner join this repository or organization for one hour. It can’t read code or change settings. Copy it from the runner settings page on GitHub.</li>
@@ -447,7 +447,7 @@ export function BatchDialog({ heading, button, danger, ready = true, tasks, chil
       {state === 'ask' && children}
       {results.length > 0 && <dl className="details-list" role="status" aria-label="Results">
         {results.map((item, index) => <div key={index} className="details-row"><dt>{item.name}</dt>
-          <dd>{item.error ? <><strong className="risk">Failed</strong> · {item.error}</> : 'Done'}</dd></div>)}
+          <dd>{item.error ? <LongText><strong className="risk">Failed</strong> · {item.error}</LongText> : 'Done'}</dd></div>)}
       </dl>}
       {state === 'busy' && <InlineLoading description={`${results.length} of ${tasks.length} finished…`} />}
     </div>
@@ -520,9 +520,9 @@ function JobsView({ runner, account }: { runner: LocalRunner; account: string })
     <ErrorNotice error={error} title="Couldn’t read jobs" />
     {jobs && (jobs.length ? <Table size="sm" aria-label="Recent jobs"><TableHead><TableRow>
       <TableHeader>Job</TableHeader><TableHeader>Result</TableHeader><TableHeader>Started</TableHeader></TableRow></TableHead>
-      <TableBody>{jobs.map((job) => <TableRow key={job.id}><TableCell>{job.html_url?.startsWith('https://github.com/')
-          ? <button type="button" className="link-button" title="Open on GitHub" onClick={() => void Browser.OpenURL(job.html_url!)}>{jobName(job)}</button> : jobName(job)}
-          {job.head_branch && <span className="cell-detail">{job.head_branch}</span>}</TableCell>
+      <TableBody>{jobs.map((job) => <TableRow key={job.id}><TableCell><LongText>{job.html_url?.startsWith('https://github.com/')
+          ? <button type="button" className="link-button" title="Open on GitHub" onClick={() => void Browser.OpenURL(job.html_url!)}>{jobName(job)}</button> : jobName(job)}</LongText>
+          {job.head_branch && <LongText className="cell-detail">{job.head_branch}</LongText>}</TableCell>
         <TableCell>{(job.conclusion || job.status).replaceAll('_', ' ')}</TableCell>
         <TableCell>{job.started_at ? new Date(job.started_at).toLocaleString() : '–'}{took(job) && <span className="cell-detail">{took(job)}</span>}</TableCell></TableRow>)}</TableBody>
     </Table> : <p>No jobs ran on this runner in the latest workflow runs of {target.name}.</p>)}
@@ -687,7 +687,7 @@ function BulkRunners({ runners: selected, action, version, onClose }: { runners:
     <div className="stack">
       {results ? <dl className="details-list" role="status" aria-label="Results">
         {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
-          <dd>{item.error ? <><strong className="risk">Failed</strong> · {item.error}</> : 'Done'}</dd></div>)}
+          <dd>{item.error ? <LongText><strong className="risk">Failed</strong> · {item.error}</LongText> : 'Done'}</dd></div>)}
       </dl> : <>
         <p>{names.join(', ')}</p>
         {action === 'update' && <p>Installs runner version {version ?? 'pinned by this app'}. The replaced version is kept for rollback.</p>}
@@ -745,7 +745,7 @@ function statusOf(runner: LocalRunner): RunnerState {
 function RunnerStatus({ runner }: { runner: LocalRunner }) {
   const { text, tag, detail, attention } = statusOf(runner);
   return <><Tag size="sm" type={tag}>{text}</Tag>
-    {detail && <span className={'cell-detail' + (attention ? ' cell-detail--warning' : '')}>{detail}</span>}
+    {detail && <LongText className={'cell-detail' + (attention ? ' cell-detail--warning' : '')}>{detail}</LongText>}
     {runner.service.running && !runner.service.start_at_boot && <span className="cell-detail">Doesn’t start at boot.</span>}</>;
 }
 
@@ -793,7 +793,7 @@ function RunnerPage({ runner, all, refresh, others, account: chosen, update, onA
         <dt>Registered to</dt><dd>{r.target.scope === 'org' ? 'Organization ' : r.target.scope === 'repo' ? 'Repository ' : 'Enterprise '}{r.target.name}{legacy && ' on ' + r.target.host}</dd>
         <dt>Service</dt><dd>{serviceTag(runner)} {service.start_at_boot ? 'Starts at boot' : 'Doesn’t start at boot'}</dd>
         <dt>On GitHub</dt><dd>{githubState(runner, account)}{github && ' · runner ID ' + github.id}</dd>
-        <dt>Labels</dt><dd>{labelsOf(runner).join(', ') + (github ? '' : ' (as saved here)')}</dd>
+        <dt>Labels</dt><dd><LongText>{labelsOf(runner).join(', ') + (github ? '' : ' (as saved here)')}</LongText></dd>
         {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
         <dt>Runner version</dt><dd>{installedVersion(runner) || 'Unknown'}{update && <> <Tag size="sm" type="blue">Update available: {update}</Tag></>}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
         <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time: serve jobs with ghrunner runner jit' : 'Persistent'}</dd>
@@ -977,7 +977,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
             <TableCell className="status-cell"><RunnerStatus runner={runner} /></TableCell>
             <TableCell className="short-cell">{installedVersion(runner) || 'Unknown'}
               {update && <span className="cell-detail cell-detail--warning">Update available: {update}</span>}</TableCell>
-            <TableCell className="labels-cell"><span className="cell-detail cell-detail--clamped">{labelsOf(runner).join(', ')}</span></TableCell>
+            <TableCell className="labels-cell"><LongText className="cell-detail">{labelsOf(runner).join(', ')}</LongText></TableCell>
             <TableCell className="setup-cell">{r.user}<span className="cell-detail">{!r.docker ? 'No Docker' : r.docker_rootful ? 'Rootful Docker' : 'Rootless Docker'}{' · '}
               {runner.service.start_at_boot ? 'starts at boot' : 'doesn’t start at boot'}</span></TableCell>
             <TableCell className="actions-cell">

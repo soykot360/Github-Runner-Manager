@@ -6,7 +6,7 @@ import { Add, Renew } from '@carbon/icons-react';
 import { api } from './backend';
 import type { LocalRunner, UpdateResult } from './backend';
 import { jobUnknown, summary, updateFor } from './Runners';
-import { Dialog, ErrorNotice, TextInput, message } from './ui';
+import { Dialog, ErrorNotice, LongText, TextInput, message } from './ui';
 
 const key = 'grm.computers';
 
@@ -279,7 +279,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     {notice && <p role="status" className="feedback">{notice}</p>}
     {results.length > 0 && <dl className="details-list" role="status" aria-label="Update results">
       {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
-        <dd>{item.error ? <><strong className="risk">Not updated</strong> · {item.error}</> : item.done}</dd></div>)}
+        <dd>{item.error ? <LongText><strong className="risk">Not updated</strong> · {item.error}</LongText> : item.done}</dd></div>)}
     </dl>}
     <TableContainer title="Computers" description="Choose Use, or the number of runners, to manage a computer’s runners. The bar at the top always shows the chosen one.">
       <Table size="md" aria-label="Computers">
@@ -294,9 +294,9 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
             <TableCell className="runners-cell">{info?.runners ? <>
               <button type="button" className="link-button" aria-label={`${plural(info.runners.length)} on ${shown}`} disabled={item !== current && changing}
                 onClick={() => { showRunners(item); focusHeading(); }}>{plural(info.runners.length)}</button>
-              <span className="cell-detail">{summary(info.runners)}</span>
+              <LongText className="cell-detail">{summary(info.runners)}</LongText>
               {outdatedRunners(info).length > 0 && <span className="cell-detail cell-detail--warning">{outdatedRunners(info).length} can update to {info.runnerVersion}</span>}
-            </> : info?.runnersProblem ? <span className="cell-detail cell-detail--clamped" title={info.runnersProblem}>Couldn’t read them: {info.runnersProblem}</span>
+            </> : info?.runnersProblem ? <LongText className="cell-detail">Couldn’t read them: {info.runnersProblem}</LongText>
               : info?.loading && !info.problem ? <span className="cell-detail">Reading…</span> : '–'}</TableCell>
             <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + shown}>
               {tasks.length > 0 && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => openTasks([item])}>Update…</Button>}
@@ -401,14 +401,14 @@ function AppVersion({ info, openUpdates }: { info?: Info; openUpdates?: () => vo
   if (info?.problem) {
     const known = info.problem.includes(tooOld) ? 'Too old to be managed' : info.problem.includes(notInstalled) ? 'Not installed' : '';
     return known ? <Tag size="sm" type="red">{known}</Tag> : <><Tag size="sm" type="red">No connection</Tag>
-      <span className="cell-detail">{info.problem}</span></>;
+      <LongText className="cell-detail">{info.problem}</LongText></>;
   }
   if (!info?.version) return <span className="cell-detail">Connecting…</span>;
   const { update, updateProblem } = info;
   return <>{info.version}
     {update?.status === 'available' ? <span className="cell-detail cell-detail--warning">Update available: {update.version}</span>
       : update?.status === 'up_to_date' ? <span className="cell-detail">Up to date</span>
-      : updateProblem ? <span className="cell-detail cell-detail--clamped" title={updateProblem}>Couldn’t check for updates: {updateProblem}</span>
+      : updateProblem ? <LongText className="cell-detail">Couldn’t check for updates: {updateProblem}</LongText>
       : info.loading && <span className="cell-detail">Checking for updates…</span>}
     {update?.status === 'available' && openUpdates && <button type="button" className="link-button cell-detail" onClick={openUpdates}>Open Application updates</button>}
   </>;

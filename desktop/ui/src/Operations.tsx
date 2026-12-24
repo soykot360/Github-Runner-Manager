@@ -6,7 +6,7 @@ import {
 import { accountLabel, api, here, authorizes, onComputer } from './backend';
 import type { Account, Check, Health, RestoreReport } from './backend';
 import { AdoptRunner } from './RunnerSettings';
-import { Dialog, EmptyState, Status, TextInput, useOperation } from './ui';
+import { Dialog, EmptyState, LongText, Status, TextInput, useOperation } from './ui';
 
 type Props = { profiles: Account[]; profile: string };
 
@@ -17,7 +17,7 @@ function SimpleTable({ title, headers, rows, empty }: { title: string; headers: 
   return <TableContainer title={title}>
     <Table size="sm" aria-label={title}>
       <TableHead><TableRow>{headers.map((header) => <TableHeader key={header}>{header}</TableHeader>)}</TableRow></TableHead>
-      <TableBody>{rows.map((row, i) => <TableRow key={i}>{row.map((cell, j) => <TableCell key={j}>{cell}</TableCell>)}</TableRow>)}</TableBody>
+      <TableBody>{rows.map((row, i) => <TableRow key={i}>{row.map((cell, j) => <TableCell key={j}>{typeof cell === 'string' ? <LongText>{cell}</LongText> : cell}</TableCell>)}</TableRow>)}</TableBody>
     </Table>
   </TableContainer>;
 }

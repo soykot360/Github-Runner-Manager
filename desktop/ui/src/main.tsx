@@ -19,7 +19,7 @@ import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, TextInput, message, returnFocusToHeading, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, TextInput, message, returnFocusToHeading, type Resource } from './ui';
 
 // Everyday places first, then what is set up once.
 const items = [
@@ -191,7 +191,7 @@ function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
+        <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" /><span className="app-brand__name">GitHub Runner Manager</span></span>
         <div className="topbar-actions">
           {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer} disabled={changing}
             title={changing ? 'Wait for the current change to finish' : computer || undefined} onChange={(event) => choose(event.target.value)}>
@@ -532,7 +532,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
                     {legacy ? <Tag size="sm" type="red">Unsupported host</Tag> : account.id === current && <Tag size="sm" type="blue">Current</Tag>}
                     {account.default && <Tag size="sm" type="gray">Default</Tag>}
                     {account.id in checks && <Tag size="sm" type={checks[account.id] ? 'red' : 'green'}>{checks[account.id] ? 'Sign-in failed' : 'Sign-in works'}</Tag>}
-                  </div>{checks[account.id] && <span className="cell-detail cell-detail--warning">{/expired or revoked/.test(checks[account.id]) ? 'It has expired or was revoked.' : knownReason(checks[account.id]) ?? checks[account.id]}</span>}</TableCell>
+                  </div>{checks[account.id] && <LongText className="cell-detail cell-detail--warning">{/expired or revoked/.test(checks[account.id]) ? 'It has expired or was revoked.' : knownReason(checks[account.id]) ?? checks[account.id]}</LongText>}</TableCell>
                   <TableCell className="actions-cell">
                     <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
                       {checks[account.id] && <Button size="sm" kind="tertiary" disabled={busy} onClick={() => reconnect(account)}>Sign in again…</Button>}
@@ -819,7 +819,7 @@ function Inventory({ profile }: { profile: string }) {
                     {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : ['short-cell', wideOnly[cell.info.header]].filter(Boolean).join(' ')}>
                       {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
-                        : cell.value}
+                        : cell.info.header === 'labels' ? <LongText>{cell.value}</LongText> : cell.value}
                     </TableCell>)}
                   </TableRow>)}
                 </TableBody>
