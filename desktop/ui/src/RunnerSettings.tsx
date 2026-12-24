@@ -181,7 +181,8 @@ export function RunnerSettings({ runner, all, profile, onChanged }: { runner: Lo
   });
   const clone = () => op.run('Copying settings…', async () => {
     const request = await api.cloneRunnerRequest(name, cloneName);
-    if (cloneUser.trim()) request.user = cloneUser.trim();
+    const user = cloneUser.trim();
+    if (user && user !== request.user) { request.user = user; request.create_user = current.create_user; }
     if (request.jit && !profile) throw new Error('A just-in-time runner registers through an account for each job: choose an account in the top bar.');
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });

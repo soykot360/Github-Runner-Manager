@@ -442,8 +442,12 @@ own workspace and its own registration.`,
 			if err != nil {
 				return invalid(err)
 			}
-			if cloneUser != "" {
-				req.User = cloneUser
+			if cloneUser != "" && cloneUser != req.User {
+				source, err := runners.LoadRecord(args[0])
+				if err != nil {
+					return err
+				}
+				req.User, req.CreateUser = cloneUser, source.Request.CreateUser
 			}
 			_, terminal := isTerminal(cmd)
 			return submitRunner(cmd, *profile, req, !cloneTokenStdin, cloneTokenStdin, cloneDry, cloneYes, terminal && !cloneYes, bufio.NewReader(cmd.InOrStdin()))

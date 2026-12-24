@@ -92,7 +92,7 @@ test('clone without an account asks for a one-time registration token and the CL
   const source = localRunners[0].record.request;
   await mockBackend(page, {
     Accounts: () => [],
-    CloneRunnerRequest: ([, name]) => ({ ...source, name, user: 'ghr-' + String(name) }),
+    CloneRunnerRequest: ([, name]) => ({ ...source, name, user: 'github', create_user: false }),
     AddRunner: (args) => { added.push(args); return { steps: [] }; },
   });
   await page.goto('/');
@@ -107,7 +107,7 @@ test('clone without an account asks for a one-time registration token and the CL
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => added.length).toBe(1);
   const [request, account, token] = added[0] as [Record<string, unknown>, string, string];
-  expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder' });
+  expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder', create_user: source.create_user });
   expect([account, token]).toEqual(['', 'AAAATESTTOKEN']);
 });
 

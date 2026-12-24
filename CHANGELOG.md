@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Raise the **jobs at the same time** of, or clone, a runner whose user was
+  created under a name of its own: the new runners share that user instead of
+  failing with "user already exists". [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+
 ## [0.1.1-beta.5] - 2026-12-24
 
 ### Added

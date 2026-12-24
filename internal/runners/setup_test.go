@@ -814,6 +814,31 @@ func TestCloneRequest(t *testing.T) {
 	}
 }
 
+// A user created under a name of its own is shared with the clone, not created again.
+func TestCloneSharesCustomUser(t *testing.T) {
+	req := setupBase(t)
+	req.User = "github"
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"build-01-2", "build-01-3"} {
+		c, err := CloneRequest(req.Name, name)
+		if err != nil || c.User != "github" || c.CreateUser {
+			t.Fatalf("clone %s: %+v, %v", name, c, err)
+		}
+		if _, err := Install(context.Background(), h, c, token, 0, nil); err != nil {
+			t.Fatalf("install %s: %v", name, err)
+		}
+	}
+	if _, err := Remove(context.Background(), h, "build-01-3", RemoveOptions{DeleteUser: true, DeleteWorkspace: true}, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.users["github"]; !ok {
+		t.Fatal("removing a copy deleted the shared user")
+	}
+}
+
 // A runner removed with its workspace kept leaves its record behind; adding it
 // again must reinstall it, not replay the old steps as done.
 func TestReinstallAfterRemoveKeepingWorkspace(t *testing.T) {
