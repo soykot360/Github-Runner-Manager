@@ -1,0 +1,105 @@
+//! What differs between operating systems for the whole program.
+use anyhow::{Context, Result, bail};
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+/// The system's name as releases, records and JSON output spell it.
+pub fn os() -> &'static str {
+    match env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    }
+}
+
+pub fn arch() -> &'static str {
+    match env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    }
+}
+
+fn set(name: &str) -> Option<OsString> {
+    env::var_os(name).filter(|v| !v.is_empty())
+}
+
+/// The folder for this person's settings.
+pub fn config_dir() -> Result<PathBuf> {
+    if cfg!(windows) {
+        return set("AppData").map(PathBuf::from).context("%AppData% is not defined");
+    }
+    if !cfg!(target_os = "macos")
+        && let Some(dir) = set("XDG_CONFIG_HOME")
+    {
+        if !Path::new(&dir).is_absolute() {
+            bail!("path in $XDG_CONFIG_HOME is relative");
+        }
+        return Ok(dir.into());
+    }
+    let home = PathBuf::from(set("HOME").context("neither $XDG_CONFIG_HOME nor $HOME are defined")?);
+    Ok(home.join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" }))
+}
+
+/// A program was found only through a relative entry in PATH, so whoever
+/// controls the working folder would choose what runs.
+#[derive(Debug)]
+pub struct InWorkingDirectory;
+
+impl std::fmt::Display for InWorkingDirectory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cannot run executable found relative to current directory")
+    }
+}
+
+impl std::error::Error for InWorkingDirectory {}
+
+/// Finds a program the way a shell would.
+pub fn look_path(name: impl AsRef<OsStr>) -> Result<PathBuf> {
+    let name = Path::new(name.as_ref());
+    if name.components().count() > 1 {
+        return executable(name).with_context(|| format!("{} is not an executable file", name.display()));
+    }
+    let folders = env::var_os("PATH").unwrap_or_default();
+    for folder in env::split_paths(&folders) {
+        let folder = if folder.as_os_str().is_empty() { PathBuf::from(".") } else { folder };
+        if let Some(found) = executable(&folder.join(name)) {
+            if !found.is_absolute() {
+                bail!(InWorkingDirectory);
+            }
+            return Ok(found);
+        }
+    }
+    bail!("{}: executable file not found in $PATH", name.display())
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let info = path.metadata().ok()?;
+    (info.is_file() && info.permissions().mode() & 0o111 != 0).then(|| path.into())
+}
+
+#[cfg(windows)]
+fn executable(path: &Path) -> Option<PathBuf> {
+    let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".com;.exe;.bat;.cmd".into()).to_lowercase();
+    let mut extensions = extensions.split(';').filter(|e| !e.is_empty());
+    let has_extension = path.extension().is_some_and(|e| extensions.clone().any(|x| x[1..].eq_ignore_ascii_case(&e.to_string_lossy())));
+    if has_extension && path.is_file() {
+        return Some(path.into());
+    }
+    extensions.find_map(|extension| {
+        let mut full = path.as_os_str().to_owned();
+        full.push(extension);
+        Some(PathBuf::from(full)).filter(|p| p.is_file())
+    })
+}
+
+/// Keeps a command the Desktop starts from flashing a console window: only
+/// Windows opens one, and the Desktop has none to share.
+pub fn hide_console(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000); // CREATE_NO_WINDOW
+    #[cfg(not(windows))]
+    let _ = command;
+}

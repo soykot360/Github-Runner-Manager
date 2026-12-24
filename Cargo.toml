@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license-file = "LICENSE"
+publish = false
+
+# Key derivation and SQLCipher are far too slow unoptimised.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

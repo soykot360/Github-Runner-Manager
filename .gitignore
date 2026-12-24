@@ -245,3 +245,6 @@ go.work.sum
 
 .DS_Store
 .unslop-anything/
+
+# Rust build output
+/target/
