@@ -11,8 +11,14 @@ This prerelease fixes problems with changing and adding runners.
 - **Add runner.** Clearing the repository or organization really clears it, and
   a runner group is not kept for another organization. Text boxes turn off the
   system's suggestions and corrections. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+- **App updates.** A beta now looks for the next beta by default; it looked for
+  stable releases, found none and said nothing was new. On Ubuntu one update now
+  covers the desktop app and the `ghrunner` command. [#99](https://github.com/soykot360/Github-Runner-Manager/pull/99)
 
-To use these fixes for another computer, update GitHub Runner Manager there too.
+If **Application updates** finds nothing in an earlier beta, choose **Beta and
+other prereleases** there. This one update still covers only the app you update
+from: on Ubuntu, also run `ghrunner update install --channel beta`. To use these
+fixes for another computer, update GitHub Runner Manager there too.
 
 See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
 

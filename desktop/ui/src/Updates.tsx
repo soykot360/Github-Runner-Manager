@@ -115,7 +115,7 @@ export function Updates({ current, request, onAvailable }: { current: string; re
     {failure && <InlineNotification kind="error" lowContrast title="Update operation failed" subtitle={failure} hideCloseButton />}
     {result && <section className="stack" aria-label="Update result" aria-live="polite">
       <p>Last successful check {new Date(result.checked).toLocaleString()}</p>
-      {result.status === 'up_to_date' && <p>No newer version is available on this channel.</p>}
+      {result.status === 'up_to_date' && <p>No newer version is available on this channel.{prefs?.channel === 'stable' && current.includes('-') && ' You have a prerelease: choose Beta and other prereleases to get the next one.'}</p>}
       {result.status === 'unsupported_platform' && <p>Package selection is unavailable for this operating system or architecture.</p>}
       {result.status === 'no_compatible_package' && <p>The selected channel has newer releases without a compatible package.</p>}
       {result.artifact && <>

@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"reflect"
 	"regexp"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -287,12 +286,8 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// linuxDesktop is the packaged Desktop, which can be installed beside the CLI.
-const linuxDesktop = "/usr/bin/ghrunner-desktop"
-
 // installAppUpdate checks the release again on this computer and installs the
-// one that was reviewed. On Linux the Desktop package beside the CLI follows,
-// so the two stay on one version.
+// one that was reviewed.
 func installAppUpdate(ctx context.Context, product, channel, version, source, digest string) (appupdate.Result, error) {
 	result, err := appupdate.Check(ctx, buildinfo.Version, channel, product)
 	if err != nil {
@@ -301,33 +296,7 @@ func installAppUpdate(ctx context.Context, product, channel, version, source, di
 	if !result.MatchesReviewedUpdate(version, source, digest) {
 		return result, errors.New("the available update changed; check for updates again before installing")
 	}
-	if product == "cli" && runtime.GOOS == "linux" {
-		if _, err := os.Stat(linuxDesktop); err == nil {
-			if err := updateDesktopBeside(ctx, channel, version); err != nil {
-				return result, err
-			}
-		}
-	}
 	return appupdate.Install(ctx, result, product)
-}
-
-func updateDesktopBeside(ctx context.Context, channel, version string) error {
-	out, err := exec.CommandContext(ctx, linuxDesktop, "--version").Output()
-	if err != nil {
-		return fmt.Errorf("the desktop app there does not start; nothing was updated: %w", err)
-	}
-	current := strings.TrimSpace(string(out))
-	if current == version {
-		return nil
-	}
-	desktop, err := appupdate.Check(ctx, current, channel, "desktop")
-	if err != nil {
-		return err
-	}
-	if desktop.Artifact == nil || desktop.Version != version {
-		return errors.New("the matching desktop app package is not available; nothing was updated")
-	}
-	return appupdate.SystemUpdate(linuxDesktop, "desktop", desktop)
 }
 
 // OnComputer runs a window call on another computer instead of this one. Calls

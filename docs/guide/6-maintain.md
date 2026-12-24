@@ -8,8 +8,9 @@ Releases are signed; the app checks the signature, the build provenance and
 the checksum before it installs anything, and refuses older versions.
 
 **Channels:** **stable** takes stable releases only; **beta** also takes
-beta, alpha and release-candidate versions. While the app is in preview,
-releases are betas, so choose beta.
+beta, alpha and release-candidate versions. Until you choose one, a beta uses
+the beta channel and a stable version the stable channel. While the app is in
+preview, releases are betas, so keep beta.
 
 **Desktop:** **Application updates** (or **About → Check for updates**).
 Choose the channel and how often to check, then **Install update**: the app
@@ -19,7 +20,7 @@ you already have.
 
 ![Application updates](images/updates.png)
 
-**CLI:** each updates its own package.
+**CLI:** the same from a terminal.
 
 ```sh
 ghrunner update preferences set beta 24      # channel, and hours between Desktop checks: 0 (manual), 6 or 24
@@ -30,7 +31,8 @@ ghrunner update install --channel beta        # one-off, without changing the pr
 
 On Ubuntu the update goes through APT; on Fedora install the newer RPMs with
 `dnf`. Updating the app never touches your runners, accounts or settings.
-Update the CLI and the Desktop to the same release. To update another computer
+On Ubuntu, updating the Desktop or the CLI updates the other one too when both
+are installed as packages; elsewhere, update both to the same release. To update another computer
 from here, use **Computers → Update app…** ([other computers](4-operate.md#other-computers)).
 
 ## Toolchains
