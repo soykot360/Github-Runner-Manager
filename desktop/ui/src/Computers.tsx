@@ -177,7 +177,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
         <p className="helper">Your GitHub accounts stay on this computer. Adding or removing a runner sends the other computer one token for that step, valid for an hour. Only add computers you trust.</p>
       </AccordionItem>
     </Accordion>
-    {visible && adding && <Dialog size="sm" modalHeading="Add a computer" primaryButtonText="Add" secondaryButtonText="Cancel" shouldSubmitOnEnter
+    {visible && adding && <Dialog size="sm" modalHeading="Add a computer" primaryButtonText="Add" secondaryButtonText={busy ? 'Continue in background' : 'Cancel'} shouldSubmitOnEnter
       primaryButtonDisabled={!!busy || !wanted || known || labelTaken} onRequestClose={() => setAdding(false)}
       onRequestSubmit={() => { if (!busy && wanted && !known && !labelTaken) void check(wanted, true, label); }}>
       <div className="stack">

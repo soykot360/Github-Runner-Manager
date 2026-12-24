@@ -91,9 +91,11 @@ Each runner in **Runners** has one status, from its service and from GitHub:
 | --- | --- | --- |
 | **Ready** | Connected and waiting for jobs | Nothing |
 | **Running a job** | Busy | Stopping, restarting or repairing it now cancels the job, so the app asks first |
-| **Running** | The service runs; no account is chosen, so GitHub isn't asked | Choose an account to see GitHub's side |
+| **Running** | The service runs, but GitHub's side is unknown | Choose an account that can manage its repository or organization |
 | **Stopped** | Takes no jobs | **Start…** |
 | **Not connected** | The service runs, but GitHub reports it offline | See [diagnostics](5-diagnostics.md) |
+| **Just in time** | Gets a new registration for each job | Serve jobs with `ghrunner runner jit NAME` |
+| **Service missing** | Registered, but its service is gone | **Repair…** |
 | **Not set up** | Setup did not finish | **Finish setup…**, or remove it |
 | **Needs attention** | Something else is wrong; the reason is below the status | Follow the reason shown |
 

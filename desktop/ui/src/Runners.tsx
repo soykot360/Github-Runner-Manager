@@ -100,6 +100,8 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     const value = request(target);
     if (!value) return;
     setPlan(undefined);
+    // Shown even when the check fails: one of the options may be the cause.
+    setPage('review');
     setWorking(true);
     setPlan(await api.previewRunner(value, credential === 'account' ? account : ''));
   }
@@ -121,13 +123,8 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
       if (page === 'target') {
         const parsed = await api.parseRunnerTarget(url, runnerName);
         setInfo(parsed);
-        // The options are reachable even when the first check fails: one of them may be the cause.
-        setPage('review');
         await check(parsed);
-      } else {
-        await check(info);
-        setPage('review');
-      }
+      } else await check(info);
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -160,6 +157,12 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     }
   }
 
+  // Changing the page removes the button that was pressed; without this, focus would leave the dialog.
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    const dialog = document.querySelector<HTMLElement>('.cds--modal.is-visible .cds--modal-container');
+    (dialog?.querySelector<HTMLElement>('[data-modal-primary-focus]') ?? dialog)?.focus();
+  }, [page]);
   const option = optionPages.some((name) => name === page);
   const registered = steps.some((step) => step.name === 'register' && step.status === 'done');
   const needsToken = credential === 'token' && !registered && !jit;
@@ -227,7 +230,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <Checkbox id="runner-boot" labelText="Start when the computer starts" checked={!jit && startAtBoot} disabled={jit} onChange={(_, { checked }) => setStartAtBoot(checked)} />
           <Checkbox id="runner-ephemeral" labelText="Ephemeral: take one job, then unregister" checked={!jit && ephemeral} disabled={jit} onChange={(_, { checked }) => setEphemeral(checked)} />
           <Checkbox id="runner-update" labelText="Turn off the runner’s automatic updates" checked={disableUpdate} onChange={(_, { checked }) => setDisableUpdate(checked)}
-            helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; use Change runner version from the runner’s Actions menu to update it.' : undefined} />
+            helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; use Change runner version in the runner’s Settings to update it.' : undefined} />
         </fieldset>
       </>}
       {page === 'user' && info && <>
@@ -237,7 +240,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <RadioButton id="runner-profile-standard" value="standard" labelText="Standard: no SSH denial or service sandbox; allows rootful Docker" />
         </RadioButtonGroup>
         <p className="helper">{profile === 'restricted'
-          ? 'Inbound: the runner user can’t sign in, and SSH and SFTP logins as it are refused. This is separate from the optional outbound port limit on the next page.'
+          ? 'Inbound: the runner user can’t sign in, and SSH and SFTP logins as it are refused. This is separate from the optional outbound port limit under Folders, Docker and network.'
           : 'Inbound logins as the runner user follow the computer’s normal rules.'}{defaults?.os === 'darwin' ? ' On macOS the service runs as the user without a separate sandbox.' : ''}</p>
         <RadioButtonGroup legendText="Run jobs as" name="runner-user" valueSelected={existing ? 'existing' : 'new'} orientation="vertical"
           onChange={(value) => { setExisting(value === 'existing'); setUser(''); }}>
@@ -287,6 +290,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
         <p>This is what setup will do. The recommended settings are filled in; change them only if your jobs need it.</p>
         <div className="toolbar" role="group" aria-label="Options">
           {optionPages.map((name) => <Button key={name} size="sm" kind="tertiary" disabled={working} onClick={() => { setError(''); setPage(name); }}>{wizardTitles[name]}…</Button>)}
+          {!plan && !working && <Button size="sm" onClick={() => void next()}>Check again</Button>}
         </div>
       </>}
       {page === 'review' && plan && !plan.supported && <InlineNotification kind="error" lowContrast hideCloseButton title={'Not supported on ' + here()} subtitle={plan.reason} />}
@@ -628,10 +632,15 @@ const serviceTag = (runner: LocalRunner) => !runner.service.installed ? <Tag siz
 // One answer to "does this runner take jobs?", from the service here and what GitHub reports.
 type RunnerState = { text: string; tag: 'red' | 'gray' | 'blue' | 'green'; detail?: string; attention?: boolean };
 function statusOf({ record, service, github, problem }: LocalRunner): RunnerState {
-  if (!record.registered || !service.installed) return { text: 'Not set up', tag: 'red', detail: problem || 'Setup did not finish.', attention: true };
+  // Only GitHub's side is unknown then, such as a repository the chosen account can't see.
+  const unread = problem?.startsWith('GitHub: ');
+  if (record.request.jit && service.installed && !service.running && !problem) return { text: 'Just in time', tag: 'gray', detail: 'Serves jobs while ghrunner runner jit runs.' };
+  if (!record.registered && !record.request.jit || !record.installed) return { text: 'Not set up', tag: 'red', detail: problem || 'Setup did not finish.', attention: true };
+  if (!service.installed) return { text: 'Service missing', tag: 'red', detail: problem || 'Repair installs its service again.', attention: true };
   if (service.running && service.busy) return { text: 'Running a job', tag: 'blue', detail: problem, attention: !!problem };
-  if (problem) return { text: 'Needs attention', tag: 'red', detail: problem, attention: true };
+  if (problem && !unread) return { text: 'Needs attention', tag: 'red', detail: problem, attention: true };
   if (!service.running) return { text: 'Stopped', tag: 'gray', detail: 'Takes no jobs until you start it.' };
+  if (unread) return { text: 'Running', tag: 'green', detail: problem, attention: true };
   if (!github) return { text: 'Running', tag: 'green', detail: 'Choose a GitHub account to see whether GitHub reaches it.' };
   if (github.status !== 'online') return { text: 'Not connected', tag: 'red', detail: 'It runs here, but GitHub reports it offline.', attention: true };
   return { text: 'Ready', tag: 'green', detail: 'Waiting for jobs.' };
@@ -647,7 +656,7 @@ function RunnerStatus({ runner }: { runner: LocalRunner }) {
 function summary(runners: LocalRunner[]) {
   const states = runners.map(statusOf);
   const count = (text: string, match: (state: RunnerState) => unknown) => { const n = states.filter(match).length; return n ? [`${n} ${text}`] : []; };
-  return [...count('running a job', (state) => state.text === 'Running a job'), ...count('ready', (state) => state.tag === 'green'),
+  return [...count('running a job', (state) => state.text === 'Running a job'), ...count('ready', (state) => state.text === 'Ready'), ...count('running', (state) => state.text === 'Running'),
     ...count('stopped', (state) => state.text === 'Stopped'), ...count(states.filter((state) => state.attention).length === 1 ? 'needs attention' : 'need attention', (state) => state.attention)].join(' · ');
 }
 
@@ -862,7 +871,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
               {!runner.record.registered && runner.problem && !legacy &&
                 <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
               {update && <Button size="sm" kind="tertiary" onClick={() => { setNotice(''); setAction({ kind: 'update', runner, target: update }); }}>Update runner…</Button>}
-              {!update && runner.record.registered && runner.service.installed && !runner.service.running && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'start')}>Start…</Button>}
+              {runner.record.registered && !runner.service.installed && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'repair')}>Repair…</Button>}
+              {!update && runner.record.registered && !r.jit && runner.service.installed && !runner.service.running && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'start')}>Start…</Button>}
               <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" ref={(element: HTMLDivElement | null) =>
                 element?.querySelector('.cds--menu-button__trigger')?.setAttribute('aria-describedby', 'runner-' + r.name)}>
                 <MenuItem label="Open" onClick={() => open(r.name)} />

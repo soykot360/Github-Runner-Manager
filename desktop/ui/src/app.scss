@@ -157,11 +157,11 @@ code {
   text-overflow: ellipsis;
 }
 
-.account-switcher.cds--select--inline .cds--select-input {
+.account-switcher .cds--select--inline .cds--select-input {
   border-block-end: 1px solid carbon.$border-strong-01;
 }
 
-.account-switcher.cds--select--inline .cds--label {
+.account-switcher .cds--select--inline .cds--label {
   color: carbon.$text-secondary;
   white-space: nowrap;
 }

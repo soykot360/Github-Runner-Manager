@@ -133,7 +133,7 @@ test('the list keeps an edit made while a computer is being added, and an update
   await page.getByLabel('SSH address').fill('new');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('dialog').getByText('Connecting to new…')).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel' }).click(); // the connection goes on
+  await page.getByRole('button', { name: 'Continue in background' }).click();
   await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Remove from list' }).click();
   await openView(page, 'Accounts');

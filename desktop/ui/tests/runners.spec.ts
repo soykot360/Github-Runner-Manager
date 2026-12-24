@@ -14,7 +14,10 @@ test('each runner shows one status, and what to do about it', async ({ app: page
 test('the status combines the service here with what GitHub reports', async ({ page }) => {
   const at = (name: string, service = {}, github: object | null = {}) => ({ ...localRunners[0], service: { ...localRunners[0].service, busy: false, ...service },
     record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name } }, github: github && { ...localRunners[0].github, busy: false, status: 'online', ...github } });
-  await mockBackend(page, { LocalRunners: () => [at('ready'), at('stopped', { running: false }), at('cut-off', {}, { status: 'offline' }), at('unknown', { start_at_boot: false }, null)] });
+  const served = at('jit', { running: false }, null);
+  const jit = { ...served, record: { ...served.record, registered: false, request: { ...served.record.request, jit: true } } };
+  await mockBackend(page, { LocalRunners: () => [at('ready'), at('stopped', { running: false }), at('cut-off', {}, { status: 'offline' }), at('unknown', { start_at_boot: false }, null),
+    { ...at('unread', {}, null), problem: 'GitHub: not found' }, { ...at('gone', { installed: false, running: false }) }, jit] });
   await page.goto('/');
   const row = (name: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
   await expect(row('ready')).toContainText('ReadyWaiting for jobs.');
@@ -22,6 +25,12 @@ test('the status combines the service here with what GitHub reports', async ({ p
   await expect(row('unknown')).toContainText('Choose a GitHub account');
   await expect(row('unknown')).toContainText('Doesn’t start at boot.');
   await expect(row('stopped')).toContainText('Takes no jobs until you start it.');
+  await expect(row('unread')).toContainText('RunningGitHub: not found');
+  await expect(row('gone')).toContainText('Service missing');
+  await expect(row('gone').getByRole('button', { name: 'Repair…' })).toBeVisible();
+  await expect(row('jit')).toContainText('Just in time');
+  await expect(row('jit').getByRole('button', { name: 'Start…' })).toHaveCount(0);
+  await expect(page.getByText('1 ready · 2 running · 1 stopped · 3 need attention')).toBeVisible();
   await axe(page, 'runner states');
   await row('stopped').getByRole('button', { name: 'Start…' }).click();
   await expect(page.getByRole('dialog', { name: 'Start stopped' })).toBeVisible();
@@ -535,7 +544,10 @@ test('a failed check still reaches the options, and an unsupported setup cannot 
   await expect(dialog.getByText('user ghr-build-host exists')).toBeVisible();
   const apply = dialog.getByRole('button', { name: 'Set up runner' });
   await expect(apply).toBeDisabled();
-  await dialog.getByRole('button', { name: 'User and work folder…' }).click();
+  await dialog.getByRole('button', { name: 'Check again' }).click();
+  await dialog.getByRole('button', { name: 'User and work folder…' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role=dialog]')))).toBe(true);
   await dialog.getByLabel('New user name').fill('ghr-other');
   answer = () => ({ supported: false, reason: 'no systemd here', review: [] });
   await dialog.getByRole('button', { name: 'Save options' }).click();
