@@ -17,7 +17,8 @@ function Check-Programs([string]$Directory) {
     $desktop = Join-Path $Directory ghrunner-desktop.exe
     $cliVersion = & $cli version
     if ($LASTEXITCODE -ne 0 -or $cliVersion -ne $Version) { throw 'Unexpected CLI version' }
-    $desktopVersion = & $desktop --version
+    # PowerShell waits for a windowed program only when its output is piped.
+    $desktopVersion = (& $desktop --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $desktopVersion -ne $Version) { throw 'Unexpected Desktop version' }
 }
 
@@ -37,6 +38,26 @@ function Test-DesktopWindow([string]$Directory) {
         if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
             throw 'Installed Desktop window did not open'
         }
+        # Closing the window keeps the app in the notification area; opening it again shows the same one.
+        # A console window left beside it would show up here too.
+        for ($try = 1; $try -le 6 -and !$desktop.HasExited -and $desktop.MainWindowHandle -ne 0; $try++) {
+            Write-Host "Close $try of window $($desktop.MainWindowHandle) '$($desktop.MainWindowTitle)': $($desktop.CloseMainWindow())"
+            Start-Sleep -Seconds 4
+            $desktop.Refresh()
+        }
+        if ($desktop.HasExited) { throw 'Closing the window ended the Desktop' }
+        if ($desktop.MainWindowHandle -ne 0) { throw "Closing the window left '$($desktop.MainWindowTitle)' open" }
+        $second = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
+        if (!$second.WaitForExit(15000)) {
+            $second.Kill()
+            throw 'A second Desktop kept running'
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowHandle -eq 0) { throw 'Opening the Desktop again did not show its window' }
     } finally {
         if (!$desktop.HasExited) {
             $desktop.Kill()

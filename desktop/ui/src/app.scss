@@ -140,7 +140,7 @@ code {
   justify-content: flex-end;
   flex: 1 1 30rem;
   min-inline-size: 0;
-  gap: carbon.$spacing-02;
+  gap: carbon.$spacing-02 carbon.$spacing-04;
 }
 
 // The current account: every GitHub action uses it, so it stays in view and readable.
@@ -242,10 +242,9 @@ code {
   background-color: carbon.$background;
 }
 
-// On wide monitors the content keeps a readable width and the window grows the margin.
+// Tables use the whole window; running text and forms keep a readable width of their own.
 .workspace > * {
   flex-shrink: 0;
-  max-inline-size: 84rem;
 }
 
 // Narrow, zoomed or large-text windows: the navigation becomes an icon rail with the same
@@ -271,7 +270,12 @@ code {
     padding-block-start: carbon.$spacing-03;
   }
 
-  .nav-group__label, .nav-label, .release-channel {
+  // The window's title bar has the name too.
+  .app-brand {
+    position: relative;
+  }
+
+  .app-brand__name, .nav-group__label, .nav-label, .release-channel {
     position: absolute;
     overflow: hidden;
     clip-path: inset(50%);
@@ -433,8 +437,13 @@ code {
   padding-inline-end: carbon.$spacing-05;
 }
 
-.workspace .cds--data-table td.runners-cell {
+.workspace .cds--data-table td.runners-cell,
+.workspace .cds--data-table td.labels-cell {
   min-inline-size: 7rem;
+}
+
+.workspace .cds--data-table td.setup-cell {
+  min-inline-size: 11rem;
 }
 
 .details-list {
@@ -508,7 +517,7 @@ code {
 }
 
 // The plain link colour is under 4.5:1 on a hovered or selected row.
-.cds--data-table tr:hover .link-button, .cds--data-table--selected .link-button {
+.cds--data-table :is(tr:hover, .cds--data-table--selected) :is(.link-button, .cds--btn--tertiary:not(:hover, :active, :disabled), .cds--btn--ghost:not(:disabled)) {
   color: carbon.$link-primary-hover;
 }
 
@@ -563,6 +572,27 @@ code {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.long-text {
+  display: block;
+  min-inline-size: 0;
+}
+
+.long-text__cut {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.long-text__more {
+  display: block;
+  min-block-size: 1.5rem;
+  white-space: nowrap;
+
+  @include carbon.type-style('helper-text-01');
 }
 
 // Error red is under 4.5:1 on table rows; the status tag carries the colour, the text stays primary.
@@ -620,10 +650,13 @@ code {
   @include carbon.type-style('code-01');
 }
 
-// One column of controls with even spacing, no wider than is easy to read.
+// One column of controls with even spacing, no wider than is easy to read; tables use the whole width.
+.ops-panel > :not(.cds--data-table-container) {
+  max-inline-size: 48rem;
+}
+
 .ops-panel {
   display: grid;
-  max-inline-size: 48rem;
   gap: carbon.$spacing-05;
   min-inline-size: 0;
   padding-block: carbon.$spacing-05;

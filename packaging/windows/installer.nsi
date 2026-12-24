@@ -24,8 +24,25 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GitHubRunnerManager"
 
+; The app keeps running in the notification area after its window is closed, and Windows can't
+; replace a running program. A silent run is the app updating itself, which moves the files first.
+!macro WAIT_FOR_QUIT
+  IfSilent quit_done
+  quit_check:
+  FindWindow $0 "WailsWebviewWindow" "GitHub Runner Manager"
+  IntCmp $0 0 quit_done
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "GitHub Runner Manager is running. Right-click its icon in the notification area, choose Quit, then choose Retry." IDRETRY quit_check
+  Abort
+  quit_done:
+!macroend
+
 Function .onInit
+  !insertmacro WAIT_FOR_QUIT
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\GitHub Runner Manager"
+FunctionEnd
+
+Function un.onInit
+  !insertmacro WAIT_FOR_QUIT
 FunctionEnd
 
 Section "Desktop and CLI"

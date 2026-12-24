@@ -163,7 +163,7 @@ const previousDirectory = ".ghrunner-previous"
 func replaceFiles(dir string, names []string, install func() error) (err error) {
 	previous := filepath.Join(dir, previousDirectory)
 	if err := os.RemoveAll(previous); err != nil {
-		return errors.New("files from the previous update are still in use. Close other GitHub Runner Manager windows and commands, then retry")
+		return errors.New("files from the previous update are still in use. Quit GitHub Runner Manager from its icon near the clock, close its other commands, then retry")
 	}
 	if err := os.Mkdir(previous, 0700); err != nil {
 		return err

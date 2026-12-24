@@ -1,3 +1,43 @@
+## GitHub Runner Manager 0.1.1-beta.9
+
+This prerelease keeps the Desktop running until you quit it, and fits lists and
+windows of any size.
+
+- **Runs until you quit.** The app has an icon in the macOS menu bar, the Windows
+  notification area or the Linux top bar. Closing the window hides it; **Quit** in the
+  icon's menu ends the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+- **One copy.** On Windows and Linux, opening the app again shows the running
+  window. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+- **Short rows.** Long errors, labels and names show two lines and **Show all**. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+- **Any window size.** Tables use the whole width of large monitors, and the window can
+  be as small as 600 × 400. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+- **Windows:** no console window opens beside the app any more. Closing it used to end
+  the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+
+Linux desktops that show no such icons, such as Fedora's GNOME without the
+AppIndicator extension, still quit the app when the window closes. After an update made
+outside the app, with APT or the CLI, quit the app from its icon and open it again; on
+Windows and Linux the app offers that restart itself.
+
+See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.8...v0.1.1-beta.9](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9).
+
 ## GitHub Runner Manager 0.1.1-beta.8
 
 This prerelease brings everyday work to the front: see versions and problems in the

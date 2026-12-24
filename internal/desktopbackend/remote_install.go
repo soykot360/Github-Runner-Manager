@@ -14,6 +14,7 @@ import (
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
+	"github.com/soykot360/Github-Runner-Manager/internal/noconsole"
 )
 
 // marker starts each answer, to tell it from a greeting of the other shell.
@@ -140,7 +141,7 @@ func ubuntuSystem(answer string) (release, arch string, err error) {
 func runOn(ctx context.Context, computer, program string, in io.Reader) (string, error) {
 	cmd := sshCommand(ctx, computer, program)
 	cmd.WaitDelay = 5 * time.Second
-	hideWindow(cmd)
+	noconsole.Hide(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdin = in
 	cmd.Stdout, cmd.Stderr = &limitedWriter{w: &stdout, left: 64 << 10}, &limitedWriter{w: &stderr, left: 8 << 10}

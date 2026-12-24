@@ -54,6 +54,7 @@ func main() {
 		}
 		return
 	}
+	appupdate.WaitForReplaced(os.Args[1:])
 	if err := launch(); err != nil {
 		log.Fatal(err)
 	}
@@ -64,21 +65,44 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	if err != nil {
 		return nil, nil, err
 	}
-	app := application.New(application.Options{
+	var app *application.App
+	var window *application.WebviewWindow
+	var single *application.SingleInstanceOptions
+	// macOS itself opens the running app again. The smoke build sets middleware and must run by itself.
+	if runtime.GOOS != "darwin" && middleware == nil {
+		exe, _ := os.Executable() // now: once an update replaces the file, Linux reports it as deleted
+		single = &application.SingleInstanceOptions{
+			UniqueID:       "io.github.soykot360.GitHubRunnerManager",
+			AdditionalData: map[string]string{"version": buildinfo.Version},
+			OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
+				if window == nil {
+					return
+				}
+				show(window)
+				if version := second.AdditionalData["version"]; version != "" && version != buildinfo.Version {
+					offerRestart(app, window, exe, version)
+				}
+			},
+		}
+	}
+	app = application.New(application.Options{
 		Name: "GitHub Runner Manager",
 		Icon: icon,
 		Assets: application.AssetOptions{
 			Handler:    application.BundledAssetFileServer(assets),
 			Middleware: middleware,
 		},
-		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		SingleInstance: single,
 	})
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	const width, height = 1120, 760
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GitHub Runner Manager",
 		Linux: application.LinuxWindow{Icon: icon},
 		URL:   "/",
-		Width: 1120, Height: 760, MinWidth: 760, MinHeight: 520,
+		Width: width, Height: height, MinWidth: 600, MinHeight: 400,
 	})
+	keepRunning(app, window)
+	fitScreen(app, window, width, height)
 	if runtime.GOOS == "darwin" {
 		menu := app.NewMenu()
 		menu.AddRole(application.AppMenu)

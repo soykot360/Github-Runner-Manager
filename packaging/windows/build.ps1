@@ -17,7 +17,8 @@ if ($LASTEXITCODE -ne 0 -or $version -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)(?:-(?:
 }
 $buildNumber = if ($env:GITHUB_RUN_NUMBER) { [int]$env:GITHUB_RUN_NUMBER } else { 1 }
 $numericVersion = "$($Matches[1]).$buildNumber"
-$desktopVersion = & $desktop --version
+# PowerShell waits for a windowed program only when its output is piped.
+$desktopVersion = (& $desktop --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $desktopVersion -ne $version) { throw 'Desktop and CLI versions differ' }
 
 $pacman = Join-Path $MSYS2 'usr/bin/pacman.exe'

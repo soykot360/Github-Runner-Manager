@@ -12,6 +12,26 @@ export function ErrorNotice({ error, title = 'Operation failed' }: { error: stri
   return error ? <InlineNotification kind="error" title={title} subtitle={error} hideCloseButton lowContrast /> : null;
 }
 
+// Shows two lines of a long value, and the rest on request, so one cell can't stretch its row.
+export function LongText({ children, className = '' }: { children: ReactNode; className?: string }) {
+  const body = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!element || open) return;
+    const measure = () => setCut(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [children, open]);
+  return <span className={'long-text ' + className}>
+    <span ref={body} className={open ? undefined : 'long-text__cut'}>{children}</span>
+    {(cut || open) && <button type="button" className="link-button long-text__more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
+  </span>;
+}
+
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   const id = useId();
   return <section className="empty-state" aria-labelledby={id}><h2 id={id} className="empty">{title}</h2>{children}</section>;

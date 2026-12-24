@@ -32,8 +32,10 @@ picker. Follow these rules instead of styling individual screens:
 - Pick repositories and organizations with `ResourcePicker`. It searches
   case-insensitively and renders at most 100 matching options.
 
-The minimum supported window is 760 × 520 points; layouts are tested at that
-size, at the default 1120 × 760 and at 1680 × 1050.
+The minimum window is 600 × 400 points. Layouts are tested from that size to
+2560 × 1440, and the default is 1120 × 760. Tables use the whole width; text of
+any length in a table cell goes in `LongText`, which shows two lines and
+**Show all**.
 
 ```sh
 npm --prefix desktop/ui run build

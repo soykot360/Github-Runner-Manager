@@ -160,6 +160,8 @@ jobs:
             smoke_linker_flags="-extldflags=-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
             linker_flags="$linker_flags $smoke_linker_flags"
           fi
+          # A console program would open a console window beside the app, and closing that ends it.
+          if [ "$RUNNER_OS" = Windows ]; then linker_flags="$linker_flags -H=windowsgui"; fi
           go vet -tags desktop,production ./desktop
           go build -tags desktop,production -trimpath -ldflags "$linker_flags" -o "dist/ghrunner-desktop$suffix" ./desktop
           go build -tags desktop,production,desktopsmoke -trimpath -ldflags "$smoke_linker_flags" -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop

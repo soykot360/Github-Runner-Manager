@@ -114,7 +114,7 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 			return err
 		}
 		if product == "desktop" {
-			return exec.Command(exe).Start()
+			return Relaunch(exe)
 		}
 		return nil
 	})
