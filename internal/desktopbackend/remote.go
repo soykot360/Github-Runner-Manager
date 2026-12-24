@@ -261,7 +261,7 @@ func connectionError(computer, stderr string, err error) error {
 	case errors.As(err, &exit) && exit.ExitCode() == 127:
 		return fmt.Errorf("%s does not have GitHub Runner Manager; choose Check connection under Computers to install it there", computer)
 	case strings.Contains(stderr, "unknown command"):
-		return fmt.Errorf("the GitHub Runner Manager on %s is too old to be managed from here; update it there once", computer)
+		return fmt.Errorf("the GitHub Runner Manager on %s is too old to be managed from here; choose Check connection under Computers to update it", computer)
 	case strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED"):
 		return fmt.Errorf("the SSH host key of %s changed; nothing was sent. Find out why before connecting again", computer)
 	case strings.Contains(stderr, "Host key verification failed"):

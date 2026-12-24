@@ -21,6 +21,10 @@ const marker = "ghrunner-setup:"
 
 const probeProgram = `sh -c 'if [ -r /etc/os-release ]; then . /etc/os-release; fi; echo "` + marker + `$(uname -s) $(uname -m) ${ID:-unknown} ${VERSION_ID:-unknown}"'`
 
+// installedProgram names the app's installed packages. The command-line tool is
+// last: it is the one that answers, so an update that stops halfway is offered again.
+const installedProgram = `sh -c 'p=; for n in desktop cli; do [ "$(dpkg-query -W -f "\${db:Status-Status}" "ghrunner-$n" 2>/dev/null)" = installed ] && p="$p $n"; done; echo "` + marker + `$p"'`
+
 // installProgram reads the package from standard input, checks that all of it
 // arrived and installs it. APT writes to a file, so it finishes what it started
 // even if the connection drops. DIGEST is replaced by the verified checksum.
@@ -34,14 +38,15 @@ const installProgram = `sh -c 's=; if [ "$(id -u)" != 0 ]; then s="sudo -n"; $s 
 var sha256Digest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // InstallOnComputer puts this version of the app on an Ubuntu computer that
-// does not have it, as the command-line tool or the Desktop. The release is
+// does not have it, as the command-line tool or the Desktop. With the product
+// "installed" it updates what is there, for a version too old to be asked. The release is
 // verified here, so the other computer needs no access to GitHub for it. It
 // returns the version that answers afterwards.
 func (c *Console) InstallOnComputer(ctx context.Context, computer, product string) (string, error) {
 	if !validComputer(computer) {
 		return "", errors.New("enter an SSH address such as laptop, user@host or ssh://user@host:2222")
 	}
-	if product != "cli" && product != "desktop" {
+	if product != "cli" && product != "desktop" && product != "installed" {
 		return "", errors.New("choose the command-line tool or the desktop app")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
@@ -54,21 +59,41 @@ func (c *Console) InstallOnComputer(ctx context.Context, computer, product strin
 	if err != nil {
 		return "", fmt.Errorf("%s %w", computer, err)
 	}
+	products := []string{product}
+	if product == "installed" {
+		if products, err = installedProducts(ctx, computer); err != nil {
+			return "", err
+		}
+	}
 	dir, err := os.MkdirTemp("", "ghrunner-install-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	release, err := appupdate.DownloadForUbuntu(ctx, buildinfo.Version, product, ubuntu, arch, dir)
-	if err != nil {
-		return "", err
-	}
-	if err := sendPackage(ctx, computer, release.Path, release.Artifact.SHA256); err != nil {
-		return "", err
+	for _, product := range products {
+		release, err := appupdate.DownloadForUbuntu(ctx, buildinfo.Version, product, ubuntu, arch, dir)
+		if err != nil {
+			return "", err
+		}
+		if err := sendPackage(ctx, computer, release.Path, release.Artifact.SHA256); err != nil {
+			return "", err
+		}
 	}
 	var version string
 	err = c.callHost(ctx, computer, &version, "Version")
 	return version, err
+}
+
+func installedProducts(ctx context.Context, computer string) ([]string, error) {
+	answer, err := runOn(ctx, computer, installedProgram, nil)
+	if err != nil {
+		return nil, err
+	}
+	products := strings.Fields(answer)
+	if len(products) == 0 {
+		return nil, fmt.Errorf("the GitHub Runner Manager on %s was not installed from a package, so it can't be updated from here; update it there once", computer)
+	}
+	return products, nil
 }
 
 func sendPackage(ctx context.Context, computer, path, digest string) error {

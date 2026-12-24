@@ -8,10 +8,13 @@ import release
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_stable_release_is_refused(self):
-        with mock.patch.object(release, "repo_api") as api, self.assertRaisesRegex(ValueError, "live acceptance"):
-            release.evidence("1.0.0", 1, 2, "a" * 40)
-        api.assert_not_called()
+    def test_release_needs_its_own_notes(self):
+        self.assertEqual(release.notes("1.0.0").name, "stable-release-notes.md")
+        for version in ("1.0.1", "0.0.1-beta.1"):
+            with self.subTest(version=version), mock.patch.object(release, "repo_api") as api:
+                with self.assertRaisesRegex(ValueError, "does not describe"):
+                    release.evidence(version, 1, 2, "a" * 40)
+                api.assert_not_called()
 
     def test_build_jobs_match_ci_job_names(self):
         workflow = (Path(__file__).parents[1] / "workflows" / "ci.yml").read_text()

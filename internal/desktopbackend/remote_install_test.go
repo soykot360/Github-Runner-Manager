@@ -91,3 +91,15 @@ func TestUbuntuSystem(t *testing.T) {
 		t.Error("an address ssh could read as an option was used")
 	}
 }
+
+func TestInstalledProducts(t *testing.T) {
+	for installed, want := range map[string]string{"ghrunner-cli": "cli", "ghrunner-cli ghrunner-desktop": "desktop cli", "": ""} {
+		// The real query must arrive unexpanded; a removed package keeps its settings.
+		localShell(t, map[string]string{"dpkg-query": `[ "$3" = '${db:Status-Status}' ] || exit 2
+case " ` + installed + ` " in *" $4 "*) printf installed;; *) printf config-files;; esac`})
+		got, err := installedProducts(context.Background(), "server")
+		if strings.Join(got, " ") != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %v %v, want %q", installed, got, err, want)
+		}
+	}
+}

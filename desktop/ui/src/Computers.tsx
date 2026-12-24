@@ -23,8 +23,9 @@ export function storeComputers(computers: string[]) {
   try { localStorage.setItem(key, JSON.stringify(computers)); } catch { /* the list stays for this session */ }
 }
 
-// What the backend says about a computer without the app (connectionError in remote.go).
+// What the backend says about a computer without the app, or with one that can't answer (connectionError in remote.go).
 const notInstalled = 'does not have GitHub Runner Manager';
+const tooOld = 'is too old to be managed from here';
 
 const nameKey = 'grm.computer-names';
 
@@ -55,7 +56,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<{ address: string; found: UpdateResult }>();
   const [renaming, setRenaming] = useState<{ address: string; name: string }>();
-  const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' }>();
+  const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' | 'installed' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
@@ -81,20 +82,25 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     if (!missing) return;
     const { address: target, label, add, product } = missing;
     setMissing(undefined);
-    void run(`Installing GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
+    void run(`${product === 'installed' ? 'Updating' : 'Installing'} GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
       const version = await api.installOnComputer(target, product);
       if (add) addToList(target, label);
-      setNotice(`Installed GitHub Runner Manager ${version} on ${label || nameOf(target)}${add ? ' and added it' : ''}.`);
+      setNotice(`${product === 'installed' ? 'Updated GitHub Runner Manager to' : 'Installed GitHub Runner Manager'} ${version} on ${label || nameOf(target)}${add ? ' and added it' : ''}.`);
     });
+  }
+  // Offers to put the app right from here when that is what the failure is about.
+  function offerInstall(failure: unknown, target: string, add: boolean, label = '') {
+    const outdated = message(failure).includes(tooOld);
+    if (!outdated && !message(failure).includes(notInstalled)) throw failure;
+    setAdding(false);
+    setMissing({ address: target, label, add, product: outdated ? 'installed' : 'cli' });
   }
   const check = (target: string, add: boolean, label = '') => run(`Connecting to ${nameOf(target)}…`, async () => {
     let version: string;
     try {
       version = await api.checkComputer(target);
     } catch (failure) {
-      if (!message(failure).includes(notInstalled)) throw failure;
-      setAdding(false);
-      setMissing({ address: target, label, add, product: 'cli' });
+      offerInstall(failure, target, add, label);
       return;
     }
     if (add) addToList(target, label);
@@ -115,7 +121,13 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     setFound(undefined);
   }
   const findUpdate = (target: string) => run(`Checking for an app update on ${nameOf(target)}…`, async () => {
-    const found = await api.checkComputerUpdate(target);
+    let found: UpdateResult;
+    try {
+      found = await api.checkComputerUpdate(target);
+    } catch (failure) {
+      offerInstall(failure, target, false);
+      return;
+    }
     if (found.status === 'available' && found.artifact) setUpdate({ address: target, found });
     else setNotice(found.status === 'up_to_date' ? `${nameOf(target)} has the newest version, ${found.current}.` : `No update for ${nameOf(target)}: there is no package for its system.`);
   });
@@ -170,7 +182,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     <Accordion>
       <AccordionItem title="What another computer needs">
         <ul className="plain-list">
-          <li>Linux or macOS with GitHub Runner Manager in the same version as here. On Ubuntu 24.04 and 26.04 it is installed from here if it is missing; on other systems install the <code>ghrunner</code> command or the desktop app there yourself. After that, update it with Update app.</li>
+          <li>Linux or macOS with GitHub Runner Manager in the same version as here. On Ubuntu 24.04 and 26.04 it is installed or updated from here if it is missing or too old; on other systems install the <code>ghrunner</code> command or the desktop app there yourself. After that, update it with Update app.</li>
           <li>SSH sign-in with a key, so <code>ssh</code> with this address works in a terminal without asking anything.</li>
           <li>Root, or an account that can run <code>sudo</code> without a password, to change runners. Without it you can only look.</li>
         </ul>
@@ -198,7 +210,14 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
         helperText={`Shown only in this app. Leave empty to show the address, ${renaming.address}.`} invalid={nameTaken} invalidText="Another computer already uses this name."
         onChange={(event) => setRenaming({ ...renaming, name: event.target.value })} data-modal-primary-focus />
     </Dialog>}
-    {visible && missing && <Dialog size="sm" modalHeading={'Install GitHub Runner Manager on ' + nameOf(missing.address)} primaryButtonText="Install" secondaryButtonText="Cancel"
+    {visible && missing?.product === 'installed' && <Dialog size="sm" modalHeading={'Update the app on ' + nameOf(missing.address)} primaryButtonText="Install update" secondaryButtonText="Cancel"
+      onRequestClose={() => setMissing(undefined)} onRequestSubmit={installMissing}>
+      <div className="stack">
+        <p>GitHub Runner Manager there is too old to be managed from here. This installs the version you use here over it. Its runners and settings are not changed, and running jobs continue.</p>
+        <p className="helper">For Ubuntu 24.04 and 26.04. The release is verified on this computer, sent over SSH and installed with APT, as root or with sudo without a password.</p>
+      </div>
+    </Dialog>}
+    {visible && missing && missing.product !== 'installed' && <Dialog size="sm" modalHeading={'Install GitHub Runner Manager on ' + nameOf(missing.address)} primaryButtonText="Install" secondaryButtonText="Cancel"
       onRequestClose={() => setMissing(undefined)} onRequestSubmit={installMissing}>
       <div className="stack">
         <p>The SSH connection works, but the app is not installed there yet. Choose what to install:</p>

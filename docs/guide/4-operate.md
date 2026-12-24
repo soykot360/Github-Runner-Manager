@@ -80,7 +80,7 @@ and installs it, together with the desktop app if a Linux computer has both.
 | **is not a known SSH host yet** | Run `ssh ADDRESS` once in a terminal and accept its key |
 | **refused the SSH sign-in** | Set up key-based sign-in for that address |
 | **does not have GitHub Runner Manager** | Choose **Check connection** under **Computers** and install it |
-| **is too old** | Update it there once; later updates work from here |
+| **is too old** | Choose **Check connection** under **Computers** and install the update (Ubuntu 24.04 and 26.04; elsewhere update it there once) |
 | **needs administrator rights on that computer** | Connect as root or allow `sudo` as above |
 
 ## Runner status

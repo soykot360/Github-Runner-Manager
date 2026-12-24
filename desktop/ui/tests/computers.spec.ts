@@ -302,6 +302,31 @@ test('a computer without the app gets it from here, as the command-line tool or 
   expect(installs).toEqual([['root@10.0.0.9', 'cli'], ['root@10.0.0.9', 'desktop']]);
 });
 
+test('a computer with an app too old to answer is updated from here', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["earth"]'));
+  const installs: unknown[][] = [];
+  await mockBackend(page, {
+    OnComputer: () => { throw new Error('the GitHub Runner Manager on earth is too old to be managed from here; choose Check connection under Computers to update it'); },
+    InstallOnComputer: (args) => { installs.push(args); return '0.9.0'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const dialog = page.getByRole('dialog', { name: 'Update the app on earth' });
+  const open = async (item: string) => {
+    await page.getByRole('group', { name: 'Actions for earth' }).getByRole('button', { name: 'Actions' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+    await expect(dialog).toBeVisible();
+  };
+  await open('Check connection');
+  await axe(page, 'update an old app');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(installs).toEqual([]);
+  await open('Update app…');
+  await dialog.getByRole('button', { name: 'Install update' }).click();
+  await expect(page.getByText('Updated GitHub Runner Manager to 0.9.0 on earth.')).toBeVisible();
+  expect(installs).toEqual([['earth', 'installed']]);
+});
+
 for (const [size, viewport] of Object.entries(viewports)) {
   test(`the computer and account pickers fit the ${size} window`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('grm.computers', '["ssh://administrator@build-host-with-a-long-name.example.com:2222"]'));

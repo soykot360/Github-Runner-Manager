@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- A computer whose GitHub Runner Manager is too old to be managed over SSH can be
+  updated from the Desktop: **Check connection** and **Update app…** under
+  **Computers** offer it. It had to be updated there by hand.
+
 ## [0.1.1-beta.7] - 2026-12-24
 
 ### Changed

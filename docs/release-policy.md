@@ -5,13 +5,13 @@ Use Conventional Commits and squash merges. A fix normally changes the patch
 version, a feature the minor version, and a breaking change the major version.
 Documentation, test, and CI changes ordinarily leave the product version alone.
 
-`production` is the default development and integration branch. A stable release
-requires complete application acceptance, including native privilege isolation,
-runner registration, job execution, removal, dependency management, permissions,
-installation, upgrade and uninstall on each supported platform. The exact
-production commit and packages must pass the required CI and security checks.
-A prerelease also requires tested packages and the supply-chain protections
-below.
+`production` is the default development and integration branch. The exact
+production commit and packages of every release must pass the required CI and
+security checks, including installing, starting and removing the packages on each
+platform. CI does not register a runner with GitHub or run a job on it. Before a
+stable release the maintainer therefore uses the last prerelease on their own
+computers: update to it, add a runner, run a job, and remove the runner. The
+release notes name the platforms where that was not done.
 
 Publish SHA-256 checksums, SBOMs, compatibility details and release notes.
 Use Sigstore keyless signatures and GitHub build provenance backed by GitHub
@@ -43,9 +43,9 @@ requests before closing them.
 Merge the release notes (`docs/release-notes.md`) and the changelog entry first.
 Then dispatch **CI** on `production` with an exact `release_version` such as
 `0.1.1-beta.7`. Wait for all native packaging, smoke and security jobs and
-CodeQL on that same commit. The repository no longer runs live acceptance, so
-the release script refuses stable versions until an acceptance workflow and
-stable release notes are available.
+CodeQL on that same commit. A stable version such as `1.0.0` takes its notes from
+`docs/stable-release-notes.md`. The release script refuses a version when the
+first line of its notes names another one.
 
 Before approving publication, the maintainer verifies immutable releases are
 enabled in repository settings and creates an annotated protected version tag
