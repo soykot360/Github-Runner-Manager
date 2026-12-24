@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- The runner list says in plain words why a runner's status on GitHub is unknown, such as
+  an account that isn't an admin, an expired sign-in or no connection.
 - A computer whose GitHub Runner Manager is too old to be managed over SSH can be
   updated from the Desktop: **Check connection** and **Update app…** under
   **Computers** offer it. It had to be updated there by hand.

@@ -703,6 +703,15 @@ type RunnerState = { text: string; tag: 'red' | 'gray' | 'blue' | 'green'; detai
 // The chosen account has no access to the runner's repository or organization, as for one added with
 // a registration token. That says nothing about the runner. Matches githubapi's AccessError texts.
 const hiddenFromAccount = ({ problem }: LocalRunner) => /^GitHub: .*(missing or hidden from this credential|policy prevents access)/.test(problem ?? '');
+// Why GitHub's side is unknown, in plain words. Matches githubapi's AccessError texts and Go's network errors.
+const githubReasons: [RegExp, string][] = [
+  [/invalid, expired or revoked/, 'The chosen GitHub account’s sign-in has expired or was revoked. Connect it again under Accounts.'],
+  [/rate limited/, 'GitHub is limiting requests from the chosen account for now. Try again in a few minutes.'],
+  [/SAML SSO/, 'The organization requires single sign-on. Authorize the chosen account’s token for it on GitHub.'],
+  [/organization must approve/, 'The organization has not approved the chosen account’s token yet. Ask one of its owners.'],
+  [/dial tcp|no such host|deadline exceeded|timeout|connection re/i, 'GitHub could not be reached. Check this computer’s internet connection.'],
+];
+const githubReason = (problem: string) => githubReasons.find(([match]) => match.test(problem))?.[1] ?? `Its status on GitHub could not be read. ${problem}`;
 function statusOf(runner: LocalRunner): RunnerState {
   const hidden = hiddenFromAccount(runner);
   const { record, service, github } = runner;
@@ -715,8 +724,8 @@ function statusOf(runner: LocalRunner): RunnerState {
   if (service.running && service.busy) return { text: 'Running a job', tag: 'blue', detail: problem, attention: !!problem };
   if (problem && !unread) return { text: 'Needs attention', tag: 'red', detail: problem, attention: true };
   if (!service.running) return { text: 'Stopped', tag: 'gray', detail: 'Takes no jobs until you start it.' };
-  if (unread) return { text: 'Running', tag: 'green', detail: problem, attention: true };
-  if (hidden) return { text: 'Running', tag: 'green', detail: `The chosen GitHub account can’t see ${record.request.target.name}. Choose one with access to see its state on GitHub.` };
+  if (unread) return { text: 'Running', tag: 'green', detail: githubReason(problem!), attention: true };
+  if (hidden) return { text: 'Running', tag: 'green', detail: `Runs on this computer. Its status on GitHub is unknown: only an admin of ${record.request.target.name} can see it, and the chosen account isn’t one.` };
   if (!github) return { text: 'Running', tag: 'green', detail: 'Choose a GitHub account to see whether GitHub reaches it.' };
   if (github.status !== 'online') return { text: 'Not connected', tag: 'red', detail: 'It runs here, but GitHub reports it offline.', attention: true };
   return { text: 'Ready', tag: 'green', detail: 'Waiting for jobs.' };

@@ -18,7 +18,8 @@ test('the status combines the service here with what GitHub reports', async ({ p
   const jit = { ...served, record: { ...served.record, registered: false, request: { ...served.record.request, jit: true } } };
   const hidden = 'GitHub: GitHub API HTTP 404: resource is missing or hidden from this credential';
   await mockBackend(page, { LocalRunners: () => [at('ready'), at('stopped', { running: false }), at('cut-off', {}, { status: 'offline' }), at('unknown', { start_at_boot: false }, null),
-    { ...at('unread', {}, null), problem: 'GitHub: not found' }, { ...at('hidden', {}, null), problem: hidden }, { ...at('gone', { installed: false, running: false }) }, jit] });
+    { ...at('unread', {}, null), problem: 'GitHub: not found' },
+    { ...at('expired', {}, null), problem: 'GitHub: GitHub API HTTP 401: credential is invalid, expired or revoked' }, { ...at('offline', {}, null), problem: 'GitHub: Get "https://api.github.com/x": dial tcp: lookup api.github.com: no such host' }, { ...at('hidden', {}, null), problem: hidden }, { ...at('gone', { installed: false, running: false }) }, jit] });
   await page.goto('/');
   const row = (name: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
   await expect(row('ready')).toContainText('ReadyWaiting for jobs.');
@@ -26,14 +27,17 @@ test('the status combines the service here with what GitHub reports', async ({ p
   await expect(row('unknown')).toContainText('Choose a GitHub account');
   await expect(row('unknown')).toContainText('Doesn’t start at boot.');
   await expect(row('stopped')).toContainText('Takes no jobs until you start it.');
-  await expect(row('unread')).toContainText('RunningGitHub: not found');
-  await expect(row('hidden')).toContainText('RunningThe chosen GitHub account can’t see');
+  await expect(row('unread')).toContainText('Its status on GitHub could not be read. GitHub: not found');
+  await expect(row('expired')).toContainText('sign-in has expired or was revoked. Connect it again under Accounts.');
+  await expect(row('offline')).toContainText('GitHub could not be reached.');
+  await expect(row('offline')).not.toContainText('dial tcp');
+  await expect(row('hidden')).toContainText('RunningRuns on this computer. Its status on GitHub is unknown: only an admin of');
   await expect(row('hidden')).not.toContainText('HTTP 404');
   await expect(row('gone')).toContainText('Service missing');
   await expect(row('gone').getByRole('button', { name: 'Repair…' })).toBeVisible();
   await expect(row('jit')).toContainText('Just in time');
   await expect(row('jit').getByRole('button', { name: 'Start…' })).toHaveCount(0);
-  await expect(page.getByText('1 ready · 3 running · 1 stopped · 3 need attention')).toBeVisible();
+  await expect(page.getByText('1 ready · 5 running · 1 stopped · 5 need attention')).toBeVisible();
   await axe(page, 'runner states');
   await row('stopped').getByRole('button', { name: 'Start…' }).click();
   await expect(page.getByRole('dialog', { name: 'Start stopped' })).toBeVisible();
