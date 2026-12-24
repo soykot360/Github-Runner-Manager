@@ -15,11 +15,11 @@ GEOMETRY = ET.fromstring(MASTER.read_text())
 SIZES = (16, 32, 48, 64, 128, 256, 512, 1024)
 
 
-def render(size):
+def render(size, geometry=GEOMETRY):
     scale = max(1, size / 128) * 2
     canvas = Image.new("RGBA", (round(128 * scale),) * 2)
     draw = ImageDraw.Draw(canvas)
-    for element in GEOMETRY:
+    for element in geometry:
         if element.tag.endswith("}rect"):
             x, y, width, height, curve = (int(element.attrib[field]) for field in ("x", "y", "width", "height", "rx"))
             draw.rounded_rectangle(tuple(round(v * scale) for v in (x, y, x + width, y + height)),
@@ -46,6 +46,11 @@ def main():
         icon.save(target / f"icon-{size}.png", optimize=True)
     artwork[256].save(NATIVE / "icon.ico", sizes=[(size, size) for size in SIZES if size <= 256],
                       append_images=[artwork[size] for size in SIZES if size < 256])
+    # macOS menu bar: the bare glyph, 22 points at 2x.
+    glyph = render(1024, ET.fromstring((BASE / "icon-monochrome.svg").read_text()))
+    box = tuple(value * 8 for value in (15, 18, 107, 110))
+    glyph = glyph.crop(box).resize((44, 44), Image.Resampling.LANCZOS)
+    glyph.save(NATIVE / "tray-template.png", optimize=True)
     chunks = []
     for size, label in zip((16, 32, 64, 128, 256, 512, 1024),
                            (b"icp4", b"icp5", b"icp6", b"ic07", b"ic08", b"ic09", b"ic10"), strict=True):

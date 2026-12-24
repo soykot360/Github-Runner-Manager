@@ -37,6 +37,26 @@ function Test-DesktopWindow([string]$Directory) {
         if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') {
             throw 'Installed Desktop window did not open'
         }
+        # Closing the window keeps the app in the notification area; opening it again shows the same one.
+        [void]$desktop.CloseMainWindow()
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowHandle -ne 0 -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited) { throw 'Closing the window ended the Desktop' }
+        if ($desktop.MainWindowHandle -ne 0) { throw 'Closing the window did not hide it' }
+        $second = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
+        if (!$second.WaitForExit(15000)) {
+            $second.Kill()
+            throw 'A second Desktop kept running'
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 250
+            $desktop.Refresh()
+        } while (!$desktop.HasExited -and $desktop.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowHandle -eq 0) { throw 'Opening the Desktop again did not show its window' }
     } finally {
         if (!$desktop.HasExited) {
             $desktop.Kill()

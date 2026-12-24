@@ -54,6 +54,7 @@ func main() {
 		}
 		return
 	}
+	appupdate.WaitForReplaced(os.Args[1:])
 	if err := launch(); err != nil {
 		log.Fatal(err)
 	}
@@ -64,6 +65,18 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	if err != nil {
 		return nil, nil, err
 	}
+	var window *application.WebviewWindow
+	var single *application.SingleInstanceOptions
+	if runtime.GOOS != "darwin" { // macOS itself opens the running app again
+		single = &application.SingleInstanceOptions{
+			UniqueID: "io.github.soykot360.GitHubRunnerManager",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if window != nil {
+					show(window)
+				}
+			},
+		}
+	}
 	app := application.New(application.Options{
 		Name: "GitHub Runner Manager",
 		Icon: icon,
@@ -71,14 +84,17 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 			Handler:    application.BundledAssetFileServer(assets),
 			Middleware: middleware,
 		},
-		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		SingleInstance: single,
 	})
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	const width, height = 1120, 760
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "GitHub Runner Manager",
 		Linux: application.LinuxWindow{Icon: icon},
 		URL:   "/",
-		Width: 1120, Height: 760, MinWidth: 760, MinHeight: 520,
+		Width: width, Height: height, MinWidth: 600, MinHeight: 400,
 	})
+	keepRunning(app, window)
+	fitScreen(app, window, width, height)
 	if runtime.GOOS == "darwin" {
 		menu := app.NewMenu()
 		menu.AddRole(application.AppMenu)

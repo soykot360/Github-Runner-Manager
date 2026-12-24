@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The Desktop has an icon in the menu bar (macOS), notification area (Windows) or top bar
+  (Linux). Closing the window keeps the app running there; **Quit** in the icon's menu ends
+  it. Linux desktops that show no such icons still quit when the window closes.
+
+### Changed
+
+- Opening the Desktop again on Windows and Linux shows the running window instead of
+  starting a second copy.
+- The window can be as small as 600 × 400, starts no larger than the screen, and tables use
+  the whole width of large monitors.
+
+### Fixed
+
+- Long errors, labels and names no longer stretch table rows: they show two lines and
+  **Show all**.
+
 ## [0.1.1-beta.8] - 2026-12-25
 
 ### Added

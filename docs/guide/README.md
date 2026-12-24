@@ -51,6 +51,12 @@ from GitHub and choose **Set up runner**. Your computer asks for administrator a
 
 ![First run: add a runner with a token or connect a GitHub account](images/runners-onboarding.png)
 
+Closing the window keeps the app running. Its icon is in the menu bar on macOS,
+the notification area on Windows and the top bar on Linux: open the window or
+choose **Quit** from there. Linux desktops without such icons, such as Fedora's
+GNOME without the AppIndicator extension, quit the app when the window closes.
+Runners are system services and keep working either way.
+
 **Linux server, no desktop:** install the CLI package ([step 1](1-install.md)),
 then:
 

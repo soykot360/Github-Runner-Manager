@@ -137,7 +137,7 @@ func relaunch(target string) error {
 	if Unattended {
 		return nil
 	}
-	cmd := exec.Command(target)
+	cmd := exec.Command(target, relaunchArgs()...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd.Start()
 }

@@ -4,7 +4,7 @@ Desktop **Application updates** and **About → Check for Updates** use the
 public GitHub Releases feed. On macOS the native **Help** menu also opens a
 check. The stable channel accepts stable releases. The beta channel accepts
 stable, alpha, beta, and release candidates. Choose manual checks or automatic
-checks every six or 24 hours while Desktop is open. Checks require internet
+checks every six or 24 hours while Desktop is running, also with its window closed. Checks require internet
 access and use no account credentials.
 
 1. Check for an update and review its platform, size, signatures and notes.

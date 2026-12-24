@@ -3,6 +3,7 @@ module github.com/soykot360/Github-Runner-Manager
 go 1.27.5
 
 require (
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/gofrs/flock v0.13.2
 	github.com/google/uuid v1.6.0
 	github.com/sigstore/sigstore-go v1.4.2
@@ -54,7 +55,6 @@ require (
 	github.com/go-openapi/swag/yamlutils v0.31.0 // indirect
 	github.com/go-openapi/validate v1.0.7 // indirect
 	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
-	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0 // indirect
 	github.com/in-toto/attestation v1.2.0 // indirect
