@@ -157,6 +157,27 @@ test('the number of jobs at the same time adds copies of a runner and removes th
   expect(removed.map(([name, options]) => [name, (options as { force: boolean }).force])).toEqual([['build-4', false], ['build-3', false]]);
 });
 
+test('more jobs on a runner the chosen account can’t see ask for a registration token', async ({ page }) => {
+  const added: unknown[][] = [];
+  const base = localRunners[0];
+  const source = { ...base, github: undefined, problem: 'GitHub: this account can\'t read the runners of octo/app; choose one with access to it: GitHub API HTTP 404: resource is missing or hidden from this credential' };
+  await mockBackend(page, {
+    LocalRunners: () => [source],
+    CloneRunnerRequest: ([, name]) => ({ ...base.record.request, name }),
+    AddRunner: (args) => { added.push(args); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('spinbutton', { name: 'Jobs at the same time' }).fill('2');
+  await page.getByRole('button', { name: 'Review change' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Up to 2 jobs at the same time' });
+  await dialog.getByLabel('Registration token').fill('AAAATESTTOKEN');
+  await dialog.getByRole('button', { name: 'Add 1 runner' }).click();
+  await expect.poll(() => added.length).toBe(1);
+  expect(added[0].slice(1)).toEqual(['', 'AAAATESTTOKEN']);
+});
+
 test('adopting a busy runner needs consent and sends the chosen user, profile and Docker', async ({ page }) => {
   const added: unknown[][] = [];
   const found = { ...localRunners[0].record.request, name: 'hand-made', user: 'ghr-hand-made', create_user: true, adopt_from: '/opt/actions-runner' };

@@ -275,6 +275,10 @@ func FindRemote(ctx context.Context, c *githubapi.Client, t Target, name string)
 		Runners []githubapi.Runner `json:"runners"`
 	}
 	if err := c.Get(ctx, endpoint+"?per_page=100&name="+url.QueryEscape(name), &found); err != nil {
+		var access *githubapi.AccessError
+		if errors.As(err, &access) && (access.Status == "missing_or_hidden" || access.Status == "missing_permission") {
+			return nil, fmt.Errorf("this account can't read the runners of %s; choose one with access to it: %w", t.Name, err)
+		}
 		return nil, err
 	}
 	for i := range found.Runners {

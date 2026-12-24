@@ -7,6 +7,9 @@
 - Raise the **jobs at the same time** of, or clone, a runner whose user was
   created under a name of its own: the new runners share that user instead of
   failing with "user already exists". [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+- Show a runner that the chosen account can't see, such as one added with a
+  registration token, as running instead of needing attention with an HTTP 404
+  message; adding jobs to it or cloning it asks for a registration token. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
 
 ## [0.1.1-beta.5] - 2026-12-24
 

@@ -631,8 +631,14 @@ const serviceTag = (runner: LocalRunner) => !runner.service.installed ? <Tag siz
 
 // One answer to "does this runner take jobs?", from the service here and what GitHub reports.
 type RunnerState = { text: string; tag: 'red' | 'gray' | 'blue' | 'green'; detail?: string; attention?: boolean };
-function statusOf({ record, service, github, problem }: LocalRunner): RunnerState {
-  // Only GitHub's side is unknown then, such as a repository the chosen account can't see.
+// The chosen account has no access to the runner's repository or organization, as for one added with
+// a registration token. That says nothing about the runner. Matches githubapi's AccessError texts.
+const hiddenFromAccount = ({ problem }: LocalRunner) => /^GitHub: .*(missing or hidden from this credential|policy prevents access)/.test(problem ?? '');
+function statusOf(runner: LocalRunner): RunnerState {
+  const hidden = hiddenFromAccount(runner);
+  const { record, service, github } = runner;
+  const problem = hidden ? undefined : runner.problem;
+  // Only GitHub's side is unknown then, such as while GitHub can't be reached.
   const unread = problem?.startsWith('GitHub: ');
   if (record.request.jit && service.installed && !service.running && !problem) return { text: 'Just in time', tag: 'gray', detail: 'Serves jobs while ghrunner runner jit runs.' };
   if (!record.registered && !record.request.jit || !record.installed) return { text: 'Not set up', tag: 'red', detail: problem || 'Setup did not finish.', attention: true };
@@ -641,6 +647,7 @@ function statusOf({ record, service, github, problem }: LocalRunner): RunnerStat
   if (problem && !unread) return { text: 'Needs attention', tag: 'red', detail: problem, attention: true };
   if (!service.running) return { text: 'Stopped', tag: 'gray', detail: 'Takes no jobs until you start it.' };
   if (unread) return { text: 'Running', tag: 'green', detail: problem, attention: true };
+  if (hidden) return { text: 'Running', tag: 'green', detail: `The chosen GitHub account can’t see ${record.request.target.name}. Choose one with access to see its state on GitHub.` };
   if (!github) return { text: 'Running', tag: 'green', detail: 'Choose a GitHub account to see whether GitHub reaches it.' };
   if (github.status !== 'online') return { text: 'Not connected', tag: 'red', detail: 'It runs here, but GitHub reports it offline.', attention: true };
   return { text: 'Ready', tag: 'green', detail: 'Waiting for jobs.' };
@@ -668,11 +675,12 @@ function githubState(runner: LocalRunner, profile: string) {
 }
 
 // One place for everything about a runner: its state, jobs, logs, access and settings.
-function RunnerPage({ runner, all, refresh, others, account, update, onAction, onChanged }: {
+function RunnerPage({ runner, all, refresh, others, account: chosen, update, onAction, onChanged }: {
   runner: LocalRunner; all: LocalRunner[]; refresh: ReactNode; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove', target?: string) => void; onChanged: () => void;
 }) {
   const { record, service, github } = runner;
   const r = record.request;
+  const account = hiddenFromAccount(runner) ? '' : chosen; // it can't act on this runner, so offer tokens instead
   const [tab, setTab] = useState(0);
   const [logs, setLogs] = useState(0); // reading logs asks for administrator authorization, so only on request
   const legacy = legacyTarget(r.target);

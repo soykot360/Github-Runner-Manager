@@ -127,7 +127,7 @@ function ConcurrentJobs({ runner, all, profile, onChanged }: { runner: LocalRunn
           helperText="A GitHub runner takes one job at a time, so the app adds copies of this runner with the same settings. They share this computer’s processor, memory and disk."
           onChange={(_, { value }) => setJobs(value === '' ? NaN : Number(value))} />
         {copies.length > 0 && <p className="helper">Copies: {copies.map((item) => item.record.request.name).join(', ')}. Later changes to this runner’s settings don’t reach them; one with other labels no longer counts here.</p>}
-        {lowerNeedsAccount && <p className="helper">Choose a GitHub account in the top bar to remove copies.</p>}
+        {lowerNeedsAccount && <p className="helper">Choose a GitHub account with access to this runner in the top bar to remove copies.</p>}
         <Button size="sm" disabled={!valid || jobs === now || lowerNeedsAccount || !!op.busy} onClick={prepare}>Review change</Button>
       </>}
     <Status {...op} />
