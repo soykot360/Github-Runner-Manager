@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/githubapi"
+	"github.com/soykot360/Github-Runner-Manager/internal/noconsole"
 	"github.com/soykot360/Github-Runner-Manager/internal/state"
 )
 
@@ -81,6 +82,7 @@ func runGH(ctx context.Context, limit int, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
+	noconsole.Hide(cmd)
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
 		return slices.Contains([]string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",

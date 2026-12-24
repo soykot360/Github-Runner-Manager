@@ -38,7 +38,7 @@ function Test-DesktopWindow([string]$Directory) {
             throw 'Installed Desktop window did not open'
         }
         # Closing the window keeps the app in the notification area; opening it again shows the same one.
-        # The title appears before the page has loaded, so a slow computer can need a second try.
+        # A console window left beside it would show up here too.
         for ($try = 1; $try -le 6 -and !$desktop.HasExited -and $desktop.MainWindowHandle -ne 0; $try++) {
             Write-Host "Close $try of window $($desktop.MainWindowHandle) '$($desktop.MainWindowTitle)': $($desktop.CloseMainWindow())"
             Start-Sleep -Seconds 4

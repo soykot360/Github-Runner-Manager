@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/noconsole"
 	"github.com/soykot360/Github-Runner-Manager/internal/toolchain"
 )
 
@@ -328,7 +329,9 @@ func postInstall(ctx context.Context, c toolchain.Catalog, tree string) error {
 	for _, name := range []string{"setup.sh", "setup.ps1", "build_output.txt"} {
 		_ = os.Remove(filepath.Join(tree, name))
 	}
-	if out, err := exec.CommandContext(ctx, py, "-m", "ensurepip", "--default-pip").CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(ctx, py, "-m", "ensurepip", "--default-pip")
+	noconsole.Hide(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("installing pip into Python: %s", failure(string(out), err))
 	}
 	return nil

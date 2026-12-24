@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- On Windows no console window opens beside the Desktop; closing it ended the app.
 - Long errors, labels and names no longer stretch table rows: they show two lines and
   **Show all**.
 

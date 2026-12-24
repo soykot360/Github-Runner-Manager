@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/noconsole"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 )
 
@@ -326,6 +327,7 @@ func powershell(ctx context.Context, script string, env ...string) (string, erro
 	}
 	exe := filepath.Join(root, `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.CommandContext(ctx, exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	noconsole.Hide(cmd)
 	cmd.Env = append([]string{"SystemRoot=" + root, "PSModulePath=" + filepath.Join(root, `System32\WindowsPowerShell\v1.0\Modules`)}, env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

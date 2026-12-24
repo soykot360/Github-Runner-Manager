@@ -19,6 +19,7 @@ import (
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
+	"github.com/soykot360/Github-Runner-Manager/internal/noconsole"
 	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 )
 
@@ -202,7 +203,7 @@ func (c *Console) callHost(ctx context.Context, computer string, out any, method
 	defer cancel()
 	cmd := sshCommand(ctx, computer, remoteProgram)
 	cmd.WaitDelay = 5 * time.Second
-	hideWindow(cmd)
+	noconsole.Hide(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedWriter{w: &stderr, left: 8 << 10}
 	stdin, err := cmd.StdinPipe()
