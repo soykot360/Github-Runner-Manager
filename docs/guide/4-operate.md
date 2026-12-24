@@ -113,8 +113,6 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 
 ![Runner details: overview](images/runner-details.png)
 
-![Runner details: access and security controls](images/runner-details-access.png)
-
 CLI equivalents:
 
 ```sh
