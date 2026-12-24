@@ -547,10 +547,15 @@ test('a failed check still reaches the options, and an unsupported setup cannot 
   await expect(dialog.getByText('user ghr-build-host exists')).toBeVisible();
   const apply = dialog.getByRole('button', { name: 'Set up runner' });
   await expect(apply).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Check again' }).click();
-  await dialog.getByRole('button', { name: 'User and work folder…' }).focus();
+  const focusInDialog = () => expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role=dialog]')))).toBe(true);
+  await dialog.getByRole('button', { name: 'Check again' }).focus();
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role=dialog]')))).toBe(true);
+  const userOptions = dialog.getByRole('button', { name: 'User and work folder…' });
+  await expect(userOptions).toBeEnabled(); // the options are off while it checks
+  await focusInDialog();
+  await userOptions.focus();
+  await page.keyboard.press('Enter');
+  await focusInDialog();
   await dialog.getByLabel('New user name').fill('ghr-other');
   answer = () => ({ supported: false, reason: 'no systemd here', review: [] });
   await dialog.getByRole('button', { name: 'Save options' }).click();

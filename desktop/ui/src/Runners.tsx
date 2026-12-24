@@ -158,12 +158,12 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     }
   }
 
-  // Changing the page removes the button that was pressed; without this, focus would leave the dialog.
+  // Changing the page or checking again removes the button that was pressed; without this, focus would leave the dialog.
   useEffect(() => {
     if (document.activeElement !== document.body) return;
     const dialog = document.querySelector<HTMLElement>('.cds--modal.is-visible .cds--modal-container');
     (dialog?.querySelector<HTMLElement>('[data-modal-primary-focus]') ?? dialog)?.focus();
-  }, [page]);
+  }, [page, working]);
   const option = optionPages.some((name) => name === page);
   const registered = steps.some((step) => step.name === 'register' && step.status === 'done');
   const needsToken = credential === 'token' && !registered && !jit;
