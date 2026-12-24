@@ -164,6 +164,12 @@ test('runners are deleted on GitHub together, after review', async ({ page }) =>
   await page.getByRole('checkbox', { name: 'Select runner-1', exact: true }).check({ force: true });
   await page.getByRole('checkbox', { name: 'Select runner-3', exact: true }).check({ force: true });
   await axe(page, 'selected GitHub runners');
+  await page.setViewportSize(viewports.minimum);
+  // Nothing is cut off at the right: the table is no wider than its frame.
+  await expect.poll(() => page.getByRole('region', { name: 'Results' }).getByRole('table').evaluate((table) => {
+    const frame = table.closest('.cds--data-table-container')!.getBoundingClientRect();
+    return Math.round(table.getBoundingClientRect().right - frame.right);
+  })).toBeLessThanOrEqual(0);
   await page.getByRole('button', { name: 'Delete on GitHub…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete 2 runners on GitHub' });
   await expect(dialog.getByText('runner-1, runner-3', { exact: true })).toBeVisible();

@@ -787,14 +787,14 @@ function Inventory({ profile }: { profile: string }) {
                   <TableSelectAll {...getSelectionProps()} aria-label="Select all runners in the list" />
                   {headers.map((header) => {
                     const { key, ...props } = getHeaderProps({header});
-                    return <TableHeader key={key} {...props}>{header.header}</TableHeader>;
+                    return <TableHeader key={key} {...props} className={header.key === 'os' ? 'os-cell' : undefined}>{header.header}</TableHeader>;
                   })}
                 </TableRow></TableHead>
                 <TableBody>
                   {visible.length === 0 && <TableRow><TableCell colSpan={headers.length + 1}>No runners match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
                     <TableSelectRow {...getSelectionProps({ row: record })} aria-label={'Select ' + (records.find((item) => String(item.id) === record.id)?.name ?? record.id)} />
-                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : 'short-cell'}>
+                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : cell.info.header === 'os' ? 'short-cell os-cell' : 'short-cell'}>
                       {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
                         : cell.value}

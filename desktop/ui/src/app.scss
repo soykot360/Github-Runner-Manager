@@ -769,6 +769,20 @@ code {
   .workspace .cds--data-table td.status-cell {
     min-inline-size: 7rem;
   }
+
+  // Sortable headers keep room for their arrow and stay in line with the cells.
+  .workspace .cds--data-table .cds--table-sort {
+    padding-inline: carbon.$spacing-02;
+  }
+
+  .workspace .cds--data-table th[aria-sort] {
+    padding-inline: 0;
+  }
+
+  // The built-in labels name the operating system too.
+  .workspace .cds--data-table .os-cell {
+    display: none;
+  }
 }
 
 // Only a wide window has room for how each runner is set up.
