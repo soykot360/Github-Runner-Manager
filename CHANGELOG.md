@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Checking a runner setup again from the keyboard keeps the focus in the Add runner
+  dialog.
+
 ## [0.1.1-beta.6] - 2026-12-24
 
 ### Fixed
