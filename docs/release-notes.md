@@ -1,3 +1,38 @@
+## GitHub Runner Manager 0.1.1-beta.6
+
+This prerelease fixes problems with changing and adding runners.
+
+- **More jobs at the same time, and Clone.** Both work for a runner whose user
+  has a name of your own; they failed with "user already exists". The new
+  runners share that user, so their jobs can read each other's files. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+- **Runners your account can't see.** A runner added with a registration token
+  shows as running, with the reason, instead of an HTTP 404 message. Adding
+  jobs to it or cloning it asks for a registration token. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+- **Add runner.** Clearing the repository or organization really clears it, and
+  a runner group is not kept for another organization. Text boxes turn off the
+  system's suggestions and corrections. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+
+To use these fixes for another computer, update GitHub Runner Manager there too.
+
+See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.5...v0.1.1-beta.6](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6).
+
 ## GitHub Runner Manager 0.1.1-beta.5
 
 This prerelease redesigns the Desktop to be easier to use and understand.

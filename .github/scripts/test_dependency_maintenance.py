@@ -137,6 +137,18 @@ class PolicyTests(unittest.TestCase):
                               f"example.org/tool v1.1.0 {h_bad}\nexample.org/tool v1.1.1 {h_new}\n")
         self.assertTrue(assess(tampered).reason)
 
+        # go.sum also lists test helpers that go.mod does not (#79): a compatible move passes, anything else does not.
+        def helper(old_v, new_v, name="example.org/tool/fixtures_test"):
+            files = change("example.org/tool", "1.1.0", "1.1.1", indirect=True)
+            old_sum, new_sum = files["go.sum"]
+            files["go.sum"] = (old_sum + f"example.org/tool/fixtures_test v{old_v} {h_old}\n", new_sum + f"{name} v{new_v} {h_new}\n")
+            return assess(files)
+
+        self.assertEqual(helper("0.30.1", "0.31.0"), Decision())
+        self.assertTrue(helper("0.31.0", "0.30.1").reason)
+        self.assertTrue(helper("1.1.0", "2.0.0").reason)
+        self.assertTrue(helper("0.30.1", "0.31.0", "example.org/unknown").reason)
+
     def test_actions_toolchains_pip_sqlcipher_and_runner_pins(self):
         prefix = "      - uses: github/codeql-action/init@"
         old = prefix + "a" * 40 + " # v4.39.5\n"

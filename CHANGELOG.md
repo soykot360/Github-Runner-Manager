@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.1-beta.6] - 2026-12-24
+
 ### Fixed
 
 - Raise the **jobs at the same time** of, or clone, a runner whose user was
@@ -157,3 +159,4 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.3]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.2...v0.1.1-beta.3
 [0.1.1-beta.4]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.3...v0.1.1-beta.4
 [0.1.1-beta.5]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.4...v0.1.1-beta.5
+[0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
