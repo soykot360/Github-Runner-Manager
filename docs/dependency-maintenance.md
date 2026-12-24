@@ -24,7 +24,8 @@ and distribution signature before installation.
 
 The **Dependency maintenance** workflow reviews same-repository PRs from
 GitHub's verified `dependabot[bot]` and `github-actions[bot]` (`ci/toolchain-*`)
-identities every 30 minutes. It requires a single GitHub-signed bot commit,
+identities whenever CI or CodeQL succeeds for them or for `production`, and on
+a 30-minute schedule, which GitHub often delays by hours. It requires a single GitHub-signed bot commit,
 verifies every modified file as data against strict structural and line-level
 allowlists, cross-checks upstream release tags, tarballs, OCI container indexes
 and SHA-256 digests, enforces approved SPDX licenses, and rejects npm lifecycle
@@ -35,8 +36,8 @@ When an eligible PR falls behind `production`, a scheduled run rebases at most
 one PR onto the current `production` tip and dispatches CI, CodeQL and Privacy
 so macOS runners do not contend. Once both `CI passed` and `CodeQL` succeed for
 the exact PR head and `production` itself is green, the workflow squash-merges
-the PR through the protected GitHub merge API and dispatches validation on the
-new `production` commit. Major upgrades, new direct Go dependencies, unapproved
+the PR through the protected GitHub merge API, dispatches validation on the
+new `production` commit and deletes the merged branch. Major upgrades, new direct Go dependencies, unapproved
 licenses, and any unverified or out-of-policy changes stay open for maintainer
 review. Application releases follow the separate [release policy](release-policy.md).
 

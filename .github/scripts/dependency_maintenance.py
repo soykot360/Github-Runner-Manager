@@ -15,6 +15,8 @@ REPO = "soykot360/Github-Runner-Manager"
 DEPENDABOT = {"id": 49699333, "login": "dependabot[bot]", "type": "Bot"}
 ACTIONS_BOT = {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"}
 WEB_FLOW_ID = 19864447
+# GitHub reports "blocked" even when every production rule is met; the merge API applies the rules itself.
+MERGEABLE = {"clean", "blocked"}
 REQUIRED_WORKFLOWS = ("ci.yml", "codeql.yml")
 DISPATCH_WORKFLOWS = ("ci.yml", "codeql.yml", "privacy.yml")
 WORKFLOW_FILES = {
@@ -218,12 +220,18 @@ def go_updates(files, state):
         raise ValueError("Go update contains no supported version change")
     if "go.sum" in files:
         old_sum, new_sum = (parse_gosum(text) for text in files["go.sum"])
+        known = {}
+        for module, version in old_sum:
+            known.setdefault(module, set()).add(version.removesuffix("/go.mod"))
         for key, digest in new_sum.items():
             if key in old_sum and old_sum[key] != digest:
                 raise ValueError("Go existing module checksum changed")
             module, version = key
             base_ver = version.removesuffix("/go.mod")
-            if key not in old_sum and (module not in new_reqs or new_reqs[module][0] != base_ver):
+            if key in old_sum or module in new_reqs and new_reqs[module][0] == base_ver:
+                continue
+            # go.sum also lists modules go.mod does not, such as test helpers: they may only move up compatibly.
+            if module in new_reqs or not any(compatible_go_version(old, base_ver, True) for old in known.get(module, ())):
                 raise ValueError("Go new checksum does not match go.mod requirements")
         for module, (_, new_ver) in changed.items():
             if (module, new_ver) not in new_sum and (module, new_ver + "/go.mod") not in new_sum:
@@ -885,7 +893,7 @@ def review(number, base, dry_run):
         return rebase_behind_pull(pull, commit, parent_sha, base, file_pairs)
     if ensure_validation_runs(pull, head, dry_run):
         return "REBASED"
-    if pull["mergeable_state"] != "clean" or pull["base"]["sha"] != base:
+    if pull["mergeable_state"] not in MERGEABLE or pull["base"]["sha"] != base:
         return "waiting for a clean, up-to-date pull request"
     check_query = subprocess.run(["gh", "pr", "checks", str(number), "--repo", REPO, "--required",
                                   "--json", "name,state"], capture_output=True, timeout=45)
@@ -899,11 +907,14 @@ def review(number, base, dry_run):
         if not matching or matching[0]["conclusion"] != "success":
             return "the exact branch validation run is incomplete or unsuccessful"
     current = repo_api(f"pulls/{number}")
-    if not bot_pull(current) or current["head"]["sha"] != head or current["mergeable_state"] != "clean" or base_tip() != base:
+    if not bot_pull(current) or current["head"]["sha"] != head or current["mergeable_state"] not in MERGEABLE or base_tip() != base:
         return "pull request or production moved during review"
     if dry_run:
         return f"eligible at {head} (dry run)"
-    merged = repo_api(f"pulls/{number}/merge", "--method", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}")
+    try:
+        merged = repo_api(f"pulls/{number}/merge", "--method", "PUT", "-f", "merge_method=squash", "-f", f"sha={head}")
+    except subprocess.CalledProcessError:
+        return "GitHub's production rules refused the merge"
     if not merged["merged"]:
         raise RuntimeError("GitHub rejected the protected squash merge")
     print(f"Merged #{number} at {merged['sha']}")
