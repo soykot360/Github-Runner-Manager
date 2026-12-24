@@ -46,7 +46,7 @@ first.
 
 **Desktop:** install the app ([step 1](1-install.md)), open it as your normal
 user, choose **Add runner with a token** on the **Runners** page, paste a
-repository URL and the token from GitHub, then choose **Next** on each step
+repository URL and the token from GitHub, then choose **Next**, check what setup will do
 and **Review**. Your computer asks for administrator approval once.
 
 ![First run: add a runner with a token or connect a GitHub account](images/runners-onboarding.png)

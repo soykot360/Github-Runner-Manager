@@ -9,7 +9,7 @@ const health = {
 test('health shows alerts', async ({ page }) => {
   await mockBackend(page, { HostHealth: () => health });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await expect(page.getByText('3.0 GiB free at /opt')).toBeVisible();
 });
 
@@ -17,7 +17,7 @@ test('memory the system did not report is shown as not available, not as 0 bytes
   const denied = { ...health, memory: { total_bytes: 0, available_bytes: 0, unavailable: 'the system did not report memory: access denied' }, alerts: [] };
   await mockBackend(page, { HostHealth: () => denied });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await expect(page.getByText('Not available: the system did not report memory: access denied')).toBeVisible();
   await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
 });
@@ -32,7 +32,7 @@ test('runner state backup asks for a confirmed passphrase and restore shows each
     },
   });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await page.getByRole('tab', { name: 'Backup' }).click();
   await page.getByRole('button', { name: 'Back up runner state' }).click();
   let dialog = page.getByRole('dialog', { name: 'Back up runner state' });
@@ -52,10 +52,10 @@ test('runner state backup asks for a confirmed passphrase and restore shows each
   expect(calls).toEqual([['a long passphrase', false], ['a long passphrase', true]]);
 });
 
-test('operations tabs have no accessibility violations', async ({ page }) => {
+test('health and backup tabs have no accessibility violations', async ({ page }) => {
   await mockBackend(page, { HostHealth: () => health });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   for (const tab of ['Health', 'Adopt a runner', 'Backup']) {
     await page.getByRole('tab', { name: tab }).click();
     await axe(page, tab);
@@ -76,7 +76,7 @@ test('reconfigure starts from the runner’s settings and sends only the change'
   await expect.poll(() => reads).toBeGreaterThan(2);
   await expect(page.getByRole('textbox', { name: 'Custom labels (comma-separated)' })).toHaveValue('build, gpu');
   await page.getByRole('button', { name: 'Add folder' }).click();
-  const apply = page.getByRole('button', { name: 'Reconfigure' });
+  const apply = page.getByRole('button', { name: 'Save changes' });
   await expect(apply).toBeDisabled();
   await page.getByRole('textbox', { name: 'Folder 1' }).fill('/srv/data');
   await apply.click();
@@ -165,7 +165,7 @@ test('adopting a busy runner needs consent and sends the chosen user, profile an
     AddRunner: (args) => { added.push(args); return { steps: [] }; },
   });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await page.getByRole('tab', { name: 'Adopt a runner' }).click();
   await page.getByRole('textbox', { name: 'Runner folder (absolute path)' }).fill('/opt/actions-runner');
   await page.getByRole('textbox', { name: 'Run it as this existing user (optional)' }).fill('builder');
@@ -190,7 +190,7 @@ test('runner libraries are listed first and installed only after confirmation', 
     InstallRunnerDependencies: () => { installs++; missing = []; return 'Installed [acl libicu]'; },
   });
   await page.goto('/');
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await page.getByRole('button', { name: 'Check runner libraries' }).click();
   await expect(page.getByRole('table', { name: 'Missing runner libraries' })).toContainText('libicu');
   await page.getByRole('button', { name: 'Install missing libraries…' }).click();

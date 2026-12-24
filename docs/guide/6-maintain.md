@@ -64,7 +64,7 @@ somewhere safe: without it the file can't be opened).
 | Backup | Holds | Desktop | CLI |
 | --- | --- | --- | --- |
 | **Profiles** | Your saved accounts' names and logins, never their tokens | **Accounts → Back up profiles** | `ghrunner backup create profiles.grmbackup` |
-| **Runner state** (administrator) | Each runner's setup record, roles, and the folder permissions setup changed; never registration credentials | **Operations → Backup → Back up runner state** | `ghrunner backup runners state.grmstate` |
+| **Runner state** (administrator) | Each runner's setup record, roles, and the folder permissions setup changed; never registration credentials | **Health and backup → Backup → Back up runner state** | `ghrunner backup runners state.grmstate` |
 
 Restore:
 
@@ -177,7 +177,7 @@ Needs a saved account with **Actions** access.
 
 Setup installs the system libraries a runner needs. To check or install them
 on their own: `ghrunner runner deps --dry-run`, then `ghrunner runner deps`
-(Desktop: **Operations → Health → Runner libraries**). `ghrunner runner
+(Desktop: **Health and backup → Health → Runner libraries**). `ghrunner runner
 package download DIRECTORY` fetches and verifies GitHub's official runner archive, for inspection or offline use.
 
 Next: [remove and uninstall](7-remove.md).

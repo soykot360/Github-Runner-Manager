@@ -42,7 +42,7 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     const dialog = page.getByRole('dialog');
     await dialog.getByText('Paste a registration token from GitHub').click();
     await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
-    for (let step = 0; step < 4; step++) await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('button', { name: 'Next' }).click();
     const token = dialog.getByLabel('Registration token', { exact: true });
     await expect(token).toBeVisible();
     // Focus scrolls the small window's dialog; doing it here keeps that scroll from landing mid-capture.

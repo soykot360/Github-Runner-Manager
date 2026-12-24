@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Redesign the desktop app to be easier to use:
+  - **Runners** shows one status per runner (Ready, Running a job, Stopped,
+    Needs attention…) and the next action as a button.
+  - **Add runner** takes two steps, with the recommended settings filled in;
+    labels, user, folders, Docker and network are optional pages.
+  - A runner's page has four tabs: Overview, Jobs, Logs and Settings.
+  - **Computers** starts with the list; adding one opens a dialog.
+  - **Operations** is now **Health and backup**, and the look is lighter.
 - Show **Update available** on runners older than the version this app installs,
   with an **Update runner…** button in the list and on the runner's page.
 - Choose how many **jobs at the same time** a runner takes in its **Settings**: the

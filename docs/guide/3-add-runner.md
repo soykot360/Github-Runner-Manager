@@ -26,7 +26,7 @@ the app runs as administrator.
 
    Each line must say `"ok": true`: free disk space (10 GiB recommended), the
    work folder's disk, HTTPS to every GitHub host the runner needs, and the
-   runner's libraries. In the Desktop: **Operations → Health → Preflight**.
+   runner's libraries. In the Desktop: **Health and backup → Health → Preflight**.
 
 ## Choices you will make
 
@@ -47,37 +47,42 @@ the app runs as administrator.
 
 ## Desktop
 
-1. Open **Runners** (under **This computer**, or the name of the
-   [other computer](4-operate.md#other-computers) you chose) and choose **Add runner**.
-2. **Target and credential**: choose **Use a saved account** and search for
-   the repository or organization, or type its URL. Without an account,
-   choose **Paste a registration token from GitHub** and paste the token.
-   The page says which permission the account needs.
+1. Open **Runners** and choose **Add runner**. The runner goes on the computer
+   chosen in the bar at the top, if you manage
+   [other computers](4-operate.md#other-computers).
+2. **Where it runs jobs**: choose **Use a saved account** and search for the
+   repository or organization, or type its URL. Without an account, choose
+   **Paste a registration token from GitHub**. Give the runner a name, or keep
+   this computer's name, and choose **Next**.
 
-   ![Add runner, step 1: target and credential](images/add-runner-target.png)
+   ![Add runner, step 1: where it runs jobs](images/add-runner-target.png)
 
-3. **Runner settings**: name, extra labels, runner group, ephemeral,
-   automatic updates and start at boot.
-4. **Operating-system user and work folder**: the profile and who runs the
-   jobs. A new dedicated user with the Restricted profile always gets the
-   default work folder.
+3. **Check and set up** lists every change, including libraries to install.
+   The recommended settings are already filled in, so most runners need
+   nothing else. To change them, open one of the options and choose **Save
+   options**; the list is made again:
+   - **Labels and startup**: extra labels, runner group, ephemeral, automatic
+     updates and start at boot.
+   - **User and work folder**: the profile and who runs the jobs. A new
+     dedicated user with the Restricted profile always gets the default work
+     folder.
+   - **Folders, Docker and network**: read or read/write access to folders,
+     Docker, and the outbound limit.
 
-   ![Add runner, step 3: profile, runner user and work folder](images/add-runner-user.png)
+   ![Add runner options: profile, runner user and work folder](images/add-runner-user.png)
 
-5. **Folders, Docker and network**: **Add folder** for read or read/write
-   access, Docker, and the outbound limit.
+   ![Add runner options: extra folders, Docker and outbound network](images/add-runner-access.png)
 
-   ![Add runner, step 4: extra folders, Docker and outbound network](images/add-runner-access.png)
+4. Without an account, paste the registration token. Choose **Set up runner**
+   and approve the administrator prompt. The progress view shows each step.
+   **Stop after this step** pauses safely. If a step fails, fix the cause it
+   shows and choose **Retry**: finished steps are kept, and a token-based setup
+   asks for a fresh registration token.
 
-6. **Review** lists every change, including libraries to install. Approve
-   the administrator prompt. The progress view shows each step. **Stop after
-   this step** pauses safely. If a step fails, fix the cause it shows and
-   choose **Retry**: finished steps are kept, and a token-based setup asks
-   for a fresh registration token.
+The runner appears in **Runners** with one status: **Ready** when it waits for
+jobs.
 
-The runner appears in **Runners** with its service and GitHub state.
-
-![Runners on this computer: service and GitHub state, and the Actions menu](images/runners.png)
+![Runners on this computer: one status and the next action for each runner](images/runners.png)
 
 ## CLI
 
@@ -157,7 +162,7 @@ jobs:
 Every runner has `self-hosted`, its OS (`linux`, `macos` or `windows`) and
 its architecture (`x64` or `arm64`), plus the labels you add. Labels are not
 case-sensitive. Push the workflow, or start it from the repository's
-**Actions** tab, and watch the job run; **Recent jobs** in the runner's
+**Actions** tab, and watch the job run; **Jobs** in the runner's
 details (or `ghrunner runner jobs OWNER/REPO NAME`) lists it afterwards.
 
 A self-hosted runner runs any code a workflow sends it. For a public
@@ -172,7 +177,7 @@ outside contributors.
 | Add one to another computer | Choose it in the bar at the top ([other computers](4-operate.md#other-computers)) | `ssh` to it and run `ghrunner` there |
 | Run several jobs at the same time | Open the runner → **Settings → Jobs at the same time** ([how it works](4-operate.md#run-several-jobs-at-the-same-time)) | `ghrunner runner clone NAME --name NAME-2 --yes` |
 | Copy a runner's settings to a new one | Open the runner → **Settings → Clone** | `ghrunner runner clone SOURCE --name NEW --yes` |
-| Take over a runner set up by hand with `config.sh` | **Operations → Adopt a runner** | `ghrunner runner adopt FOLDER --yes` |
+| Take over a runner set up by hand with `config.sh` | **Health and backup → Adopt a runner** | `ghrunner runner adopt FOLDER --yes` |
 | A single-use registration for each job (just in time) | – | `ghrunner runner add --url URL --jit --yes`, then `ghrunner runner jit NAME` |
 | Describe all runners of a computer in one file | – | `ghrunner fleet plan fleet.json`, `ghrunner fleet apply fleet.json` ([step 6](6-maintain.md#fleet-files)) |
 

@@ -29,10 +29,10 @@ const screens: Record<string, Screen> = {
   'runner-details': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); } },
   'runner-details-access': { open: async (page) => {
     await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
-    await page.getByRole('tab', { name: 'Access and security' }).click();
+    await page.getByRole('heading', { name: 'Access and security' }).scrollIntoViewIfNeeded();
   } },
   'runner-stop': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Stop…' }).click(); } },
-  'runner-disable': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Don’t start at boot…' }).click(); } },
+  'runner-disable': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); await page.getByRole('tab', { name: 'Settings' }).click(); await page.getByRole('button', { name: 'Don’t start at boot…' }).click(); } },
   'remove-runner': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Remove…' }).click(); } },
   'add-runner-target': { open: async (page) => { await page.getByRole('button', { name: 'Add runner' }).first().click(); } },
   'add-runner-user': { open: async (page) => {
@@ -41,14 +41,15 @@ const screens: Record<string, Screen> = {
     await dialog.getByText('Paste a registration token from GitHub').click();
     await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
     await dialog.getByRole('button', { name: 'Next' }).click();
-    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('button', { name: 'User and work folder…' }).click();
   } },
   'add-runner-access': { open: async (page) => {
     await page.getByRole('button', { name: 'Add runner' }).first().click();
     const dialog = page.getByRole('dialog');
     await dialog.getByText('Paste a registration token from GitHub').click();
     await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
-    for (let i = 0; i < 3; i++) await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
   } },
   'accounts': { open: accounts },
   'accounts-empty': { overrides: { Accounts: () => [] }, open: accounts },
@@ -59,7 +60,7 @@ const screens: Record<string, Screen> = {
   'accounts-app': { open: async (page) => { await connect(page); await page.getByRole('button', { name: /Use a GitHub App/ }).click(); } },
   'accounts-menu': { open: async (page) => { await accounts(page); await menu(page, 'Actions for octo-operator'); } },
   'github-runners': { open: async (page) => { await openView(page, 'Runners on GitHub'); } },
-  'operations': { open: async (page) => { await openView(page, 'Operations'); } },
+  'operations': { open: async (page) => { await openView(page, 'Health and backup'); } },
   'computers': { overrides: { OnComputer: () => '0.9.0' }, open: async (page) => {
     await page.evaluate(() => {
       localStorage.setItem('grm.computers', '["laptop","build@build-server"]');

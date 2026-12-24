@@ -1,6 +1,6 @@
 import { axe, test, expect, fixtures, layoutProblems, legacyAccount, legacyRunner, localRunners, longRepository, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
-const views = ['Runners', 'Operations', 'Runners on GitHub', 'Accounts', 'Computers', 'Application updates'];
+const views = ['Runners', 'Health and backup', 'Runners on GitHub', 'Accounts', 'Computers', 'Application updates'];
 
 async function chooseAccount(page: import('@playwright/test').Page) {
   await page.getByLabel('GitHub account').selectOption({ label: 'octo-operator' });
