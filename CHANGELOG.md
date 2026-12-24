@@ -1,25 +1,25 @@
 # Changelog
 
-## Unreleased
+## [0.1.1-beta.9] - 2026-12-25
 
 ### Added
 
 - The Desktop has an icon in the menu bar (macOS), notification area (Windows) or top bar
   (Linux). Closing the window keeps the app running there; **Quit** in the icon's menu ends
-  it. Linux desktops that show no such icons still quit when the window closes.
+  it. Linux desktops that show no such icons still quit when the window closes. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
 
 ### Changed
 
 - Opening the Desktop again on Windows and Linux shows the running window instead of
-  starting a second copy.
+  starting a second copy. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
 - The window can be as small as 600 × 400, starts no larger than the screen, and tables use
-  the whole width of large monitors.
+  the whole width of large monitors. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
 
 ### Fixed
 
-- On Windows no console window opens beside the Desktop; closing it ended the app.
+- On Windows no console window opens beside the Desktop; closing it ended the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
 - Long errors, labels and names no longer stretch table rows: they show two lines and
-  **Show all**.
+  **Show all**. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
 
 ## [0.1.1-beta.8] - 2026-12-25
 
@@ -222,3 +222,4 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9
