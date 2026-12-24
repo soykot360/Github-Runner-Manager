@@ -606,7 +606,7 @@ const bulkTitles: Record<BulkAction, string> = {
 const quickActions: BulkAction[] = ['start', 'stop', 'restart', 'update']; // the rest are under More
 const interruptsJobs = (action: BulkAction) => ['stop', 'restart', 'repair', 'update'].includes(action);
 
-const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
+export const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
 
 // Every service change shows what it does first; one that can cancel a job needs explicit consent.
 function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: Verb; onClose: (changed: boolean) => void }) {

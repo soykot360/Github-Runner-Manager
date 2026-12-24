@@ -5,7 +5,7 @@ import {
 import { Add, Renew } from '@carbon/icons-react';
 import { api } from './backend';
 import type { LocalRunner, UpdateResult } from './backend';
-import { summary, updateFor } from './Runners';
+import { jobUnknown, summary, updateFor } from './Runners';
 import { Dialog, ErrorNotice, TextInput, message } from './ui';
 
 const key = 'grm.computers';
@@ -74,10 +74,11 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' | 'installed' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
   const [infos, setInfos] = useState<ReadonlyMap<string, Info>>(new Map());
-  const [updating, setUpdating] = useState<{ tasks: Task[]; chosen: string[]; force: boolean }>();
+  const [updating, setUpdating] = useState<{ targets: string[]; skipped: string[]; forced?: string }>(); // forced: the busy runners the user agreed to interrupt
   const [results, setResults] = useState<{ name: string; done: string; error: string }[]>([]);
   const reads = useRef(new Map<string, number>()); // the newest read of each computer; older answers are dropped
-  const readAs = useRef(account);
+  const readAs = useRef(account); // a ref, so a read after a long update uses the account chosen by then
+  const shownBefore = useRef(false);
   async function read(target: string) {
     const id = (reads.current.get(target) ?? 0) + 1;
     reads.current.set(target, id);
@@ -90,7 +91,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       await Promise.all([
         (target ? api.checkComputerUpdate(target) : api.checkUpdate()).then(
           (update) => put({ update, updateProblem: '' }), (failure) => put({ update: undefined, updateProblem: message(failure) })),
-        Promise.all([api.runnersOf(target, account), api.runnerDefaultsOf(target)]).then(
+        Promise.all([api.runnersOf(target, readAs.current), api.runnerDefaultsOf(target)]).then(
           ([runners, defaults]) => put({ runners: runners ?? [], runnerVersion: defaults?.runner_version, runnersProblem: '' }),
           (failure) => put({ runners: undefined, runnersProblem: message(failure) })),
       ]);
@@ -99,11 +100,12 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     }
     put({ loading: false });
   }
-  // Read once when the page is first shown and when a computer is added; Refresh reads again.
+  // Read whenever the page is shown, because runners change on other pages, and when a computer is added.
   // The account tells which version a runner that updated itself has.
   useEffect(() => {
+    const again = !shownBefore.current || readAs.current !== account;
+    shownBefore.current = visible;
     if (!visible) return;
-    const again = readAs.current !== account;
     readAs.current = account;
     for (const target of ['', ...computers]) if (again || !reads.current.has(target)) void read(target);
   }, [visible, computers, account]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -124,7 +126,16 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     return tasks;
   }
   const allTasks = ['', ...computers].flatMap(tasksFor);
-  const openTasks = (tasks: Task[]) => setUpdating({ tasks, chosen: tasks.map(taskKey), force: false });
+  // The dialog follows what the computers answer now, so a runner that started a job since shows there.
+  function openTasks(targets: string[]) {
+    setUpdating({ targets, skipped: [] });
+    targets.forEach((target) => void read(target));
+  }
+  const offered = updating?.targets.flatMap(tasksFor) ?? [];
+  const chosenTasks = offered.filter((task) => !updating?.skipped.includes(taskKey(task)));
+  const busyRunners = chosenTasks.flatMap((task) => task.kind === 'runners' ? outdatedRunners(infos.get(task.address)).filter((runner) => runner.service.busy || jobUnknown(runner))
+    .map((runner) => `${nameOf(task.address) || 'This computer'} · ${runner.record.request.name}`) : []).join(', ');
+  const force = updating?.forced === busyRunners; // asked again when other runners are busy
   async function perform(task: Task, force: boolean) {
     const shown = nameOf(task.address) || 'This computer';
     try {
@@ -134,16 +145,22 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
           : await api.installOnComputer(task.address, 'installed');
         return [{ name: shown, done: `App updated to ${version}`, error: '' }];
       }
-      const reply = await api.updateRunnersOf(task.address, task.names, force);
-      return task.names.map((name, i) => ({ name: `${shown} · ${name}`, done: 'Runner updated', error: reply?.[i] ? reply[i].error ?? '' : 'No result was reported' }));
+      // Read again, so a runner that got a newer version meanwhile is not put back.
+      const [runners, defaults] = await Promise.all([api.runnersOf(task.address, readAs.current), api.runnerDefaultsOf(task.address)]);
+      const old = outdatedRunners({ loading: false, runners: runners ?? [], runnerVersion: defaults?.runner_version }).map((runner) => runner.record.request.name);
+      const names = task.names.filter((name) => old.includes(name));
+      const reply = names.length ? await api.updateRunnersOf(task.address, names, force) : [];
+      return task.names.map((name) => {
+        const i = names.indexOf(name);
+        return { name: `${shown} · ${name}`, done: i < 0 ? 'Nothing to update' : 'Runner updated', error: i < 0 ? '' : reply?.[i] ? reply[i].error ?? '' : 'No result was reported' };
+      });
     } catch (failure) {
       return [{ name: shown + (task.kind === 'app' ? ' · app' : ' · runners'), done: '', error: message(failure) }];
     }
   }
   function applyUpdates() {
     if (!updating) return;
-    const { force } = updating;
-    const tasks = updating.tasks.filter((task) => updating.chosen.includes(taskKey(task)));
+    const tasks = chosenTasks;
     const targets = [...new Set(tasks.map((task) => task.address))];
     setUpdating(undefined);
     void run('Updating. This can take a few minutes…', async () => {
@@ -254,7 +271,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     <div className="toolbar">
       <Button size="md" renderIcon={Add} disabled={!!busy} onClick={() => { setError(''); setNotice(''); setAdding(true); }}>Add computer</Button>
       <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => void findComputers()}>Import from SSH configuration…</Button>
-      {allTasks.length > 0 && <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => openTasks(allTasks)}>Update all…</Button>}
+      {allTasks.length > 0 && <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => openTasks(['', ...computers])}>Update all…</Button>}
       <Button size="md" kind="ghost" renderIcon={Renew} onClick={() => ['', ...computers].forEach((target) => void read(target))}>Refresh</Button>
     </div>
     {busy && !adding && <InlineLoading description={busy} />}
@@ -282,7 +299,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
             </> : info?.runnersProblem ? <span className="cell-detail cell-detail--clamped" title={info.runnersProblem}>Couldn’t read them: {info.runnersProblem}</span>
               : info?.loading && !info.problem ? <span className="cell-detail">Reading…</span> : '–'}</TableCell>
             <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + shown}>
-              {tasks.length > 0 && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => openTasks(tasks)}>Update…</Button>}
+              {tasks.length > 0 && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => openTasks([item])}>Update…</Button>}
               {info?.problem?.includes(notInstalled) && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => setMissing({ address: item, label: '', add: false, product: 'cli' })}>Install…</Button>}
               <Button size="sm" kind="ghost" disabled={item === current || changing} onClick={() => { choose(item); focusHeading(); }}>Use</Button>
               {item && <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end">
@@ -348,18 +365,21 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
         <p className="helper">For Ubuntu 24.04 and 26.04. The release is verified on this computer, sent over SSH and installed with APT, as root or with sudo without a password. You can manage its runners from here with either one.</p>
       </div>
     </Dialog>}
-    {visible && updating && <Dialog size="sm" danger={updating.force} hasScrollingContent={updating.tasks.length > 6} modalHeading="Update" primaryButtonText="Update selected" secondaryButtonText="Cancel"
-      primaryButtonDisabled={!updating.chosen.length} onRequestClose={() => setUpdating(undefined)} onRequestSubmit={applyUpdates}>
+    {visible && updating && <Dialog size="sm" danger={force} hasScrollingContent={offered.length > 6} modalHeading="Update" primaryButtonText="Update selected" secondaryButtonText="Cancel"
+      primaryButtonDisabled={!chosenTasks.length} onRequestClose={() => setUpdating(undefined)} onRequestSubmit={applyUpdates}>
       <div className="stack">
         <CheckboxGroup legendText="Choose what to update">
-          {updating.tasks.map((task, index) => <Checkbox key={taskKey(task)} id={'update-task-' + index} labelText={task.text} checked={updating.chosen.includes(taskKey(task))}
+          {offered.map((task, index) => <Checkbox key={taskKey(task)} id={'update-task-' + index} labelText={task.text} checked={!updating.skipped.includes(taskKey(task))}
             data-modal-primary-focus={index === 0 || undefined}
-            onChange={(_, { checked }) => setUpdating({ ...updating, chosen: checked ? [...updating.chosen, taskKey(task)] : updating.chosen.filter((other) => other !== taskKey(task)) })} />)}
+            onChange={(_, { checked }) => setUpdating({ ...updating, skipped: checked ? updating.skipped.filter((other) => other !== taskKey(task)) : [...updating.skipped, taskKey(task)] })} />)}
         </CheckboxGroup>
+        {!offered.length && <p>Everything is up to date.</p>}
+        {updating.targets.some((target) => infos.get(target)?.loading) && <InlineLoading description="Checking what runs there now…" />}
         <p className="helper">Updating the app leaves its runners and their jobs running. A runner restarts to update; one that is running a job is left unchanged unless you cancel its job below. Where both are chosen, the app goes first and the runners get the version it brings.</p>
-        {updating.tasks.some((task) => task.kind === 'runners') && <Checkbox id="update-force" labelText="Cancel any running job on these runners and update anyway"
-          checked={updating.force} onChange={(_, { checked }) => setUpdating({ ...updating, force: checked })} />}
-        {updating.tasks.some((task) => !task.address) && <p className="helper">This computer asks for administrator authorization.</p>}
+        {offered.some((task) => task.kind === 'runners') && <Checkbox id="update-force" labelText="Cancel any running job on these runners and update anyway"
+          helperText={busyRunners ? `Running a job now: ${busyRunners}.` : 'None of them runs a job now.'}
+          checked={force} onChange={(_, { checked }) => setUpdating({ ...updating, forced: checked ? busyRunners : undefined })} />}
+        {offered.some((task) => !task.address) && <p className="helper">This computer asks for administrator authorization.</p>}
       </div>
     </Dialog>}
     {visible && found && <Dialog size="sm" hasScrollingContent={found.all.length > 8} modalHeading="Import from SSH configuration" primaryButtonText="Add selected" secondaryButtonText="Cancel"

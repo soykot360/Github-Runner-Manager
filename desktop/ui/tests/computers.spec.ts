@@ -341,6 +341,7 @@ test('the list shows versions and updates, and updates apps and runners one by o
     record: { ...localRunners[0].record, runner_version: version, request: { ...localRunners[0].record.request, name } } });
   const found = { current: '0.9.0', channel: 'beta', status: 'available', checked: '', version: '0.9.1', source_commit: 'abc', artifact: { name: 'x', size: 1, platform: 'Linux', sha256: 'def' }, artifact_verified: false };
   const defaults = { ...(fixtures.RunnerDefaults([]) as object), runner_version: '2.339.1' };
+  let laptop = [runner('a', '2.338.2'), runner('b', '2.338.2'), runner('c', '2.339.1')];
   await mockBackend(page, {
     CheckUpdate: () => ({ ...found, status: 'up_to_date' }), RunnerDefaults: () => defaults, LocalRunners: () => [runner('here-old', '2.338.2')],
     BulkRunners: (args) => { calls.push(['', 'BulkRunners', args]); return [{}]; },
@@ -350,7 +351,7 @@ test('the list shows versions and updates, and updates apps and runners one by o
       if (computer === 'offline') throw new Error('offline refused the SSH sign-in');
       if (computer === 'earth') throw new Error('the GitHub Runner Manager on earth is too old to be managed from here; choose Check connection');
       if (method === 'InstallUpdate' || method === 'BulkRunners') calls.push([computer, method, args]);
-      return { Version: '0.9.0', CheckUpdate: found, RunnerDefaults: defaults, LocalRunners: [runner('a', '2.338.2'), runner('b', '2.338.2'), runner('c', '2.339.1')],
+      return { Version: '0.9.0', CheckUpdate: found, RunnerDefaults: defaults, LocalRunners: laptop,
         InstallUpdate: found, BulkRunners: [{}, { error: 'a job is running' }] }[method] ?? null;
     },
   });
@@ -389,12 +390,27 @@ test('the list shows versions and updates, and updates apps and runners one by o
   expect(calls.filter(([computer]) => computer === 'laptop')).toEqual([['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']], ['laptop', 'BulkRunners', ['update', ['a', 'b'], false, '']]]);
   expect(calls.filter(([computer]) => computer !== 'laptop')).toEqual([['earth', 'InstallOnComputer', ['earth', 'installed']]]);
 
-  // Cancelling running jobs is a choice of its own.
+  // Cancelling running jobs is a choice of its own, and the dialog names the jobs that run now, not when the list was read.
   calls.length = 0;
+  const busy = (name: string) => ({ ...runner(name, '2.338.2'), service: { ...localRunners[0].service, busy: true } });
+  laptop = [busy('a'), runner('b', '2.338.2'), runner('c', '2.339.1')];
+  await expect(dialog).toHaveCount(0);
   await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  await expect(dialog).toContainText('Running a job now: laptop · a.');
   await dialog.getByText('Cancel any running job on these runners').click();
   await dialog.getByRole('button', { name: 'Update selected' }).click();
   await expect.poll(() => calls.find(([, method]) => method === 'BulkRunners')?.[2]).toEqual(['update', ['a', 'b'], true, '']);
+
+  // A runner that got a newer version after the dialog opened is not put back.
+  calls.length = 0;
+  await expect(results).toContainText('laptop · a');
+  await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  await expect(dialog.getByText('Checking what runs there now…')).toHaveCount(0);
+  await expect(dialog).toContainText('2 runners → 2.339.1 (a, b)');
+  laptop = [runner('a', '2.340.0'), runner('b', '2.338.2'), runner('c', '2.339.1')];
+  await dialog.getByRole('button', { name: 'Update selected' }).click();
+  await expect(results).toContainText('Nothing to update');
+  expect(calls.find(([, method]) => method === 'BulkRunners')?.[2]).toEqual(['update', ['b'], false, '']);
 
   await page.getByRole('button', { name: '3 runners on laptop' }).click();
   await expect(page.getByRole('heading', { name: 'Runners on laptop' })).toBeVisible();
