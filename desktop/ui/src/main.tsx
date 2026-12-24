@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent, useSyncExternalStore } f
 import { createRoot } from 'react-dom/client';
 import {
   Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
-  Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
+  Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableSelectAll, TableSelectRow,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag,
 } from '@carbon/react';
 import { Add, Cloud, Dashboard, ListBoxes, Renew, ServerProxy, UserMultiple } from '@carbon/icons-react';
@@ -14,7 +14,7 @@ import { BrowserConnection } from './BrowserConnection';
 import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
-import { LocalRunners } from './Runners';
+import { BatchDialog, BulkLabels, LocalRunners } from './Runners';
 import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
@@ -653,6 +653,7 @@ function Inventory({ profile }: { profile: string }) {
   const [targetError, setTargetError] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [batch, setBatch] = useState<{ kind: 'labels' | 'delete'; runners: InventoryItem[] }>();
 
   useEffect(() => {
     if (manual) return;
@@ -763,9 +764,10 @@ function Inventory({ profile }: { profile: string }) {
         <div><Button size="md" kind="tertiary" onClick={refresh}>Refresh</Button></div>
       </EmptyState> : (
         <DataTable rows={rows} headers={columns} isSortable size="md">
-          {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, onInputChange }) => {
+          {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, getSelectionProps, selectedRows, onInputChange }) => {
             const lastPage = Math.max(1, Math.ceil(visible.length / pageSize));
             const current = Math.min(page, lastPage);
+            const chosen = records.filter((record) => selectedRows.some((item) => item.id === String(record.id)));
             return <TableContainer title={query.target}
               description={`${records.length} runners · ${records.filter(record => record.status === 'online').length} online · ${records.filter(record => record.status === 'offline').length} offline · ${records.filter(record => record.busy).length} busy`}>
               <TableToolbar {...getToolbarProps()} aria-label="runners table toolbar">
@@ -775,16 +777,23 @@ function Inventory({ profile }: { profile: string }) {
                   <Button kind="ghost" renderIcon={Renew} onClick={refresh}>Refresh</Button>
                 </TableToolbarContent>
               </TableToolbar>
+              <div className="toolbar bulk-bar" role="group" aria-label="Change selected runners">
+                <span className="helper">{chosen.length ? `${chosen.length} selected:` : 'Select runners to change them together:'}</span>
+                <Button size="sm" kind="ghost" disabled={!chosen.length} onClick={() => setBatch({ kind: 'labels', runners: chosen })}>Edit labels…</Button>
+                <Button size="sm" kind="danger--ghost" disabled={!chosen.length} onClick={() => setBatch({ kind: 'delete', runners: chosen })}>Delete on GitHub…</Button>
+              </div>
               <Table {...getTableProps()} aria-label="runners">
                 <TableHead><TableRow>
+                  <TableSelectAll {...getSelectionProps()} aria-label="Select all runners in the list" />
                   {headers.map((header) => {
                     const { key, ...props } = getHeaderProps({header});
                     return <TableHeader key={key} {...props}>{header.header}</TableHeader>;
                   })}
                 </TableRow></TableHead>
                 <TableBody>
-                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No runners match the filter.</TableCell></TableRow>}
+                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length + 1}>No runners match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
+                    <TableSelectRow {...getSelectionProps({ row: record })} aria-label={'Select ' + (records.find((item) => String(item.id) === record.id)?.name ?? record.id)} />
                     {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : 'short-cell'}>
                       {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
@@ -799,6 +808,14 @@ function Inventory({ profile }: { profile: string }) {
           }}
         </DataTable>
       ))}
+      {batch?.kind === 'labels' && <BulkLabels account={profile} onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+        runners={batch.runners.map((item) => ({ id: String(item.id), name: item.name ?? String(item.id), scope: query.scope, target: query.target, labels: item.labels ?? [] }))} />}
+      {batch?.kind === 'delete' && <BatchDialog danger heading={`Delete ${batch.runners.length} ${batch.runners.length === 1 ? 'runner' : 'runners'} on GitHub`} button="Delete runners"
+        onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+        tasks={batch.runners.map((item) => ({ name: item.name ?? String(item.id), run: () => api.deleteRemoteRunner(profile, query.scope, query.target, String(item.id)) }))}>
+        <p>{batch.runners.map((item) => item.name).join(', ')}</p>
+        <p>{`This only unregisters them from ${query.target}: GitHub stops sending them jobs at once and a running job is cancelled. Nothing changes on the computers that run them. For runners on a computer you manage here, use Remove in Runners instead.`}</p>
+      </BatchDialog>}
       {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
         runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
     </section>

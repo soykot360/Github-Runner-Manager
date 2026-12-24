@@ -17,7 +17,7 @@ export type InventoryItem = {
   os?: string;
   status?: string;
   busy?: boolean;
-  labels?: {name: string}[];
+  labels?: {name: string; type?: string}[];
 };
 export type RunnerDetails = {
   id: number;
@@ -135,8 +135,8 @@ export const api = {
   // For the list of computers, whichever one is chosen; '' is this computer.
   runnersOf: (address: string, accountID: string) => on(address, 'LocalRunners', accountID) as Promise<LocalRunner[] | null>,
   runnerDefaultsOf: (address: string) => on(address, 'RunnerDefaults') as Promise<RunnerDefaults | null>,
-  // Runners with a job are left unchanged; the version is the one the app there installs.
-  updateRunnersOf: (address: string, names: string[]) => on(address, 'BulkRunners', 'update', names, false, '') as Promise<HelperResult[] | null>,
+  // The version is the one the app there installs; without force, runners with a job are left unchanged.
+  updateRunnersOf: (address: string, names: string[], force: boolean) => on(address, 'BulkRunners', 'update', names, force, '') as Promise<HelperResult[] | null>,
   checkComputerUpdate: (address: string) => Call.ByName(service + '.OnComputer', address, 'CheckUpdate', []) as Promise<UpdateResult>,
   installComputerUpdate: (address: string, version: string, source: string, digest: string) =>
     Call.ByName(service + '.OnComputer', address, 'InstallUpdate', [version, source, digest]) as Promise<UpdateResult>,

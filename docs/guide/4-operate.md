@@ -64,7 +64,8 @@ to read this; **Refresh** reads it again.
 **Update…** in a row, or **Update all…** above the list, opens one dialog with every
 app and runner that can be updated. Clear what you want to leave as it is, then
 choose **Update selected**. Computers are updated side by side, one failure doesn't
-stop the others, and a runner that is running a job is left unchanged. The app on
+stop the others, and a runner that is running a job is left unchanged unless you
+choose to cancel running jobs. The app on
 this computer restarts to update, so that stays under **Application updates**.
 
 The name is optional, and **Actions → Rename…** changes it. It is shown only
@@ -272,6 +273,8 @@ ghrunner runner bulk update build-01 build-02 --version latest
 One administrator approval covers them all; each runner is changed and
 recorded on its own, and one failure does not stop the others. Desktop:
 select the runners in **Runners**, then choose **Start…**, **Stop…**, **Restart…** or
-**Update runner…** above the list; start at boot and repair are under **More**.
+**Update runner…** above the list. **More** has start at boot, repair, labels and
+**Remove…**. **Runners on GitHub** has labels and **Delete on GitHub…** for several
+runners. A running job is only cancelled when you choose that in the dialog.
 
 Next: [health check and diagnostics](5-diagnostics.md).

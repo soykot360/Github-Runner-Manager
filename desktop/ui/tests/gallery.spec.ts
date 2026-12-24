@@ -10,6 +10,18 @@ type Screen = { overrides?: Parameters<typeof mockBackend>[1]; open: (page: Page
 
 const appUpdate = { current: '0.9.0', version: '0.9.1', artifact: { name: 'app.deb', size: 1, platform: 'Linux', sha256: 'def' } };
 
+const buildRunner = (name: string, version: string) => ({ ...localRunners[0], service: { ...localRunners[0].service, busy: false },
+  record: { ...localRunners[0].record, runner_version: version, request: { ...localRunners[0].record.request, name, target: { host: 'github.com', scope: 'repo', name: 'octo/app' } } } });
+const defaults = { ...(fixtures.RunnerDefaults([]) as object), runner_version: '2.339.1' };
+const builds = [buildRunner('web-build', '2.338.2'), buildRunner('api-build', '2.339.1'), buildRunner('nightly', '2.338.2')];
+const outdated: Screen['overrides'] = { RunnerDefaults: () => defaults, LocalRunners: () => builds, CheckUpdate: () => ({ ...appUpdate, status: 'up_to_date' }),
+  OnComputer: ([, method]) => ({ Version: '0.9.0', CheckUpdate: { ...appUpdate, status: 'available' }, RunnerDefaults: defaults, LocalRunners: builds } as Record<string, unknown>)[String(method)] ?? null };
+const bulkMenu = async (page: Page, item: string) => {
+  await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
+  await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+};
+
 const menu = async (page: Page, group: string) => {
   await page.getByRole('group', { name: group }).getByRole('button', { name: 'Actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
@@ -72,6 +84,26 @@ const screens: Record<string, Screen> = {
     });
     await page.reload();
     await openView(page, 'Computers');
+  } },
+  'computers-update': { overrides: outdated, open: async (page) => {
+    await page.evaluate(() => { localStorage.setItem('grm.computers', '["laptop","sun"]'); });
+    await page.reload();
+    await openView(page, 'Computers');
+    await page.getByRole('button', { name: 'Update all…' }).click();
+  } },
+  'runners-selected': { overrides: outdated, open: async (page) => { await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true }); } },
+  'runners-update-all': { overrides: outdated, open: async (page) => { await page.getByRole('button', { name: /^Update all/ }).click(); } },
+  'runners-bulk-labels': { overrides: outdated, open: async (page) => { await bulkMenu(page, 'Edit labels…'); } },
+  'runners-bulk-remove': { overrides: outdated, open: async (page) => { await bulkMenu(page, 'Remove…'); } },
+  'runner-logs': { overrides: { RunnerLogs: () => 'Listening for Jobs' }, open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Logs…' }).click(); } },
+  'runner-settings': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); await page.getByRole('tab', { name: 'Settings' }).click(); } },
+  'github-runners-selected': { open: async (page) => {
+    await openView(page, 'Runners on GitHub');
+    await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'List runners' }).click();
+    for (const name of ['runner-1', 'runner-3']) await page.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check({ force: true });
   } },
   'updates': { open: async (page) => { await openView(page, 'Application updates'); } },
 };

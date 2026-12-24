@@ -10,6 +10,9 @@
 - The runner list shows each runner's version and labels, and **Update all…** updates
   every outdated runner. Start, stop, restart and update for the selected runners are
   buttons above the list, and **Stop…** is in each row.
+- Change labels of, or remove, several runners at once, also in **Runners on GitHub**.
+  Logs, recent jobs, start at boot, version change and rollback open from a runner's
+  menu in the list.
 
 ### Fixed
 

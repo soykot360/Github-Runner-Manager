@@ -86,6 +86,93 @@ test('bulk changes act on the selected rows, ask first and report each runner', 
   await expect(bar.getByRole('button', { name: 'Restart…' })).toBeDisabled();
 });
 
+test('labels and removal work on several runners at once, and every runner reports its result', async ({ page }) => {
+  const calls: unknown[][] = [];
+  const at = (name: string, id: number, extra = {}) => ({ ...localRunners[0], ...extra, record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name } },
+    ...(id ? { github: { ...localRunners[0].github, id, name, labels: [{ id: 1, name: 'self-hosted', type: 'read-only' }, { id: 2, name: 'gpu', type: 'custom' }, { id: 3, name: 'old', type: 'custom' }] } } : { github: undefined }) });
+  await mockBackend(page, {
+    LocalRunners: () => [at('one', 11), at('two', 12), at('hidden', 0)],
+    SetRunnerLabels: (args) => { calls.push(args); return []; },
+    RemoveRunner: (args) => { calls.push(args); if (args[0] === 'two') throw new Error('a job is running'); return { steps: [] }; },
+  });
+  await page.goto('/');
+  await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+  const bar = page.getByRole('group', { name: 'Change selected runners' });
+  const more = async (item: string) => {
+    await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
+    await bar.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await more('Edit labels…');
+  const labels = page.getByRole('dialog', { name: 'Labels: 2 runners' });
+  await expect(labels).toContainText('can’t change them on GitHub: hidden.');
+  await expect(labels.getByRole('button', { name: 'Save labels' })).toBeDisabled();
+  await labels.getByLabel('Labels to add').fill('build, gpu');
+  await labels.getByLabel('Labels to remove').fill('OLD');
+  await axe(page, 'bulk labels');
+  await labels.getByRole('button', { name: 'Save labels' }).click();
+  await expect(labels.getByRole('status', { name: 'Results' })).toContainText('twoDone');
+  const account = '0a1b2c3d-0000-4000-8000-000000000001';
+  expect(calls.map((args) => [args[0], args[3], args[4]])).toEqual([[account, '11', ['gpu', 'build']], [account, '12', ['gpu', 'build']]]);
+  await labels.getByRole('button', { name: 'Done' }).click();
+
+  calls.length = 0;
+  await more('Remove…');
+  const remove = page.getByRole('dialog', { name: 'Remove 3 runners' });
+  await axe(page, 'bulk removal');
+  expect(calls).toEqual([]);
+  await remove.getByRole('button', { name: 'Remove runners' }).click();
+  const results = remove.getByRole('status', { name: 'Results' });
+  await expect(results).toContainText('hiddenDone'); // the failure before it didn't stop it
+  await expect(results).toContainText('a job is running');
+  expect(calls[0]).toEqual(['one', { unregister: true, delete_workspace: false, delete_user: false, force: false }, account, '']);
+  await remove.getByRole('button', { name: 'Done' }).click();
+
+  // Cancelling running jobs is a choice of its own.
+  calls.length = 0;
+  await more('Remove…');
+  await remove.getByText('Cancel any running job on these runners').click();
+  await remove.getByRole('button', { name: 'Remove runners' }).click();
+  await expect(results).toContainText('hiddenDone');
+  expect(calls.map((args) => (args[1] as { force: boolean }).force)).toEqual([true, true, true]);
+});
+
+test('logs and start at boot open from the list', async ({ page }) => {
+  await mockBackend(page, { RunnerLogs: () => 'Listening for Jobs' });
+  await page.goto('/');
+  const choose = async (item: string) => {
+    await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await choose('Logs…');
+  const logs = page.getByRole('dialog', { name: 'Logs of linux-build-01' });
+  await expect(logs.getByText('Listening for Jobs')).toBeVisible();
+  await logs.getByRole('button', { name: 'Close' }).click();
+  await choose('Don’t start at boot…');
+  await expect(page.getByRole('dialog', { name: 'Don’t start at boot linux-build-01' })).toBeVisible();
+});
+
+test('runners are deleted on GitHub together, after review', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { DeleteRemoteRunner: (args) => { calls.push(args); return null; } });
+  await page.goto('/');
+  await openView(page, 'Runners on GitHub');
+  await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'List runners' }).click();
+  await page.getByRole('checkbox', { name: 'Select runner-1', exact: true }).check({ force: true });
+  await page.getByRole('checkbox', { name: 'Select runner-3', exact: true }).check({ force: true });
+  await axe(page, 'selected GitHub runners');
+  await page.getByRole('button', { name: 'Delete on GitHub…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete 2 runners on GitHub' });
+  await expect(dialog.getByText('runner-1, runner-3', { exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Delete runners' }).click();
+  await expect(dialog.getByRole('status', { name: 'Results' })).toContainText('runner-3Done');
+  expect(calls.map((args) => args[3])).toEqual(['101', '103']);
+});
+
 test('a job that starts while the bulk dialog is open is named and needs consent again', async ({ page }) => {
   let both = false;
   await page.clock.install();

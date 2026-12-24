@@ -507,6 +507,11 @@ code {
   outline: 2px solid carbon.$focus;
 }
 
+// The plain link colour is under 4.5:1 on a hovered or selected row.
+.cds--data-table tr:hover .link-button, .cds--data-table--selected .link-button {
+  color: carbon.$link-primary-hover;
+}
+
 .runner-name {
   display: inline-flex;
   align-items: center;
@@ -763,6 +768,13 @@ code {
 @container (max-width: 36rem) {
   .workspace .cds--data-table td.status-cell {
     min-inline-size: 7rem;
+  }
+}
+
+// Only a wide window has room for how each runner is set up.
+@container (max-width: 68rem) {
+  .workspace .cds--data-table .setup-cell {
+    display: none;
   }
 }
 

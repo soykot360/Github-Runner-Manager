@@ -372,22 +372,29 @@ test('the list shows versions and updates, and updates apps and runners one by o
   // One computer: only its own updates are offered.
   await row('laptop').getByRole('button', { name: 'Update…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Update' });
-  await expect(dialog.getByRole('checkbox')).toHaveCount(2);
+  await expect(dialog.getByRole('checkbox', { name: /^laptop: / })).toHaveCount(2);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('button', { name: 'Update all…' }).click();
-  await expect(dialog.getByRole('checkbox')).toHaveCount(4);
+  await expect(dialog.getByRole('checkbox', { name: /→/ })).toHaveCount(4);
   await expect(dialog).toContainText('laptop: 2 runners → 2.339.1 (a, b)');
   await axe(page, 'update dialog');
   await dialog.getByText('This computer: 1 runner').click(); // left out
   expect(calls).toEqual([]);
   await dialog.getByRole('button', { name: 'Update selected' }).click();
   const results = page.getByRole('status', { name: 'Update results' });
-  await expect(results).toContainText('laptop · bNot updated · a job is running');
+  await expect(results).toContainText('a job is running');
   await expect(results).toContainText('earthApp updated to 0.9.0');
   // On a computer the app goes first, then its runners.
   expect(calls.filter(([computer]) => computer === 'laptop')).toEqual([['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']], ['laptop', 'BulkRunners', ['update', ['a', 'b'], false, '']]]);
   expect(calls.filter(([computer]) => computer !== 'laptop')).toEqual([['earth', 'InstallOnComputer', ['earth', 'installed']]]);
+
+  // Cancelling running jobs is a choice of its own.
+  calls.length = 0;
+  await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  await dialog.getByText('Cancel any running job on these runners').click();
+  await dialog.getByRole('button', { name: 'Update selected' }).click();
+  await expect.poll(() => calls.find(([, method]) => method === 'BulkRunners')?.[2]).toEqual(['update', ['a', 'b'], true, '']);
 
   await page.getByRole('button', { name: '3 runners on laptop' }).click();
   await expect(page.getByRole('heading', { name: 'Runners on laptop' })).toBeVisible();

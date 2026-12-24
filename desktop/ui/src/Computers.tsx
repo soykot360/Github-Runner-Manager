@@ -74,7 +74,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' | 'installed' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
   const [infos, setInfos] = useState<ReadonlyMap<string, Info>>(new Map());
-  const [updating, setUpdating] = useState<{ tasks: Task[]; chosen: string[] }>();
+  const [updating, setUpdating] = useState<{ tasks: Task[]; chosen: string[]; force: boolean }>();
   const [results, setResults] = useState<{ name: string; done: string; error: string }[]>([]);
   const reads = useRef(new Map<string, number>()); // the newest read of each computer; older answers are dropped
   const readAs = useRef(account);
@@ -124,8 +124,8 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     return tasks;
   }
   const allTasks = ['', ...computers].flatMap(tasksFor);
-  const openTasks = (tasks: Task[]) => setUpdating({ tasks, chosen: tasks.map(taskKey) });
-  async function perform(task: Task) {
+  const openTasks = (tasks: Task[]) => setUpdating({ tasks, chosen: tasks.map(taskKey), force: false });
+  async function perform(task: Task, force: boolean) {
     const shown = nameOf(task.address) || 'This computer';
     try {
       if (task.kind === 'app') {
@@ -134,7 +134,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
           : await api.installOnComputer(task.address, 'installed');
         return [{ name: shown, done: `App updated to ${version}`, error: '' }];
       }
-      const reply = await api.updateRunnersOf(task.address, task.names);
+      const reply = await api.updateRunnersOf(task.address, task.names, force);
       return task.names.map((name, i) => ({ name: `${shown} · ${name}`, done: 'Runner updated', error: reply?.[i] ? reply[i].error ?? '' : 'No result was reported' }));
     } catch (failure) {
       return [{ name: shown + (task.kind === 'app' ? ' · app' : ' · runners'), done: '', error: message(failure) }];
@@ -142,6 +142,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   }
   function applyUpdates() {
     if (!updating) return;
+    const { force } = updating;
     const tasks = updating.tasks.filter((task) => updating.chosen.includes(taskKey(task)));
     const targets = [...new Set(tasks.map((task) => task.address))];
     setUpdating(undefined);
@@ -149,7 +150,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       // Computers side by side; on each one the app first, because it brings the runner version.
       const done = await Promise.all(targets.map(async (target) => {
         const lines = [];
-        for (const task of tasks.filter((item) => item.address === target)) lines.push(...await perform(task));
+        for (const task of tasks.filter((item) => item.address === target)) lines.push(...await perform(task, force));
         void read(target);
         return lines;
       }));
@@ -347,7 +348,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
         <p className="helper">For Ubuntu 24.04 and 26.04. The release is verified on this computer, sent over SSH and installed with APT, as root or with sudo without a password. You can manage its runners from here with either one.</p>
       </div>
     </Dialog>}
-    {visible && updating && <Dialog size="sm" hasScrollingContent={updating.tasks.length > 6} modalHeading="Update" primaryButtonText="Update selected" secondaryButtonText="Cancel"
+    {visible && updating && <Dialog size="sm" danger={updating.force} hasScrollingContent={updating.tasks.length > 6} modalHeading="Update" primaryButtonText="Update selected" secondaryButtonText="Cancel"
       primaryButtonDisabled={!updating.chosen.length} onRequestClose={() => setUpdating(undefined)} onRequestSubmit={applyUpdates}>
       <div className="stack">
         <CheckboxGroup legendText="Choose what to update">
@@ -355,7 +356,9 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
             data-modal-primary-focus={index === 0 || undefined}
             onChange={(_, { checked }) => setUpdating({ ...updating, chosen: checked ? [...updating.chosen, taskKey(task)] : updating.chosen.filter((other) => other !== taskKey(task)) })} />)}
         </CheckboxGroup>
-        <p className="helper">Updating the app leaves its runners and their jobs running. A runner restarts to update; one that is running a job is left unchanged. Where both are chosen, the app goes first and the runners get the version it brings.</p>
+        <p className="helper">Updating the app leaves its runners and their jobs running. A runner restarts to update; one that is running a job is left unchanged unless you cancel its job below. Where both are chosen, the app goes first and the runners get the version it brings.</p>
+        {updating.tasks.some((task) => task.kind === 'runners') && <Checkbox id="update-force" labelText="Cancel any running job on these runners and update anyway"
+          checked={updating.force} onChange={(_, { checked }) => setUpdating({ ...updating, force: checked })} />}
         {updating.tasks.some((task) => !task.address) && <p className="helper">This computer asks for administrator authorization.</p>}
       </div>
     </Dialog>}
