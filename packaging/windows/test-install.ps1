@@ -38,14 +38,14 @@ function Test-DesktopWindow([string]$Directory) {
             throw 'Installed Desktop window did not open'
         }
         # Closing the window keeps the app in the notification area; opening it again shows the same one.
-        [void]$desktop.CloseMainWindow()
-        $deadline = [DateTime]::UtcNow.AddSeconds(15)
-        do {
-            Start-Sleep -Milliseconds 250
+        # The title appears before the page has loaded, so a slow computer can need a second try.
+        for ($try = 1; $try -le 6 -and !$desktop.HasExited -and $desktop.MainWindowHandle -ne 0; $try++) {
+            Write-Host "Close $try of window $($desktop.MainWindowHandle) '$($desktop.MainWindowTitle)': $($desktop.CloseMainWindow())"
+            Start-Sleep -Seconds 4
             $desktop.Refresh()
-        } while (!$desktop.HasExited -and $desktop.MainWindowHandle -ne 0 -and [DateTime]::UtcNow -lt $deadline)
+        }
         if ($desktop.HasExited) { throw 'Closing the window ended the Desktop' }
-        if ($desktop.MainWindowHandle -ne 0) { throw 'Closing the window did not hide it' }
+        if ($desktop.MainWindowHandle -ne 0) { throw "Closing the window left '$($desktop.MainWindowTitle)' open" }
         $second = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
         if (!$second.WaitForExit(15000)) {
             $second.Kill()
