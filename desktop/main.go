@@ -65,19 +65,27 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	if err != nil {
 		return nil, nil, err
 	}
+	var app *application.App
 	var window *application.WebviewWindow
 	var single *application.SingleInstanceOptions
-	if runtime.GOOS != "darwin" { // macOS itself opens the running app again
+	// macOS itself opens the running app again. The smoke build sets middleware and must run by itself.
+	if runtime.GOOS != "darwin" && middleware == nil {
+		exe, _ := os.Executable() // now: once an update replaces the file, Linux reports it as deleted
 		single = &application.SingleInstanceOptions{
-			UniqueID: "io.github.soykot360.GitHubRunnerManager",
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if window != nil {
-					show(window)
+			UniqueID:       "io.github.soykot360.GitHubRunnerManager",
+			AdditionalData: map[string]string{"version": buildinfo.Version},
+			OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
+				if window == nil {
+					return
+				}
+				show(window)
+				if version := second.AdditionalData["version"]; version != "" && version != buildinfo.Version {
+					offerRestart(app, window, exe, version)
 				}
 			},
 		}
 	}
-	app := application.New(application.Options{
+	app = application.New(application.Options{
 		Name: "GitHub Runner Manager",
 		Icon: icon,
 		Assets: application.AssetOptions{

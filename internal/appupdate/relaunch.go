@@ -2,6 +2,7 @@ package appupdate
 
 import (
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -14,6 +15,9 @@ import (
 const afterArg = "--after"
 
 func relaunchArgs() []string { return []string{afterArg, strconv.Itoa(os.Getpid())} }
+
+// Relaunch starts Desktop from exe; it opens once this process has ended.
+func Relaunch(exe string) error { return exec.Command(exe, relaunchArgs()...).Start() }
 
 // WaitForReplaced waits for the process named by the arguments of a relaunch.
 func WaitForReplaced(args []string) {

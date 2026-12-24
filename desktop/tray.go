@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"runtime"
 
+	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -42,6 +44,23 @@ func keepRunning(app *application.App, window *application.WebviewWindow) {
 		event.Cancel()
 		window.Hide()
 	})
+}
+
+// offerRestart asks before it switches to a version installed while this one kept
+// running, because quitting ends whatever is still going on in the window.
+func offerRestart(app *application.App, window *application.WebviewWindow, exe, version string) {
+	dialog := app.Dialog.Question().SetTitle("GitHub Runner Manager").AttachToWindow(window).
+		SetMessage("Version " + version + " is installed, but " + buildinfo.Version + " is still running. Restart now? Wait for anything in progress to finish first.")
+	dialog.AddButton("Yes").SetAsDefault().OnClick(func() {
+		if err := appupdate.Relaunch(exe); err != nil {
+			app.Dialog.Error().SetTitle("GitHub Runner Manager").AttachToWindow(window).
+				SetMessage("The new version did not start. Quit the app from its icon, then open it again.").Show()
+			return
+		}
+		app.Quit()
+	})
+	dialog.AddButton("No").SetAsCancel()
+	dialog.Show()
 }
 
 // fitScreen shrinks the first window to a screen smaller than its default size.
