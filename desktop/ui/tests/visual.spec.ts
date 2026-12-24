@@ -49,10 +49,13 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await token.focus();
     await expect(token).toBeFocused();
     await expect(dialog.getByText('Checking…')).toHaveCount(0);
-    // WebKit sometimes leaves the overlay or body a few pixels scrolled after the focus scroll; the content fits, so reset it.
-    await page.locator('.cds--modal.is-visible').evaluate((modal) => {
-      for (const el of [modal, ...modal.querySelectorAll<HTMLElement>('*')]) el.scrollTop = 0;
-    });
+    // WebKit can apply the focus scroll late, so reset it until it stays at the top.
+    await expect.poll(() => page.locator('.cds--modal.is-visible').evaluate(async (modal) => {
+      const elements = [modal, ...modal.querySelectorAll<HTMLElement>('*')];
+      for (const el of elements) el.scrollTop = 0;
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      return elements.every((el) => el.scrollTop === 0);
+    })).toBe(true);
   },
   updates: async (page) => {
     await openView(page, 'Application updates');
