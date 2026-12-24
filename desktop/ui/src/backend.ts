@@ -17,6 +17,7 @@ export type InventoryItem = {
   os?: string;
   status?: string;
   busy?: boolean;
+  version?: string;
   labels?: {name: string; type?: string}[];
 };
 export type RunnerDetails = {
@@ -72,7 +73,7 @@ export type LocalRunner = {
   problem?: string;
 };
 export type RemoveOptions = {unregister: boolean; delete_workspace: boolean; delete_user: boolean; force: boolean};
-export type Job = {id: number; name: string; status: string; conclusion?: string; workflow_name?: string; head_branch?: string; started_at?: string; html_url?: string};
+export type Job = {id: number; name: string; status: string; conclusion?: string; workflow_name?: string; head_branch?: string; started_at?: string; completed_at?: string; html_url?: string};
 
 export type Check = {name: string; ok: boolean; detail: string};
 export type Health = {

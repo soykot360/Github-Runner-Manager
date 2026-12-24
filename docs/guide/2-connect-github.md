@@ -64,6 +64,9 @@ expiry, then copy the token once.
 
 ![Connect GitHub account: browser, GitHub CLI session, personal access token or GitHub App](images/accounts-connect.png)
 
+**Check sign-ins** tests every saved account and shows in its row whether it still
+works; **Sign in again…** there renews one that doesn't.
+
 Each account's **Actions** menu has:
 
 | Action | What it does |

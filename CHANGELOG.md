@@ -1,26 +1,29 @@
 # Changelog
 
-## Unreleased
+## [0.1.1-beta.8] - 2026-12-25
 
 ### Added
 
 - **Computers** shows the app version, available updates and runners of every
   computer. **Update…** and **Update all…** update the apps and runners of one or all
-  of them in one step.
+  of them in one step. [#104](https://github.com/soykot360/Github-Runner-Manager/pull/104)
 - The runner list shows each runner's version and labels, and **Update all…** updates
   every outdated runner. Start, stop, restart and update for the selected runners are
-  buttons above the list, and **Stop…** is in each row.
+  buttons above the list, and **Stop…** is in each row. [#104](https://github.com/soykot360/Github-Runner-Manager/pull/104)
 - Change labels of, or remove, several runners at once, also in **Runners on GitHub**.
   Logs, recent jobs, start at boot, version change and rollback open from a runner's
-  menu in the list.
+  menu in the list. [#104](https://github.com/soykot360/Github-Runner-Manager/pull/104)
+- **Check sign-ins** in **Accounts** tests every account and offers **Sign in again…**
+  where one fails. **Runners on GitHub** shows runner versions, and recent jobs show
+  their branch, duration and a link to GitHub. [#104](https://github.com/soykot360/Github-Runner-Manager/pull/104)
 
 ### Fixed
 
 - The runner list says in plain words why a runner's status on GitHub is unknown, such as
-  an account that isn't an admin, an expired sign-in or no connection.
+  an account that isn't an admin, an expired sign-in or no connection. [#104](https://github.com/soykot360/Github-Runner-Manager/pull/104)
 - A computer whose GitHub Runner Manager is too old to be managed over SSH can be
   updated from the Desktop: **Check connection** and **Update app…** under
-  **Computers** offer it. It had to be updated there by hand.
+  **Computers** offer it. It had to be updated there by hand. [#103](https://github.com/soykot360/Github-Runner-Manager/pull/103)
 
 ## [0.1.1-beta.7] - 2026-12-24
 
@@ -197,3 +200,4 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.5]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.4...v0.1.1-beta.5
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
+[0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8

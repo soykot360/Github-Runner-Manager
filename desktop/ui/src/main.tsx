@@ -14,7 +14,7 @@ import { BrowserConnection } from './BrowserConnection';
 import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
-import { BatchDialog, BulkLabels, LocalRunners } from './Runners';
+import { BatchDialog, BulkLabels, knownReason, LocalRunners } from './Runners';
 import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
@@ -360,6 +360,22 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
+  // Whether each account's sign-in works: '' when it does, else why not. A changed account is unknown again.
+  const [checks, setChecks] = useState<Record<string, string>>({});
+  useEffect(() => setChecks({}), [profiles]);
+
+  async function checkAll() {
+    setBusy(true);
+    setError('');
+    setFailed(undefined);
+    setFeedback('');
+    setChecks({});
+    for (const { id } of profiles.filter((account) => !legacyAccount(account))) {
+      const problem = await api.verify(id).then(() => '', (failure) => message(failure) || 'Unknown error');
+      setChecks((known) => ({ ...known, [id]: problem }));
+    }
+    setBusy(false);
+  }
 
   function close() {
     if (busy || sessionLoading) return;
@@ -477,6 +493,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
         <Button size="md" renderIcon={Add} disabled={loading || busy || !available} onClick={() => setAction({kind: 'connect'})}>Connect GitHub account</Button>
         <Button size="md" kind="tertiary" onClick={addRunner}>Add runner with a token</Button>
         <Button size="md" kind="ghost" renderIcon={Renew} disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
+        {available && profiles.length > 0 && <Button size="md" kind="ghost" disabled={loading || busy} onClick={() => void checkAll()}>Check sign-ins</Button>}
         {(loading || busy) && <InlineLoading description="Updating account information…" />}
       </div>
       <ErrorNotice error={error} />
@@ -514,9 +531,11 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
                   <TableCell><div className="tags">
                     {legacy ? <Tag size="sm" type="red">Unsupported host</Tag> : account.id === current && <Tag size="sm" type="blue">Current</Tag>}
                     {account.default && <Tag size="sm" type="gray">Default</Tag>}
-                  </div></TableCell>
+                    {account.id in checks && <Tag size="sm" type={checks[account.id] ? 'red' : 'green'}>{checks[account.id] ? 'Sign-in failed' : 'Sign-in works'}</Tag>}
+                  </div>{checks[account.id] && <span className="cell-detail cell-detail--warning">{/expired or revoked/.test(checks[account.id]) ? 'It has expired or was revoked.' : knownReason(checks[account.id]) ?? checks[account.id]}</span>}</TableCell>
                   <TableCell className="actions-cell">
                     <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
+                      {checks[account.id] && <Button size="sm" kind="tertiary" disabled={busy} onClick={() => reconnect(account)}>Sign in again…</Button>}
                       {!legacy && <Button size="sm" kind="ghost" disabled={busy || account.id === current} onClick={() => { select(account.id); setFeedback(account.login + ' is now the current account.'); }}>Use</Button>}
                       <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="top-end" disabled={busy}>
                         {legacy ? <MenuItem label="Migration guide" onClick={() => void Browser.OpenURL(migrationGuide)} /> : <>
@@ -629,12 +648,15 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
 
 const columns = [
   { key: 'name', header: 'Runner' }, { key: 'os', header: 'OS' },
-  { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'labels', header: 'Labels' },
+  { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'version', header: 'Version' }, { key: 'labels', header: 'Labels' },
 ];
+
+// Columns the smallest window has no room for.
+const wideOnly: Record<string, string | undefined> = { os: 'os-cell', version: 'os-cell' };
 
 const row = (item: InventoryItem) => ({
   id: String(item.id), name: item.name ?? String(item.id), os: item.os ?? 'Unknown',
-  detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–',
+  detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–', version: item.version || 'Unknown',
   labels: (item.labels ?? []).map((label) => label.name).join(', '),
 });
 
@@ -787,14 +809,14 @@ function Inventory({ profile }: { profile: string }) {
                   <TableSelectAll {...getSelectionProps()} aria-label="Select all runners in the list" />
                   {headers.map((header) => {
                     const { key, ...props } = getHeaderProps({header});
-                    return <TableHeader key={key} {...props} className={header.key === 'os' ? 'os-cell' : undefined}>{header.header}</TableHeader>;
+                    return <TableHeader key={key} {...props} className={wideOnly[header.key]}>{header.header}</TableHeader>;
                   })}
                 </TableRow></TableHead>
                 <TableBody>
                   {visible.length === 0 && <TableRow><TableCell colSpan={headers.length + 1}>No runners match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
                     <TableSelectRow {...getSelectionProps({ row: record })} aria-label={'Select ' + (records.find((item) => String(item.id) === record.id)?.name ?? record.id)} />
-                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : cell.info.header === 'os' ? 'short-cell os-cell' : 'short-cell'}>
+                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : ['short-cell', wideOnly[cell.info.header]].filter(Boolean).join(' ')}>
                       {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
                         : cell.value}

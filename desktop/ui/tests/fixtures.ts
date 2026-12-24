@@ -20,6 +20,7 @@ const runners = Array.from({ length: 24 }, (_, index) => ({
   os: index % 2 ? 'Linux' : 'macOS',
   status: index % 4 ? 'online' : 'offline',
   busy: index % 5 === 0,
+  version: index % 3 ? '2.339.1' : '2.338.2',
   labels: [{ name: 'self-hosted' }, { name: index % 2 ? 'linux' : 'macos' }, { name: 'arm64' }],
 }));
 

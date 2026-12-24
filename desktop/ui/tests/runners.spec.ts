@@ -293,7 +293,7 @@ test('a runner page has its own address, history entry and logs on request', asy
   let reads = 0;
   await mockBackend(page, {
     RunnerLogs: () => { reads++; return 'listening for jobs'; },
-    RunnerJobs: () => [{ id: 1, name: 'build', workflow_name: 'CI', status: 'completed', conclusion: 'success' }],
+    RunnerJobs: () => [{ id: 1, name: 'build', workflow_name: 'CI', status: 'completed', conclusion: 'timed_out', head_branch: 'main', started_at: '2026-12-05T10:00:00Z', completed_at: '2026-12-05T10:02:05Z', html_url: 'https://github.com/octo/app/actions/runs/1/job/1' }],
   });
   await page.goto('/#local/linux-build-01');
   await expect(page.getByRole('heading', { level: 1, name: 'linux-build-01' })).toBeVisible();
@@ -303,7 +303,9 @@ test('a runner page has its own address, history entry and logs on request', asy
   await page.getByRole('button', { name: 'Read logs' }).click();
   await expect(page.getByText('listening for jobs')).toBeVisible();
   await page.getByRole('tab', { name: 'Jobs' }).click();
-  await expect(page.getByRole('table', { name: 'Recent jobs' })).toContainText('CI · build');
+  await expect(page.getByRole('table', { name: 'Recent jobs' })).toContainText('CI · buildmaintimed out');
+  await expect(page.getByRole('table', { name: 'Recent jobs' })).toContainText('Took 2 min 5 s');
+  await expect(page.getByRole('button', { name: 'CI · build' })).toBeVisible();
   await page.getByRole('link', { name: 'Runners', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
   await page.goBack();

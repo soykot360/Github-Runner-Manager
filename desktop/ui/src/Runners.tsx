@@ -501,6 +501,13 @@ function LogsView({ name }: { name: string }) {
   </>;
 }
 
+const jobName = (job: Job) => (job.workflow_name ? job.workflow_name + ' · ' : '') + job.name;
+function took({ started_at, completed_at }: Job) {
+  const seconds = Math.round((Date.parse(completed_at ?? '') - Date.parse(started_at ?? '')) / 1000);
+  if (!(seconds >= 0)) return ''; // still running, or skipped
+  return 'Took ' + (seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min`);
+}
+
 function JobsView({ runner, account }: { runner: LocalRunner; account: string }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState('');
@@ -513,8 +520,11 @@ function JobsView({ runner, account }: { runner: LocalRunner; account: string })
     <ErrorNotice error={error} title="Couldn’t read jobs" />
     {jobs && (jobs.length ? <Table size="sm" aria-label="Recent jobs"><TableHead><TableRow>
       <TableHeader>Job</TableHeader><TableHeader>Result</TableHeader><TableHeader>Started</TableHeader></TableRow></TableHead>
-      <TableBody>{jobs.map((job) => <TableRow key={job.id}><TableCell>{job.workflow_name ? job.workflow_name + ' · ' : ''}{job.name}</TableCell>
-        <TableCell>{job.conclusion || job.status}</TableCell><TableCell>{job.started_at ? new Date(job.started_at).toLocaleString() : '–'}</TableCell></TableRow>)}</TableBody>
+      <TableBody>{jobs.map((job) => <TableRow key={job.id}><TableCell>{job.html_url?.startsWith('https://github.com/')
+          ? <button type="button" className="link-button" title="Open on GitHub" onClick={() => void Browser.OpenURL(job.html_url!)}>{jobName(job)}</button> : jobName(job)}
+          {job.head_branch && <span className="cell-detail">{job.head_branch}</span>}</TableCell>
+        <TableCell>{(job.conclusion || job.status).replaceAll('_', ' ')}</TableCell>
+        <TableCell>{job.started_at ? new Date(job.started_at).toLocaleString() : '–'}{took(job) && <span className="cell-detail">{took(job)}</span>}</TableCell></TableRow>)}</TableBody>
     </Table> : <p>No jobs ran on this runner in the latest workflow runs of {target.name}.</p>)}
   </>;
 }
@@ -711,7 +721,8 @@ const githubReasons: [RegExp, string][] = [
   [/organization must approve/, 'The organization has not approved the chosen account’s token yet. Ask one of its owners.'],
   [/dial tcp|no such host|deadline exceeded|timeout|connection re/i, 'GitHub could not be reached. Check this computer’s internet connection.'],
 ];
-const githubReason = (problem: string) => githubReasons.find(([match]) => match.test(problem))?.[1] ?? `Its status on GitHub could not be read. ${problem}`;
+export const knownReason = (problem: string) => githubReasons.find(([match]) => match.test(problem))?.[1];
+const githubReason = (problem: string) => knownReason(problem) ?? `Its status on GitHub could not be read. ${problem}`;
 function statusOf(runner: LocalRunner): RunnerState {
   const hidden = hiddenFromAccount(runner);
   const { record, service, github } = runner;

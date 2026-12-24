@@ -66,6 +66,11 @@ const screens: Record<string, Screen> = {
     await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
   } },
   'accounts': { open: accounts },
+  'accounts-checked': { overrides: { VerifyAccount: ([id]) => { if (!String(id).endsWith('1')) throw new Error('GitHub API HTTP 401: credential is invalid, expired or revoked'); return { login: 'octo-operator', id: 1 }; } }, open: async (page) => {
+    await accounts(page);
+    await page.getByRole('button', { name: 'Check sign-ins' }).click();
+    await expect(page.getByText('Sign-in failed')).toBeVisible();
+  } },
   'accounts-empty': { overrides: { Accounts: () => [] }, open: accounts },
   'accounts-legacy': { overrides: { Accounts: (args) => [...(fixtures.Accounts(args) as object[]), legacyAccount] }, open: accounts },
   'accounts-storage-error': { overrides: { Accounts: () => { throw new Error('OS vault could not read credential; check that the user vault is available and unlocked'); } }, open: accounts },
