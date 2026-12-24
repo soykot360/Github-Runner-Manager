@@ -1,3 +1,35 @@
+## GitHub Runner Manager 0.1.1-beta.7
+
+This small prerelease updates the desktop framework and fixes a keyboard problem.
+
+- **Wails 3.2.0.** The framework that draws the Desktop window is updated. On
+  macOS 26 it fixes windows that could stay blank or show old content. [#100](https://github.com/soykot360/Github-Runner-Manager/pull/100)
+- **Keyboard.** **Check again** in **Add runner** keeps the focus in the dialog.
+  [#101](https://github.com/soykot360/Github-Runner-Manager/pull/101)
+
+On Ubuntu, updating from beta.6 updates the desktop app and the `ghrunner`
+command together when both are installed. If **Application updates** finds nothing
+in beta.5 or earlier, choose **Beta and other prereleases** there.
+
+See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.6...v0.1.1-beta.7](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7).
+
 ## GitHub Runner Manager 0.1.1-beta.6
 
 This prerelease fixes problems with changing and adding runners.

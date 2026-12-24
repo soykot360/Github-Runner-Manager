@@ -14,7 +14,7 @@
     "@carbon/react": "1.123.0",
     "@ibm/plex-mono": "2.5.0",
     "@ibm/plex-sans": "2.0.0",
-    "@wailsio/runtime": "3.1.0",
+    "@wailsio/runtime": "3.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-is": "19.3.1"
