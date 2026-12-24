@@ -1,3 +1,42 @@
+## GitHub Runner Manager 0.1.1-beta.5
+
+This prerelease redesigns the Desktop to be easier to use and understand.
+
+- **One status, one next step.** Each runner shows one status, such as Ready,
+  Running a job or Stopped, and the next action as a button. Everything else is
+  on the runner's page: Overview, Jobs, Logs and Settings. [#96](https://github.com/soykot360/Github-Runner-Manager/pull/96)
+- **Add a runner in two steps.** Choose where it runs jobs, check what setup
+  will do, and set it up. Labels, user, folders, Docker and network are optional
+  pages. [#96](https://github.com/soykot360/Github-Runner-Manager/pull/96)
+- **Jobs at the same time.** Choose in a runner's **Settings** how many jobs it
+  takes at once; the app adds or removes copies of it. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+- **Runner updates.** Runners older than the version this app installs show
+  **Update available** and an **Update runner…** button. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+- **Computers.** Adding one opens a dialog with the SSH address and a name.
+  [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+
+**Operations** is now called **Health and backup**. Start at boot, the runner
+version, recent jobs and logs moved from the list's menu to the runner's page.
+
+See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
+
+Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
+ARM64);
+Fedora 45 Desktop and CLI RPMs (x64, ARM64); macOS 26 Desktop DMGs and CLI
+tarballs (Apple Silicon, Intel); Windows Desktop installers (x64,
+ARM64) that include the CLI, and portable Windows x64 and ARM64 archives. Each release
+has SHA-256 checksums, CycloneDX SBOMs per platform, a signed manifest and
+keyless build provenance; see
+[installation and verification](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+
+Native trust limits: macOS bundles are ad-hoc signed and not notarized, and
+Windows packages have no publicly trusted Authenticode signature. Verify the
+download with the published SHA-256 checksums and `gh attestation verify`,
+then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
+Keep Gatekeeper and SmartScreen on. This is a prerelease.
+
+Compare: [v0.1.1-beta.4...v0.1.1-beta.5](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.4...v0.1.1-beta.5).
+
 ## GitHub Runner Manager 0.1.1-beta.4
 
 This prerelease makes it easier to add your other computers.
