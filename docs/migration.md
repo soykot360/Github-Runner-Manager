@@ -37,7 +37,7 @@ ghrunner fleet export > fleet.json            # runner settings, under their ori
 ```
 
 The Desktop makes the two backups under **Accounts → Local account data** and
-**Operations → Backup**; fleet files are in the CLI only.
+**Health and backup → Backup**; fleet files are in the CLI only.
 
 ### Clean up safely
 
@@ -59,7 +59,7 @@ its data is untouched by this one.
 
 ## From runners set up by hand
 
-`ghrunner runner adopt /path/to/actions-runner` (or **Operations → Adopt a
+`ghrunner runner adopt /path/to/actions-runner` (or **Health and backup → Adopt a
 runner** in the Desktop) takes over a runner configured with `config.sh` or
 `config.cmd`. It keeps the GitHub registration, labels, group and history,
 installs a managed copy for a dedicated restricted account, removes the old

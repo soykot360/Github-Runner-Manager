@@ -28,13 +28,13 @@ time,runner,target,service_running,github_status,busy,problem
 
 Add `--github` (with a saved account) to fill in `github_status` and `busy`.
 
-**Desktop:** **Operations → Health** shows the chosen computer (memory, load, disks,
+**Desktop:** **Health and backup → Health** shows the chosen computer (memory, load, disks,
 alerts) with **Refresh**, **Preflight** with **Run preflight**, and **Runner
 libraries** with **Check runner libraries**. **Accounts** has, per account, **Verify
 identity**. **About → Check for updates** checks the
 version.
 
-![Operations → Health](images/operations.png)
+![Health and backup → Health](images/operations.png)
 
 ## Watch it automatically
 

@@ -21,9 +21,49 @@
   color-scheme: dark;
 }
 
-// Inline theme for the always-dark application header (Carbon <Theme theme="g100">).
-.cds--g100 {
-  @include carbon.theme(carbon.$g100);
+// Softer than Carbon's square default: one radius for controls, one for the surfaces around them.
+:root {
+  --radius-control: 0.375rem;
+  --radius-surface: 0.625rem;
+}
+
+.cds--btn, .cds--menu-button__trigger, .cds--search-input, .cds--inline-notification, .choice {
+  border-radius: var(--radius-control);
+}
+
+.cds--text-input, .cds--select-input, .cds--list-box, .cds--number input[type='number'], .cds--number input[type='text'] {
+  border: 1px solid carbon.$border-strong-01;
+  border-radius: var(--radius-control);
+}
+
+.cds--modal-container, .workspace .cds--data-table-container, .cds--menu {
+  overflow: hidden;
+  border-radius: var(--radius-surface);
+}
+
+.cds--menu {
+  overflow-y: auto;
+}
+
+// Dialog buttons sit at the end at their natural size, instead of filling the whole footer.
+.cds--modal-container .cds--modal-footer {
+  display: flex;
+  block-size: auto;
+  justify-content: flex-end;
+  gap: carbon.$spacing-03;
+  padding: carbon.$spacing-05;
+}
+
+.cds--modal-container .cds--modal-footer.cds--modal-footer .cds--btn.cds--btn {
+  flex: 0 1 auto;
+  align-items: center;
+  inline-size: auto;
+  min-inline-size: 7rem;
+  max-inline-size: none;
+  min-block-size: 2.5rem;
+  block-size: auto;
+  padding-block: carbon.$spacing-03;
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -117,7 +157,11 @@ code {
   text-overflow: ellipsis;
 }
 
-.account-switcher.cds--select--inline .cds--label {
+.account-switcher .cds--select--inline .cds--select-input {
+  border-block-end: 1px solid carbon.$border-strong-01;
+}
+
+.account-switcher .cds--select--inline .cds--label {
   color: carbon.$text-secondary;
   white-space: nowrap;
 }
@@ -125,7 +169,7 @@ code {
 .release-channel {
   display: block;
   margin-block-start: auto;
-  padding: carbon.$spacing-05 carbon.$spacing-05 0;
+  padding: carbon.$spacing-05 carbon.$spacing-04 0;
   color: carbon.$text-secondary;
   overflow-wrap: anywhere;
 
@@ -137,7 +181,7 @@ code {
   grid-area: nav;
   flex-direction: column;
   overflow-y: auto;
-  padding-block: carbon.$spacing-04 carbon.$spacing-05;
+  padding: carbon.$spacing-04 carbon.$spacing-03 carbon.$spacing-05;
   border-inline-end: 1px solid carbon.$border-subtle-01;
   background-color: carbon.$layer-01;
 }
@@ -148,7 +192,7 @@ code {
 
 .nav-group__label {
   display: block;
-  padding: carbon.$spacing-03 carbon.$spacing-05;
+  padding: carbon.$spacing-03 carbon.$spacing-04;
   color: carbon.$text-secondary;
 
   @include carbon.type-style('label-01');
@@ -160,9 +204,9 @@ code {
   gap: carbon.$spacing-04;
   min-block-size: 2.5rem;
   inline-size: 100%;
-  padding-inline: carbon.$spacing-05;
+  padding-inline: carbon.$spacing-04;
   border: 0;
-  border-inline-start: 3px solid transparent;
+  border-radius: var(--radius-control);
   background: transparent;
   color: carbon.$text-secondary;
   cursor: pointer;
@@ -182,7 +226,6 @@ code {
 }
 
 .navigation button[aria-current='page'] {
-  border-inline-start-color: carbon.$border-interactive;
   background-color: carbon.$layer-selected-01;
   color: carbon.$text-primary;
   font-weight: 600;
@@ -351,6 +394,7 @@ code {
 .workspace .cds--data-table-container {
   inline-size: 100%;
   min-inline-size: 0;
+  border: 1px solid carbon.$border-subtle;
 }
 
 // anywhere (not break-word) lets long names shrink a column, so the actions column stays inside the window.
@@ -561,9 +605,10 @@ code {
   @include carbon.type-style('code-01');
 }
 
-// Operations: one column of controls with even spacing.
+// One column of controls with even spacing, no wider than is easy to read.
 .ops-panel {
   display: grid;
+  max-inline-size: 48rem;
   gap: carbon.$spacing-05;
   min-inline-size: 0;
   padding-block: carbon.$spacing-05;
@@ -697,4 +742,22 @@ code {
   .workspace .cds--data-table td.cds--table-column-checkbox + td {
     min-inline-size: 8rem;
   }
+}
+
+// The status leads the page of a runner.
+.workspace .cds--data-table td.status-cell {
+  inline-size: 30%;
+  min-inline-size: 9rem;
+}
+
+.runner-status, .helper, .ops-panel p, .cds--modal-content p:not([class*='cds--']) {
+  @include carbon.type-style('body-01');
+}
+
+.workspace .cds--tab-content {
+  padding-inline: 0;
+}
+
+.workspace h2.section-heading + .details-list {
+  margin-block-start: carbon.$spacing-05;
 }

@@ -42,7 +42,7 @@ requests before closing them.
 
 Merge the release notes (`docs/release-notes.md`) and the changelog entry first.
 Then dispatch **CI** on `production` with an exact `release_version` such as
-`0.1.1-beta.4`. Wait for all native packaging, smoke and security jobs and
+`0.1.1-beta.5`. Wait for all native packaging, smoke and security jobs and
 CodeQL on that same commit. The repository no longer runs live acceptance, so
 the release script refuses stable versions until an acceptance workflow and
 stable release notes are available.

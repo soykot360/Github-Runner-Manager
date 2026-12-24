@@ -187,7 +187,7 @@ export function RunnerSettings({ runner, all, profile, onChanged }: { runner: Lo
   });
   return <section className="ops-panel" aria-label="Settings">
     <ConcurrentJobs runner={runner} all={all} profile={profile} onChanged={onChanged} />
-    <h2 className="section-heading">Reconfigure in place</h2>
+    <h2 className="section-heading">Labels and access</h2>
     <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
     {current.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}
     <Checkbox id="life-boot" labelText="Start when the computer starts" checked={boot} disabled={current.jit} onChange={(_, { checked }) => setBoot(checked)} />
@@ -205,8 +205,9 @@ export function RunnerSettings({ runner, all, profile, onChanged }: { runner: Lo
       </div>)}
       <div><Button kind="tertiary" size="sm" onClick={() => setFolders([...folders, { path: '', access: 'read' }])}>Add folder</Button></div>
     </fieldset>
-    <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim())} onClick={reconfigure}>Reconfigure</Button>
+    <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim())} onClick={reconfigure}>Save changes</Button>
     <h2 className="section-heading">Clone</h2>
+    <p>Sets up another runner with these settings under a name of your choice.</p>
     <TextInput id="life-clone" labelText="New runner name" value={cloneName} onChange={(event) => setCloneName(event.target.value.trim())} />
     <TextInput id="life-clone-user" labelText="Run the clone as this user (optional)" helperText="Leave empty to follow the source runner’s user choice."
       value={cloneUser} onChange={(event) => setCloneUser(event.target.value)} />

@@ -40,10 +40,9 @@ over SSH, such as a laptop or a server without a screen.
 
 1. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
    nothing. Ports, keys and jump hosts come from your SSH configuration.
-2. In the Desktop open **Computers**, enter the address (`laptop`,
-   `user@host` or `ssh://user@host:2222`) and, if you like, a name, then choose
-   **Add computer**. Or
-   choose **Import from SSH configuration…** and pick from the computers named
+2. In the Desktop open **Computers** and choose **Add computer**. Enter the
+   address (`laptop`, `user@host` or `ssh://user@host:2222`) and, if you like, a
+   name, then choose **Add**. Or choose **Import from SSH configuration…** and pick from the computers named
    in `~/.ssh/config`. Only their names are read, never your keys.
 3. If the computer does not have GitHub Runner Manager yet, the Desktop offers
    to install it: the command-line tool for a server, or the desktop app. This
@@ -51,13 +50,13 @@ over SSH, such as a laptop or a server without a screen.
    The release is verified on this computer, sent over SSH, checked again there
    and installed with APT, in the same version as here. On Fedora and macOS,
    install it there yourself first; the CLI is enough. After an import, use
-   **Check connection** to be offered the installation.
-4. Choose it in the bar at the top. **Runners** and **Operations** now act on
-   it: add, start, stop, update, repair, remove, logs, health and backups.
+   **Actions → Check connection** to be offered the installation.
+4. Choose **Use**, or choose it in the bar at the top. **Runners** and **Health
+   and backup** now act on it: add, start, stop, update, repair, remove, logs, health and backups.
 
-![Computers: add by SSH address, import, and the actions of each computer](images/computers.png)
+![Computers: add, import, and choose the computer to manage](images/computers.png)
 
-The name is optional, and **Rename…** in the list changes it. It is shown only
+The name is optional, and **Actions → Rename…** changes it. It is shown only
 in this app; the connection keeps using the address.
 
 Changing runners there needs root, or an account that can run `sudo` without a
@@ -72,8 +71,8 @@ USER ALL=(root) NOPASSWD: /usr/bin/ghrunner helper --socket *, /usr/bin/ghrunner
 Your GitHub accounts stay on this computer. Adding or removing a runner sends
 the other computer one registration or removal token, valid for an hour.
 
-To update the app there, open **Computers** and choose **Update app…**: it finds
-the newest release on the channel you chose here, verifies it on that computer
+To update the app there, open **Computers** and choose **Actions → Update app…**: it
+finds the newest release on the channel you chose here, verifies it on that computer
 and installs it, together with the desktop app if a Linux computer has both.
 
 | Message | What to do |
@@ -84,6 +83,22 @@ and installs it, together with the desktop app if a Linux computer has both.
 | **is too old** | Update it there once; later updates work from here |
 | **needs administrator rights on that computer** | Connect as root or allow `sudo` as above |
 
+## Runner status
+
+Each runner in **Runners** has one status, from its service and from GitHub:
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| **Ready** | Connected and waiting for jobs | Nothing |
+| **Running a job** | Busy | Stopping, restarting or repairing it now cancels the job, so the app asks first |
+| **Running** | The service runs, but GitHub's side is unknown | Choose an account that can manage its repository or organization |
+| **Stopped** | Takes no jobs | **Start…** |
+| **Not connected** | The service runs, but GitHub reports it offline | See [diagnostics](5-diagnostics.md) |
+| **Just in time** | Gets a new registration for each job | Serve jobs with `ghrunner runner jit NAME` |
+| **Service missing** | Registered, but its service is gone | **Repair…** |
+| **Not set up** | Setup did not finish | **Finish setup…**, or remove it |
+| **Needs attention** | Something else is wrong; the reason is below the status | Follow the reason shown |
+
 ## Runner details
 
 Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**),
@@ -91,16 +106,12 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 
 | Tab | Shows |
 | --- | --- |
-| **Overview** | Target, service, GitHub status and ID, labels, runner version, persistent or ephemeral |
-| **Recent jobs** | Jobs it ran recently in its repository (repository runners only) |
+| **Overview** | Target, service, GitHub status and ID, labels, runner version; under **Access and security** the runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
+| **Jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
-| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [reconfigure in place](#change-settings-in-place) and clone |
-| **Lifecycle** | The last setup or repair, step by step; start at boot, repair, runner version, removal |
+| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels and access](#change-settings-in-place), clone; **Maintenance**: start at boot, repair, runner version and the last setup step by step; removal |
 
 ![Runner details: overview](images/runner-details.png)
-
-![Runner details: access and security controls](images/runner-details-access.png)
 
 CLI equivalents:
 
@@ -164,7 +175,7 @@ ghrunner runner reconfigure NAME --start-at-boot=false
 ghrunner runner reconfigure NAME --group builders            # organization runners
 ```
 
-Desktop: open the runner, then **Settings → Reconfigure in place**.
+Desktop: open the runner, then **Settings → Labels and access**.
 
 The runner user, work folder, profile and registration can't change in place.
 Make a new runner with them instead, then remove the old one:
@@ -219,7 +230,7 @@ available** in the list and on its page; choose **Update runner…** there, or
 select several and use **Change selected → Update runner…**. A runner can also
 update itself; without a chosen account the app can't see that, so check its
 version on GitHub first: the offered version could then be the older one. To pick another version, use
-**Change runner version…** in the runner's menu; **Roll back to …**
+**Change runner version…** in the runner's **Settings**; **Roll back to …**
 appears there after an update.
 
 ## Repair

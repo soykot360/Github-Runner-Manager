@@ -17,19 +17,20 @@ async function twoComputers(page: import('@playwright/test').Page, calls: Call[]
   });
 }
 
-test('a computer is added after it answers, and Runners and Operations then act on it', async ({ page }) => {
+test('a computer is added after it answers, and Runners and Health and backup then act on it', async ({ page }) => {
   const calls: Call[] = [];
   await twoComputers(page, calls);
   await page.goto('/');
   await expect(page.getByLabel('Computer', { exact: true })).toHaveCount(0); // nothing extra until there is a choice
   await openView(page, 'Computers');
+  await page.getByRole('button', { name: 'Add computer' }).click();
   const address = page.getByRole('textbox', { name: 'SSH address' });
   await address.fill('offline');
-  await page.getByRole('button', { name: 'Add computer' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText('run ssh offline once')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'offline' })).toHaveCount(0);
   await address.fill('laptop');
-  await page.getByRole('button', { name: 'Add computer' }).click();
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Added laptop. It runs GitHub Runner Manager 0.9.0.')).toBeVisible();
 
   const picker = page.getByLabel('Computer', { exact: true });
@@ -47,7 +48,7 @@ test('a computer is added after it answers, and Runners and Operations then act 
   await dialog.getByRole('button', { name: 'Restart service' }).click();
   await expect.poll(() => calls.filter(([, method]) => method === 'ControlRunner')).toEqual([['laptop', 'ControlRunner', ['laptop-runner', 'restart', true]]]);
 
-  await openView(page, 'Operations');
+  await openView(page, 'Health and backup');
   await expect.poll(() => calls.some(([computer, method]) => computer === 'laptop' && method === 'HostHealth')).toBe(true);
 
   // The list of computers survives a restart; the app always starts on this computer.
@@ -70,7 +71,8 @@ test('switching computers leaves the page of a runner, and removing the current 
   await expect(page.getByRole('heading', { level: 1, name: 'Runners' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'laptop-runner', exact: true })).toBeVisible();
   await openView(page, 'Computers');
-  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Remove from list' }).click();
+  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from list' }).click();
   await expect(page.getByText('Removed laptop from the list. Nothing changed on it.')).toBeVisible();
   await expect(picker).toHaveValue('');
   await openView(page, 'Runners');
@@ -90,7 +92,8 @@ test('the app on another computer is updated after review', async ({ page }) => 
   } });
   await page.goto('/');
   await openView(page, 'Computers');
-  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Update app…' }).click();
+  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Update app…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Update the app on laptop' });
   await expect(dialog).toContainText('0.9.1 over 0.9.0');
   expect(calls).toHaveLength(1);
@@ -126,9 +129,13 @@ test('the list keeps an edit made while a computer is being added, and an update
   } });
   await page.goto('/');
   await openView(page, 'Computers');
-  await page.getByLabel('SSH address').fill('new');
   await page.getByRole('button', { name: 'Add computer' }).click();
-  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Remove from list' }).click();
+  await page.getByLabel('SSH address').fill('new');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('dialog').getByText('Connecting to new…')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue in background' }).click();
+  await page.getByRole('group', { name: 'Actions for laptop' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from list' }).click();
   await openView(page, 'Accounts');
   release();
   await openView(page, 'Computers');
@@ -145,7 +152,8 @@ test('a computer gets a name of its own, while calls keep using its address', as
   const picker = page.getByLabel('Computer', { exact: true });
   await picker.selectOption('root@10.0.0.5');
   const rename = async (from: string, to: string) => {
-    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Rename…' }).click();
+    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
     await page.getByRole('dialog', { name: 'Rename ' + from }).getByLabel('Name').fill(to);
   };
   await rename('root@10.0.0.5', 'Laptop');
@@ -157,9 +165,11 @@ test('a computer gets a name of its own, while calls keep using its address', as
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('cell', { name: 'Build server Current root@10.0.0.5' })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Add computer' }).click();
   await page.getByLabel('SSH address').fill('build server');
   await expect(page.getByText('Another computer already uses this name.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add computer' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancel' }).click();
 
   await openView(page, 'Runners');
   await expect(page.getByRole('heading', { name: 'Runners on Build server' })).toBeVisible();
@@ -176,7 +186,8 @@ test('a computer gets a name of its own, while calls keep using its address', as
   await expect(picker.locator('option:checked')).toHaveText('root@10.0.0.5');
   await rename('laptop', 'Work');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByRole('group', { name: 'Actions for Work' }).getByRole('button', { name: 'Remove from list' }).click();
+  await page.getByRole('group', { name: 'Actions for Work' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from list' }).click();
   await expect(page.getByText('Removed Work from the list.')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('grm.computer-names'))).toBe('{}');
 });
@@ -186,7 +197,8 @@ test('a computer is added with its address and a name', async ({ page }) => {
   await twoComputers(page, []);
   await page.goto('/');
   await openView(page, 'Computers');
-  const [address, name, add] = [page.getByLabel('SSH address'), page.getByLabel('Name (optional)'), page.getByRole('button', { name: 'Add computer' })];
+  const [address, name, add] = [page.getByLabel('SSH address'), page.getByLabel('Name (optional)'), page.getByRole('button', { name: 'Add', exact: true })];
+  await page.getByRole('button', { name: 'Add computer' }).click();
   await address.fill('offline');
   await name.fill('LAPTOP');
   await expect(page.getByText('Another computer already uses this name.')).toBeVisible();
@@ -200,7 +212,7 @@ test('a computer is added with its address and a name', async ({ page }) => {
   await add.click();
   await expect(page.getByText('Added Build server. It runs GitHub Runner Manager 0.9.0.')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Build server root@10.0.0.5' })).toBeVisible();
-  await expect(name).toHaveValue('');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('Computer', { exact: true }).locator('option')).toHaveText(['This computer', 'laptop', 'Build server']);
 });
@@ -236,7 +248,8 @@ test('Back after swapping names never opens a runner of the wrong computer', asy
   const picker = page.getByLabel('Computer', { exact: true });
   const rename = async (from: string, to: string) => {
     await openView(page, 'Computers');
-    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Rename…' }).click();
+    await page.getByRole('group', { name: 'Actions for ' + from }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
     await page.getByRole('dialog').getByLabel('Name').fill(to);
     await page.getByRole('button', { name: 'Save' }).click();
   };
@@ -261,22 +274,27 @@ test('a computer without the app gets it from here, as the command-line tool or 
   });
   await page.goto('/');
   await openView(page, 'Computers');
+  // The address typed before is still there for another try.
+  const add = async () => {
+    await page.getByRole('button', { name: 'Add computer' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  };
+  await page.getByRole('button', { name: 'Add computer' }).click();
   await page.getByLabel('SSH address').fill('root@10.0.0.9');
-  const add = page.getByRole('button', { name: 'Add computer' });
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Install GitHub Runner Manager on root@10.0.0.9' });
-  await add.click();
   await axe(page, 'install the app');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(installs).toEqual([]);
   await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toHaveCount(0);
 
-  await add.click();
+  await add();
   await dialog.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page.getByText('needs root, or an account')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toHaveCount(0);
 
   failure = '';
-  await add.click();
+  await add();
   await dialog.getByText('Desktop app, for computers with a screen').click();
   await dialog.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page.getByText('Installed GitHub Runner Manager 0.9.0 on root@10.0.0.9 and added it.')).toBeVisible();

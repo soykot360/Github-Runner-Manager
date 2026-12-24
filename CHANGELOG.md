@@ -2,13 +2,32 @@
 
 ## Unreleased
 
+## [0.1.1-beta.5] - 2026-12-24
+
+### Added
+
 - Show **Update available** on runners older than the version this app installs,
-  with an **Update runner…** button in the list and on the runner's page.
-- Choose how many **jobs at the same time** a runner takes in its **Settings**: the
-  app adds or removes copies of it. Copies of a runner with a long name now get a
-  user each instead of the same cut name.
-- Give another computer a name while adding it by its SSH address.
-- Bring the documentation and its pictures up to date with the current app.
+  with an **Update runner…** button in the list and on the runner's page. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+- Choose how many **jobs at the same time** a runner takes in its **Settings**:
+  the app adds or removes copies of it. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+- Give another computer a name while adding it by its SSH address. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
+
+### Changed
+
+- Redesign the desktop app to be easier to use. [#96](https://github.com/soykot360/Github-Runner-Manager/pull/96)
+  - **Runners** shows one status per runner (Ready, Running a job, Stopped,
+    Needs attention…) and the next action as a button.
+  - **Add runner** takes two steps, with the recommended settings filled in;
+    labels, user, folders, Docker and network are optional pages.
+  - A runner's page has four tabs: Overview, Jobs, Logs and Settings.
+  - **Computers** starts with the list; adding one opens a dialog.
+  - **Operations** is now **Health and backup**, and the look is lighter.
+- Bring the documentation and its pictures up to date. [#94](https://github.com/soykot360/Github-Runner-Manager/pull/94)
+
+### Fixed
+
+- Copies of a runner with a long name get a user each instead of the same
+  shortened one. [#95](https://github.com/soykot360/Github-Runner-Manager/pull/95)
 
 ## [0.1.1-beta.4] - 2026-12-24
 
@@ -124,3 +143,4 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.1...v0.1.1-beta.2
 [0.1.1-beta.3]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.2...v0.1.1-beta.3
 [0.1.1-beta.4]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.3...v0.1.1-beta.4
+[0.1.1-beta.5]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.4...v0.1.1-beta.5

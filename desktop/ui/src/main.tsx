@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
-  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag, TextInput, Theme,
+  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag, TextInput,
 } from '@carbon/react';
 import { Add, Cloud, Dashboard, ListBoxes, Renew, ServerProxy, UserMultiple } from '@carbon/icons-react';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
@@ -21,22 +21,22 @@ import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, mig
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
 import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
 
-// The navigation is grouped by where a change lands: the chosen computer, GitHub, or the app itself.
+// Everyday places first, then what is set up once.
 const items = [
-  { id: 'local', group: 'Computer', title: 'Runners', icon: ListBoxes,
-    description: 'Runner services installed on this computer: their state, permissions and lifecycle.' },
-  { id: 'operations', group: 'Computer', title: 'Operations', icon: Dashboard,
-    description: 'Health, adopting a runner set up by hand, and runner state backups.' },
-  { id: 'runners', group: 'GitHub', title: 'Runners on GitHub', icon: Cloud,
-    description: 'Runners registered to a repository or organization, as GitHub reports them.' },
+  { id: 'local', group: 'Manage', title: 'Runners', icon: ListBoxes,
+    description: 'Runners installed on this computer. Open one to see its jobs, logs and settings.' },
+  { id: 'computers', group: 'Manage', title: 'Computers', icon: ServerProxy,
+    description: 'Manage the runners of your other computers from here, over SSH.' },
+  { id: 'runners', group: 'Manage', title: 'Runners on GitHub', icon: Cloud,
+    description: 'Every runner of a repository or organization, on any computer, as GitHub reports it.' },
   { id: 'accounts', group: 'Settings', title: 'Accounts', icon: UserMultiple,
-    description: 'GitHub credentials this app may use. Tokens and keys stay in the operating system vault.' },
-  { id: 'computers', group: 'Settings', title: 'Computers', icon: ServerProxy,
-    description: 'Other computers whose runners you manage from here, over SSH.' },
+    description: 'GitHub accounts this app may use. Tokens and keys stay in the operating system vault.' },
+  { id: 'operations', group: 'Settings', title: 'Health and backup', icon: Dashboard,
+    description: 'Check this computer, take over a runner set up by hand, and back up the runner setup.' },
   { id: 'updates', group: 'Settings', title: 'Application updates', icon: Renew,
     description: 'Signed releases of this application.' },
 ] as const;
-const groups = ['Computer', 'GitHub', 'Settings'] as const;
+const groups = ['Manage', 'Settings'] as const;
 
 // #view, or #local/NAME for one runner's page.
 function viewFromHash(): View {
@@ -190,7 +190,7 @@ function App() {
   const addWithToken = () => showAddRunner('token');
   return (
     <div className="shell">
-      <Theme theme="g100" as="header" className="topbar">
+      <header className="topbar">
         <span className="app-brand"><img src="/grm.svg" width="24" height="24" alt="" />GitHub Runner Manager</span>
         <div className="topbar-actions">
           {computers.length > 0 && <Select id="computer" className="account-switcher" size="sm" inline labelText="Computer" value={computer} disabled={changing}
@@ -211,7 +211,7 @@ function App() {
           </MenuButton>
           <Button kind="ghost" size="sm" onClick={() => setAbout(true)}>About</Button>
         </div>
-      </Theme>
+      </header>
       {about && <Dialog passiveModal size="sm" modalHeading="GitHub Runner Manager" onRequestClose={() => setAbout(false)}>
         <div className="stack">
           <div className="app-brand"><img src="/grm.svg" width="48" height="48" alt="" />
@@ -223,7 +223,7 @@ function App() {
       </Dialog>}
       <nav className="navigation" aria-label="Workspace">
         {groups.map((group) => <div key={group} className="nav-group" role="group" aria-labelledby={'nav-' + group}>
-          <span id={'nav-' + group} className="nav-group__label">{group !== 'Computer' ? group : nameOf(computer) || 'This computer'}</span>
+          <span id={'nav-' + group} className="nav-group__label">{group}</span>
           {items.filter((item) => item.group === group).map(({id, title, icon: Icon}) => (
             <button key={id} type="button" title={title} aria-current={id === view ? 'page' : undefined} onClick={() => open(id)}>
               <Icon size={16} aria-hidden="true" /><span className="nav-label">{title}</span>
@@ -236,7 +236,7 @@ function App() {
         <header className="page-header">
           {runner && <Breadcrumb noTrailingSlash><BreadcrumbItem href="#local">Runners</BreadcrumbItem></Breadcrumb>}
           <h1 tabIndex={-1}>{runner || page.title}</h1>
-          {!runner && <p className="description">{view === 'local' ? page.description.replace('this computer', here()) : page.description}</p>}
+          {!runner && <p className="description">{view === 'local' || view === 'operations' ? page.description.replace('this computer', here()) : page.description}</p>}
           {view === 'runners' && <div className="toolbar">
             <Button size="md" onClick={() => showAddRunner('default')}>Add runner</Button>
           </div>}

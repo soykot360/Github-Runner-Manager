@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Button, Checkbox, CheckboxGroup, InlineLoading, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
+  Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
 } from '@carbon/react';
 import { Add } from '@carbon/icons-react';
 import { api } from './backend';
@@ -49,6 +49,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
 }) {
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
+  const [adding, setAdding] = useState(false); // the Add dialog; it stays open until the computer answers
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -74,6 +75,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     if (label) rename(target, label);
     setAddress('');
     setName('');
+    setAdding(false);
   }
   function installMissing() {
     if (!missing) return;
@@ -91,6 +93,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       version = await api.checkComputer(target);
     } catch (failure) {
       if (!message(failure).includes(notInstalled)) throw failure;
+      setAdding(false);
       setMissing({ address: target, label, add, product: 'cli' });
       return;
     }
@@ -135,24 +138,14 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const newName = renaming?.name.trim() ?? '';
   const nameTaken = !!renaming && !!newName && taken(newName, renaming.address);
   return <section className="stack" aria-label="Computers">
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); if (wanted && !known && !labelTaken) void check(wanted, true, label); }}>
-      <div className="form-row">
-      <div className="field"><TextInput id="computer-address" labelText="SSH address" placeholder="laptop or user@host" value={address}
-        helperText="A name from your SSH configuration, user@host, or ssh://user@host:2222." invalid={known} invalidText={computers.includes(wanted) ? 'This computer is already in the list.' : 'Another computer already uses this name.'}
-        autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setAddress(event.target.value)} /></div>
-      <div className="field"><TextInput id="computer-label" labelText="Name (optional)" placeholder="Build server" maxLength={40} value={name}
-        helperText="Shown only in this app. Leave empty to show the address." invalid={labelTaken} invalidText="Another computer already uses this name."
-        onChange={(event) => setName(event.target.value)} /></div>
-      </div>
-      <div className="toolbar">
-        <Button size="md" type="submit" renderIcon={Add} disabled={!wanted || known || labelTaken}>Add computer</Button>
-        <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => void findComputers()}>Import from SSH configuration…</Button>
-      </div>
-    </form>
-    {busy && <InlineLoading description={busy} />}
-    <ErrorNotice error={error} title="That didn’t work" />
+    <div className="toolbar">
+      <Button size="md" renderIcon={Add} disabled={!!busy} onClick={() => { setError(''); setNotice(''); setAdding(true); }}>Add computer</Button>
+      <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => void findComputers()}>Import from SSH configuration…</Button>
+    </div>
+    {busy && !adding && <InlineLoading description={busy} />}
+    {!adding && <ErrorNotice error={error} title="That didn’t work" />}
     {notice && <p role="status" className="feedback">{notice}</p>}
-    <TableContainer title="Computers" description="Choose one here or in the bar at the top. Runners and Operations then act on it.">
+    <TableContainer title="Computers" description="Choose Use to manage a computer’s runners. The bar at the top always shows the chosen one.">
       <Table size="md" aria-label="Computers">
         <TableHead><TableRow><TableHeader>Computer</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
         <TableBody>{['', ...computers].map((item) => {
@@ -161,23 +154,43 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
             <TableCell>{shown} {item === current && <Tag size="sm" type="blue">Current</Tag>}{shown !== item && item && <span className="cell-detail">{item}</span>}</TableCell>
             <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + shown}>
               <Button size="sm" kind="ghost" disabled={item === current || changing} onClick={() => { choose(item); focusHeading(); }}>Use</Button>
-              {/* Disabled while adding, so a new name can't become a duplicate. */}
-              {item && <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => setRenaming({ address: item, name: nameOf(item) })}>Rename…</Button>}
-              {item && <Button size="sm" kind="ghost" onClick={() => void check(item, false)}>Check connection</Button>}
-              {item && <Button size="sm" kind="ghost" onClick={() => void findUpdate(item)}>Update app…</Button>}
-              {item && <Button size="sm" kind="danger--ghost" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); focusHeading(); setError(''); setNotice(`Removed ${shown} from the list. Nothing changed on it.`); }}>Remove from list</Button>}
+              {item && <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end">
+                {/* Disabled while adding, so a new name can't become a duplicate. */}
+                <MenuItem label="Rename…" disabled={!!busy} onClick={() => setRenaming({ address: item, name: nameOf(item) })} />
+                <MenuItem label="Check connection" onClick={() => void check(item, false)} />
+                <MenuItem label="Update app…" onClick={() => void findUpdate(item)} />
+                <MenuItemDivider />
+                <MenuItem kind="danger" label="Remove from list" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); focusHeading(); setError(''); setNotice(`Removed ${shown} from the list. Nothing changed on it.`); }} />
+              </MenuButton>}
             </div></TableCell>
           </TableRow>;
         })}</TableBody>
       </Table>
     </TableContainer>
-    <h2 className="section-heading">What the other computer needs</h2>
-    <ul className="plain-list">
-      <li>Linux or macOS with GitHub Runner Manager in the same version as here. On Ubuntu 24.04 and 26.04 it is installed from here if it is missing; on other systems install the <code>ghrunner</code> command or the desktop app there yourself. After that, update it with Update app.</li>
-      <li>SSH sign-in with a key, so <code>ssh</code> with this address works in a terminal without asking anything.</li>
-      <li>Root, or an account that can run <code>sudo</code> without a password, to change runners. Without it you can only look.</li>
-    </ul>
-    <p className="helper">Your GitHub accounts stay on this computer. Adding or removing a runner sends the other computer one token for that step, valid for an hour. Only add computers you trust.</p>
+    <Accordion>
+      <AccordionItem title="What another computer needs">
+        <ul className="plain-list">
+          <li>Linux or macOS with GitHub Runner Manager in the same version as here. On Ubuntu 24.04 and 26.04 it is installed from here if it is missing; on other systems install the <code>ghrunner</code> command or the desktop app there yourself. After that, update it with Update app.</li>
+          <li>SSH sign-in with a key, so <code>ssh</code> with this address works in a terminal without asking anything.</li>
+          <li>Root, or an account that can run <code>sudo</code> without a password, to change runners. Without it you can only look.</li>
+        </ul>
+        <p className="helper">Your GitHub accounts stay on this computer. Adding or removing a runner sends the other computer one token for that step, valid for an hour. Only add computers you trust.</p>
+      </AccordionItem>
+    </Accordion>
+    {visible && adding && <Dialog size="sm" modalHeading="Add a computer" primaryButtonText="Add" secondaryButtonText={busy ? 'Continue in background' : 'Cancel'} shouldSubmitOnEnter
+      primaryButtonDisabled={!!busy || !wanted || known || labelTaken} onRequestClose={() => setAdding(false)}
+      onRequestSubmit={() => { if (!busy && wanted && !known && !labelTaken) void check(wanted, true, label); }}>
+      <div className="stack">
+        <TextInput id="computer-address" labelText="SSH address" placeholder="laptop or user@host" value={address} data-modal-primary-focus
+          helperText="A name from your SSH configuration, user@host, or ssh://user@host:2222." invalid={known} invalidText={computers.includes(wanted) ? 'This computer is already in the list.' : 'Another computer already uses this name.'}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setAddress(event.target.value)} />
+        <TextInput id="computer-label" labelText="Name (optional)" placeholder="Build server" maxLength={40} value={name}
+          helperText="Shown only in this app. Leave empty to show the address." invalid={labelTaken} invalidText="Another computer already uses this name."
+          onChange={(event) => setName(event.target.value)} />
+        {busy && <InlineLoading description={busy} />}
+        <ErrorNotice error={error} title="That didn’t work" />
+      </div>
+    </Dialog>}
     {visible && renaming && <Dialog size="sm" modalHeading={'Rename ' + nameOf(renaming.address)} primaryButtonText="Save" secondaryButtonText="Cancel"
       primaryButtonDisabled={nameTaken} shouldSubmitOnEnter onRequestClose={() => setRenaming(undefined)}
       onRequestSubmit={() => { if (nameTaken) return; rename(renaming.address, newName); setRenaming(undefined); }}>
