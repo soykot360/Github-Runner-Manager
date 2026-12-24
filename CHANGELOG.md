@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+## [0.1.1-beta.7] - 2026-12-24
+
+### Changed
+
+- Update Wails, which draws the Desktop window, to 3.2.0. On macOS 26 it fixes
+  windows that could stay blank or show old content. [#100](https://github.com/soykot360/Github-Runner-Manager/pull/100)
+
 ### Fixed
 
 - Checking a runner setup again from the keyboard keeps the focus in the Add runner
-  dialog.
+  dialog. [#101](https://github.com/soykot360/Github-Runner-Manager/pull/101)
 
 ## [0.1.1-beta.6] - 2026-12-24
 
@@ -169,3 +176,4 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.4]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.3...v0.1.1-beta.4
 [0.1.1-beta.5]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.4...v0.1.1-beta.5
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
+[0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
