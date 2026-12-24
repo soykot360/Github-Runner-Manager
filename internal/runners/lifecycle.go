@@ -325,6 +325,8 @@ func CloneRequest(source, name string) (Request, error) {
 		if req.User == DefaultUser(source) { // long names are cut to the same user name
 			req.User = fmt.Sprintf("%s-%06x", strings.TrimRight(req.User[:min(24, len(req.User))], "-"), crc32.ChecksumIEEE([]byte(name))&0xffffff)
 		}
+	} else {
+		req.CreateUser = false // the source's setup already made it
 	}
 	return req, req.Validate()
 }

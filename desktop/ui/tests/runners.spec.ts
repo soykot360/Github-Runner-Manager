@@ -16,8 +16,9 @@ test('the status combines the service here with what GitHub reports', async ({ p
     record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name } }, github: github && { ...localRunners[0].github, busy: false, status: 'online', ...github } });
   const served = at('jit', { running: false }, null);
   const jit = { ...served, record: { ...served.record, registered: false, request: { ...served.record.request, jit: true } } };
+  const hidden = 'GitHub: GitHub API HTTP 404: resource is missing or hidden from this credential';
   await mockBackend(page, { LocalRunners: () => [at('ready'), at('stopped', { running: false }), at('cut-off', {}, { status: 'offline' }), at('unknown', { start_at_boot: false }, null),
-    { ...at('unread', {}, null), problem: 'GitHub: not found' }, { ...at('gone', { installed: false, running: false }) }, jit] });
+    { ...at('unread', {}, null), problem: 'GitHub: not found' }, { ...at('hidden', {}, null), problem: hidden }, { ...at('gone', { installed: false, running: false }) }, jit] });
   await page.goto('/');
   const row = (name: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
   await expect(row('ready')).toContainText('ReadyWaiting for jobs.');
@@ -26,11 +27,13 @@ test('the status combines the service here with what GitHub reports', async ({ p
   await expect(row('unknown')).toContainText('Doesn’t start at boot.');
   await expect(row('stopped')).toContainText('Takes no jobs until you start it.');
   await expect(row('unread')).toContainText('RunningGitHub: not found');
+  await expect(row('hidden')).toContainText('RunningThe chosen GitHub account can’t see');
+  await expect(row('hidden')).not.toContainText('HTTP 404');
   await expect(row('gone')).toContainText('Service missing');
   await expect(row('gone').getByRole('button', { name: 'Repair…' })).toBeVisible();
   await expect(row('jit')).toContainText('Just in time');
   await expect(row('jit').getByRole('button', { name: 'Start…' })).toHaveCount(0);
-  await expect(page.getByText('1 ready · 2 running · 1 stopped · 3 need attention')).toBeVisible();
+  await expect(page.getByText('1 ready · 3 running · 1 stopped · 3 need attention')).toBeVisible();
   await axe(page, 'runner states');
   await row('stopped').getByRole('button', { name: 'Start…' }).click();
   await expect(page.getByRole('dialog', { name: 'Start stopped' })).toBeVisible();
@@ -606,4 +609,48 @@ test('Add runner with a saved account focuses the first field, not the URL below
   await page.goto('/');
   await page.getByRole('button', { name: 'Add runner', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('radio', { name: 'Use a saved account' })).toBeFocused();
+});
+
+test('a cleared or changed target leaves nothing of the earlier one in Add runner', async ({ page }) => {
+  await mockBackend(page, { Inventory: ([, kind]) => kind === 'repositories' ? [{ full_name: 'octo/web', private: false }]
+    : kind === 'organizations' ? [{ login: 'octo' }, { login: 'other' }] : [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const picker = dialog.getByRole('combobox', { name: 'Choose a repository or organization' });
+  const url = dialog.getByRole('textbox', { name: 'Repository or organization URL' });
+  await expect(url).toHaveAttribute('autocomplete', 'off');
+  const pick = async () => {
+    await picker.fill('web');
+    await page.getByRole('option', { name: /octo\/web/ }).click();
+    await expect(url).toHaveValue('https://github.com/octo/web');
+  };
+  await pick();
+  await dialog.getByRole('button', { name: 'Clear selected item' }).click();
+  await expect(url).toHaveValue('');
+  await pick();
+  await picker.fill('');
+  await url.click();
+  await expect(picker).toHaveValue('');
+  await expect(url).toHaveValue('');
+  // Typing a target of one's own over a picked one keeps what was typed.
+  await pick();
+  await url.fill('https://github.com/octo');
+  await expect(url).toHaveValue('https://github.com/octo');
+  await url.fill('https://github.com/someone/else');
+  await expect(picker).toHaveValue('');
+  await expect(url).toHaveValue('https://github.com/someone/else');
+
+  const group = dialog.getByRole('combobox', { name: 'Runner group' });
+  const openRunnerOptions = async (target: string) => {
+    await url.fill(target);
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('group', { name: 'Options' }).getByRole('button').first().click();
+  };
+  await openRunnerOptions('https://github.com/octo');
+  await group.selectOption('Production deployment runners');
+  await dialog.getByRole('button', { name: 'Save options' }).click();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await openRunnerOptions('https://github.com/other');
+  await expect(group).toHaveValue('');
 });

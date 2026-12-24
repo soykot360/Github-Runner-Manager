@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
+import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem } from '@carbon/react';
 import { api, here, onComputer } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, ReviewItem, RunnerPlan, RunnerRequest } from './backend';
-import { Dialog, Status, StepList, message, settingsURL, useOperation, useProgress } from './ui';
+import { Dialog, Status, StepList, TextInput, message, settingsURL, useOperation, useProgress } from './ui';
 
 const labelList = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean);
 
@@ -127,7 +127,7 @@ function ConcurrentJobs({ runner, all, profile, onChanged }: { runner: LocalRunn
           helperText="A GitHub runner takes one job at a time, so the app adds copies of this runner with the same settings. They share this computer’s processor, memory and disk."
           onChange={(_, { value }) => setJobs(value === '' ? NaN : Number(value))} />
         {copies.length > 0 && <p className="helper">Copies: {copies.map((item) => item.record.request.name).join(', ')}. Later changes to this runner’s settings don’t reach them; one with other labels no longer counts here.</p>}
-        {lowerNeedsAccount && <p className="helper">Choose a GitHub account in the top bar to remove copies.</p>}
+        {lowerNeedsAccount && <p className="helper">Choose a GitHub account with access to this runner in the top bar to remove copies.</p>}
         <Button size="sm" disabled={!valid || jobs === now || lowerNeedsAccount || !!op.busy} onClick={prepare}>Review change</Button>
       </>}
     <Status {...op} />
@@ -181,7 +181,8 @@ export function RunnerSettings({ runner, all, profile, onChanged }: { runner: Lo
   });
   const clone = () => op.run('Copying settings…', async () => {
     const request = await api.cloneRunnerRequest(name, cloneName);
-    if (cloneUser.trim()) request.user = cloneUser.trim();
+    const user = cloneUser.trim();
+    if (user && user !== request.user) { request.user = user; request.create_user = current.create_user; }
     if (request.jit && !profile) throw new Error('A just-in-time runner registers through an account for each job: choose an account in the top bar.');
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });

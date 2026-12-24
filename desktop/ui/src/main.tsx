@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
   Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
-  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag, TextInput,
+  TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag,
 } from '@carbon/react';
 import { Add, Cloud, Dashboard, ListBoxes, Renew, ServerProxy, UserMultiple } from '@carbon/icons-react';
 import '@ibm/plex-sans/css/ibm-plex-sans-default.min.css';
@@ -19,7 +19,7 @@ import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, message, returnFocusToHeading, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, ResourcePicker, TextInput, message, returnFocusToHeading, type Resource } from './ui';
 
 // Everyday places first, then what is set up once.
 const items = [

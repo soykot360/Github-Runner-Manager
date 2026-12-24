@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, InlineLoading, Select, SelectItem, TextInput } from '@carbon/react';
+import { Button, InlineLoading, Select, SelectItem } from '@carbon/react';
 import { api } from './backend';
 import type { Account, AppChoice } from './backend';
-import { ErrorNotice, message } from './ui';
+import { ErrorNotice, TextInput, message } from './ui';
 
 // Connects a GitHub App installation. The private key is read by the backend
 // from the file the person picks; only its file name reaches this window.

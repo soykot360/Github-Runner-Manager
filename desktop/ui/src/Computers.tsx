@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
-  Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
+  Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
 import { Add } from '@carbon/icons-react';
 import { api } from './backend';
 import type { UpdateResult } from './backend';
-import { Dialog, ErrorNotice, message } from './ui';
+import { Dialog, ErrorNotice, TextInput, message } from './ui';
 
 const key = 'grm.computers';
 
@@ -183,7 +183,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       <div className="stack">
         <TextInput id="computer-address" labelText="SSH address" placeholder="laptop or user@host" value={address} data-modal-primary-focus
           helperText="A name from your SSH configuration, user@host, or ssh://user@host:2222." invalid={known} invalidText={computers.includes(wanted) ? 'This computer is already in the list.' : 'Another computer already uses this name.'}
-          autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setAddress(event.target.value)} />
+          onChange={(event) => setAddress(event.target.value)} />
         <TextInput id="computer-label" labelText="Name (optional)" placeholder="Build server" maxLength={40} value={name}
           helperText="Shown only in this app. Leave empty to show the address." invalid={labelTaken} invalidText="Another computer already uses this name."
           onChange={(event) => setName(event.target.value)} />

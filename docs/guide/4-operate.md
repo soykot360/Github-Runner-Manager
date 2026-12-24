@@ -195,6 +195,9 @@ number from 1 to 16 and choose **Review change**. The app adds copies named
 removes the highest-numbered copies, with their work folders and dedicated
 users, and unregisters them; a copy that is running a job is not removed.
 
+- If you gave the runner's user a name of your own, or chose an existing user,
+  the copies run as that same user and can read each other's files. A user the
+  app named after the runner is not shared: each copy gets its own.
 - The copies share the computer's processor, memory and disk, so raise the
   number in small steps.
 - Without a saved account, adding asks for one registration token; removing

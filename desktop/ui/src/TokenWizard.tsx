@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accordion, AccordionItem, Button, InlineLoading, InlineNotification, PasswordInput, Select, SelectItem, Tag, TextInput } from '@carbon/react';
+import { Accordion, AccordionItem, Button, InlineLoading, InlineNotification, PasswordInput, Select, SelectItem, Tag } from '@carbon/react';
+import { TextInput } from './ui';
 import { Launch } from '@carbon/icons-react';
 import { Browser, Clipboard } from '@wailsio/runtime';
 import { api } from './backend';
