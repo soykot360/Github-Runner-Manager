@@ -8,6 +8,8 @@ test.skip(!dir, 'set GALLERY_DIR to write review screenshots');
 
 type Screen = { overrides?: Parameters<typeof mockBackend>[1]; open: (page: Page) => Promise<void> };
 
+const appUpdate = { current: '0.9.0', version: '0.9.1', artifact: { name: 'app.deb', size: 1, platform: 'Linux', sha256: 'def' } };
+
 const menu = async (page: Page, group: string) => {
   await page.getByRole('group', { name: group }).getByRole('button', { name: 'Actions' }).click();
   await expect(page.getByRole('menu')).toBeVisible();
@@ -61,7 +63,9 @@ const screens: Record<string, Screen> = {
   'accounts-menu': { open: async (page) => { await accounts(page); await menu(page, 'Actions for octo-operator'); } },
   'github-runners': { open: async (page) => { await openView(page, 'Runners on GitHub'); } },
   'operations': { open: async (page) => { await openView(page, 'Health and backup'); } },
-  'computers': { overrides: { OnComputer: () => '0.9.0' }, open: async (page) => {
+  'computers': { overrides: { CheckUpdate: () => ({ ...appUpdate, status: 'up_to_date' }), OnComputer: ([address, method, args]) => method === 'Version' ? '0.9.0'
+    : method === 'CheckUpdate' ? { ...appUpdate, status: address === 'laptop' ? 'available' : 'up_to_date' }
+    : method === 'LocalRunners' ? [localRunners[0]] : fixtures[String(method)]?.(args as unknown[]) ?? null }, open: async (page) => {
     await page.evaluate(() => {
       localStorage.setItem('grm.computers', '["laptop","build@build-server"]');
       localStorage.setItem('grm.computer-names', '{"build@build-server":"Build server"}');

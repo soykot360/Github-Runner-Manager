@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **Computers** shows the app version, available updates and runners of every
+  computer. **Update…** and **Update all…** update the apps and runners of one or all
+  of them in one step.
+- The runner list shows each runner's version and labels, and **Update all…** updates
+  every outdated runner. Start, stop, restart and update for the selected runners are
+  buttons above the list, and **Stop…** is in each row.
+
 ### Fixed
 
 - A computer whose GitHub Runner Manager is too old to be managed over SSH can be

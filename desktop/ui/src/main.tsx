@@ -243,7 +243,8 @@ function App() {
         </header>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
-        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} nameOf={nameOf} rename={renameComputer} current={computer} changing={changing} change={setComputers} choose={choose} /></div>
+        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} nameOf={nameOf} rename={renameComputer} current={computer} changing={changing} change={setComputers} choose={choose} account={profile}
+          openUpdates={openUpdates} showRunners={(address) => { choose(address); open('local'); }} /></div>
         {view === 'updates' || view === 'computers' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} current={profile} loading={loading} available={!error} reload={loadProfiles} connectRequest={connectRequest}
             select={(id) => setProfile(id)} addRunner={addWithToken} />

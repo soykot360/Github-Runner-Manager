@@ -463,10 +463,12 @@ function installedVersion({ record, github }: LocalRunner) {
 }
 
 // The version to offer, or '' when the runner has it or a newer one.
-function updateFor(runner: LocalRunner, offered = '') {
+export function updateFor(runner: LocalRunner, offered = '') {
   const installed = installedVersion(runner);
   return runner.record.installed && installed && newer(offered, installed) ? offered : '';
 }
+
+const labelsOf = ({ record, github }: LocalRunner) => github ? github.labels.map((label) => label.name) : ['self-hosted', ...(record.request.labels ?? [])];
 
 // With target, the version is already chosen and reviewed at once.
 function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRunner; rollback: boolean; target?: string; onClose: (changed: boolean) => void }) {
@@ -526,6 +528,7 @@ const bulkTitles: Record<BulkAction, string> = {
   start: 'Start', stop: 'Stop', restart: 'Restart', enable: 'Start at boot', disable: 'Don’t start at boot', repair: 'Repair',
   update: 'Update runner',
 };
+const quickActions: BulkAction[] = ['start', 'stop', 'restart', 'update']; // the rest are under More
 const interruptsJobs = (action: BulkAction) => ['stop', 'restart', 'repair', 'update'].includes(action);
 
 const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
@@ -661,7 +664,7 @@ function RunnerStatus({ runner }: { runner: LocalRunner }) {
     {runner.service.running && !runner.service.start_at_boot && <span className="cell-detail">Doesn’t start at boot.</span>}</>;
 }
 
-function summary(runners: LocalRunner[]) {
+export function summary(runners: LocalRunner[]) {
   const states = runners.map(statusOf);
   const count = (text: string, match: (state: RunnerState) => unknown) => { const n = states.filter(match).length; return n ? [`${n} ${text}`] : []; };
   return [...count('running a job', (state) => state.text === 'Running a job'), ...count('ready', (state) => state.text === 'Ready'), ...count('running', (state) => state.text === 'Running'),
@@ -705,7 +708,7 @@ function RunnerPage({ runner, all, refresh, others, account: chosen, update, onA
         <dt>Registered to</dt><dd>{r.target.scope === 'org' ? 'Organization ' : r.target.scope === 'repo' ? 'Repository ' : 'Enterprise '}{r.target.name}{legacy && ' on ' + r.target.host}</dd>
         <dt>Service</dt><dd>{serviceTag(runner)} {service.start_at_boot ? 'Starts at boot' : 'Doesn’t start at boot'}</dd>
         <dt>On GitHub</dt><dd>{githubState(runner, account)}{github && ' · runner ID ' + github.id}</dd>
-        <dt>Labels</dt><dd>{github ? github.labels.map((label) => label.name).join(', ') : (['self-hosted', ...(r.labels ?? [])].join(', ') + ' (as saved here)')}</dd>
+        <dt>Labels</dt><dd>{labelsOf(runner).join(', ') + (github ? '' : ' (as saved here)')}</dd>
         {!legacy && r.target.scope === 'org' && <><dt>Runner group</dt><dd>{r.group || 'Default'}</dd></>}
         <dt>Runner version</dt><dd>{installedVersion(runner) || 'Unknown'}{update && <> <Tag size="sm" type="blue">Update available: {update}</Tag></>}{record.previous_runner_version && ` · ${record.previous_runner_version} kept for rollback`}{r.disable_update ? ' · automatic updates off' : ''}</dd>
         <dt>Kind</dt><dd>{r.ephemeral ? 'Ephemeral: takes one job, then unregisters' : r.jit ? 'Just-in-time: serve jobs with ghrunner runner jit' : 'Persistent'}</dd>
@@ -814,6 +817,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   const currentPage = Math.min(page, lastPage);
   const visible = shown.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const chosen = (items ?? []).filter((runner) => selected.includes(runner.record.request.name));
+  const outdated = (items ?? []).filter((runner) => updateFor(runner, defaults?.runner_version));
+  const change = (action: BulkAction, runners: LocalRunner[]) => { setNotice(''); setBulk({ action, names: runners.map((runner) => runner.record.request.name) }); };
   const visibleNames = visible.map((runner) => runner.record.request.name);
   const visibleChosen = visibleNames.filter((name) => selected.includes(name)).length;
   const unsupported = defaults ? !defaults.supported : false;
@@ -831,6 +836,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   const list = <>
     <div className="toolbar">
       {!(items && items.length === 0) && <Button size="md" renderIcon={Add} disabled={unsupported} onClick={() => setAdding('default')}>Add runner</Button>}
+      {outdated.length > 0 && <Button size="md" kind="tertiary" onClick={() => change('update', outdated)}>{`Update all (${outdated.length})…`}</Button>}
       {refresh}
     </div>
     {defaults && !defaults.supported && <InlineNotification kind="info" lowContrast hideCloseButton title={'Setup isn’t available on ' + here()} subtitle={defaults.reason} />}
@@ -849,19 +855,24 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     {items && items.length > 0 && <TableContainer title={'Runners on ' + here()} description={summary(items)}>
       <TableToolbar aria-label="runners table toolbar"><TableToolbarContent>
         <TableToolbarSearch persistent labelText="Search runners" placeholder="Search runners" onChange={(_, value) => { setFilter(value ?? ''); setPage(1); }} />
-        <MenuButton label={chosen.length ? `Change ${chosen.length} selected` : 'Change selected'} kind="ghost" size="sm" className="bulk-menu" menuAlignment="bottom-end" disabled={!chosen.length}>
-          {(Object.keys(bulkTitles) as BulkAction[]).map((name) =>
-            <MenuItem key={name} label={bulkTitles[name] + '…'} onClick={() => { setNotice(''); setBulk({ action: name, names: chosen.map((runner) => runner.record.request.name) }); }} />)}
-        </MenuButton>
       </TableToolbarContent></TableToolbar>
+      <div className="toolbar bulk-bar" role="group" aria-label="Change selected runners">
+        <span className="helper">{chosen.length ? `${chosen.length} selected:` : 'Select runners to change them together:'}</span>
+        {quickActions.map((name) => <Button key={name} size="sm" kind="ghost" disabled={!chosen.length} onClick={() => change(name, chosen)}>{bulkTitles[name] + '…'}</Button>)}
+        <MenuButton label="More" kind="ghost" size="sm" menuAlignment="bottom-end" disabled={!chosen.length}>
+          {(Object.keys(bulkTitles) as BulkAction[]).filter((name) => !quickActions.includes(name)).map((name) =>
+            <MenuItem key={name} label={bulkTitles[name] + '…'} onClick={() => change(name, chosen)} />)}
+        </MenuButton>
+      </div>
       <Table size="md">
         <TableHead><TableRow>
           <TableSelectAll id="select-page" name="select-page" aria-label="Select all runners on this page" disabled={!visible.length}
             checked={visible.length > 0 && visibleChosen === visible.length} indeterminate={visibleChosen > 0 && visibleChosen < visible.length}
             onSelect={() => setSelected(visibleChosen === visible.length ? selected.filter((name) => !visibleNames.includes(name)) : [...new Set([...selected, ...visibleNames])])} />
           <TableHeader>Runner</TableHeader><TableHeader>Status</TableHeader>
+          <TableHeader>Version</TableHeader><TableHeader className="labels-cell">Labels</TableHeader>
           <TableHeader>Actions</TableHeader></TableRow></TableHead>
-        <TableBody>{shown.length === 0 && <TableRow><TableCell colSpan={4}>No runners match the search.</TableCell></TableRow>}
+        <TableBody>{shown.length === 0 && <TableRow><TableCell colSpan={6}>No runners match the search.</TableCell></TableRow>}
           {visible.map((runner) => {
           const r = runner.record.request;
           const legacy = legacyTarget(r.target);
@@ -872,16 +883,19 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
               onSelect={() => setSelected(selected.includes(r.name) ? selected.filter((name) => name !== r.name) : [...selected, r.name])} />
             <TableCell><button type="button" id={'runner-' + r.name} className="link-button runner-name" onClick={() => open(r.name)}>{r.name}</button>
               <span className="cell-detail cell-detail--clamped" title={r.target.name}>{legacy ? r.target.host + '/' : ''}{r.target.name}</span>
-              {update && <span className="cell-detail cell-detail--warning">Update available: {update}</span>}
               {legacy && <button type="button" className="link-button cell-detail" onClick={() => void Browser.OpenURL(migrationGuide)}>How to migrate this runner</button>}</TableCell>
             <TableCell className="status-cell"><RunnerStatus runner={runner} /></TableCell>
+            <TableCell className="short-cell">{installedVersion(runner) || 'Unknown'}
+              {update && <span className="cell-detail cell-detail--warning">Update available: {update}</span>}</TableCell>
+            <TableCell className="labels-cell"><span className="cell-detail cell-detail--clamped">{labelsOf(runner).join(', ')}</span></TableCell>
             <TableCell className="actions-cell">
               <div className="toolbar" role="group" aria-label={'Actions for ' + r.name}>
               {!runner.record.registered && runner.problem && !legacy &&
                 <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
-              {update && <Button size="sm" kind="tertiary" onClick={() => { setNotice(''); setAction({ kind: 'update', runner, target: update }); }}>Update runner…</Button>}
+              {update && <Button size="sm" kind="tertiary" onClick={() => { setNotice(''); setAction({ kind: 'update', runner, target: update }); }}>Update…</Button>}
               {runner.record.registered && !runner.service.installed && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'repair')}>Repair…</Button>}
               {!update && runner.record.registered && !r.jit && runner.service.installed && !runner.service.running && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'start')}>Start…</Button>}
+              {!update && runner.service.running && <Button size="sm" kind="ghost" onClick={() => control(runner, 'stop')}>Stop…</Button>}
               <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end" ref={(element: HTMLDivElement | null) =>
                 element?.querySelector('.cds--menu-button__trigger')?.setAttribute('aria-describedby', 'runner-' + r.name)}>
                 <MenuItem label="Open" onClick={() => open(r.name)} />

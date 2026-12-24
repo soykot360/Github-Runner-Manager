@@ -105,9 +105,8 @@ export const watchChanges = (update: () => void) => { watchers.add(update); retu
 export const isChanging = () => changing > 0;
 function count(step: number) { changing += step; watchers.forEach((update) => update()); }
 
-// Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
-const host = (method: string, ...args: unknown[]) => {
-  const call = computer ? Call.ByName(service + '.OnComputer', computer, method, args) : Call.ByName(service + '.' + method, ...args);
+const on = (address: string, method: string, ...args: unknown[]) => {
+  const call = address ? Call.ByName(service + '.OnComputer', address, method, args) : Call.ByName(service + '.' + method, ...args);
   if (changes.has(method)) {
     count(1);
     const done = () => count(-1);
@@ -115,6 +114,8 @@ const host = (method: string, ...args: unknown[]) => {
   }
   return call;
 };
+// Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
+const host = (method: string, ...args: unknown[]) => on(computer, method, ...args);
 
 export const api = {
   probeCredential: (token: string, scope: string, owner: string, repo: string) =>
@@ -131,6 +132,11 @@ export const api = {
   sshComputers: () => Call.ByName(service + '.SSHComputers') as Promise<string[]>,
   checkComputer: (address: string) => Call.ByName(service + '.OnComputer', address, 'Version', []) as Promise<string>,
   installOnComputer: (address: string, product: 'cli' | 'desktop' | 'installed') => Call.ByName(service + '.InstallOnComputer', address, product) as Promise<string>,
+  // For the list of computers, whichever one is chosen; '' is this computer.
+  runnersOf: (address: string, accountID: string) => on(address, 'LocalRunners', accountID) as Promise<LocalRunner[] | null>,
+  runnerDefaultsOf: (address: string) => on(address, 'RunnerDefaults') as Promise<RunnerDefaults | null>,
+  // Runners with a job are left unchanged; the version is the one the app there installs.
+  updateRunnersOf: (address: string, names: string[]) => on(address, 'BulkRunners', 'update', names, false, '') as Promise<HelperResult[] | null>,
   checkComputerUpdate: (address: string) => Call.ByName(service + '.OnComputer', address, 'CheckUpdate', []) as Promise<UpdateResult>,
   installComputerUpdate: (address: string, version: string, source: string, digest: string) =>
     Call.ByName(service + '.OnComputer', address, 'InstallUpdate', [version, source, digest]) as Promise<UpdateResult>,

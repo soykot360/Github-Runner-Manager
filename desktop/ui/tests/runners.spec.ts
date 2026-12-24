@@ -68,12 +68,13 @@ test('bulk changes act on the selected rows, ask first and report each runner', 
   const calls: unknown[][] = [];
   await mockBackend(page, { BulkRunners: (args) => { calls.push(args); return [{}, { error: 'belongs to another user' }]; } });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Change selected' })).toBeDisabled();
+  const bar = page.getByRole('group', { name: 'Change selected runners' });
+  await expect(bar.getByRole('button', { name: 'Restart…' })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'Select linux-build-01' }).check({ force: true });
-  await expect(page.getByRole('button', { name: 'Change 1 selected' })).toBeEnabled();
+  await expect(bar.getByText('1 selected')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
-  await page.getByRole('button', { name: 'Change 2 selected' }).click();
-  await page.getByRole('menuitem', { name: 'Restart…' }).click();
+  await expect(bar.getByText('2 selected')).toBeVisible();
+  await bar.getByRole('button', { name: 'Restart…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Restart: 2 runners' });
   await expect(dialog.getByText('Jobs may be running')).toBeVisible();
   await axe(page, 'bulk dialog');
@@ -82,7 +83,7 @@ test('bulk changes act on the selected rows, ask first and report each runner', 
   await expect(dialog.getByRole('status', { name: 'Results' })).toContainText('belongs to another user');
   expect(calls).toEqual([['restart', ['linux-build-01', 'shared-runner'], false, '']]);
   await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('button', { name: 'Change selected' })).toBeDisabled();
+  await expect(bar.getByRole('button', { name: 'Restart…' })).toBeDisabled();
 });
 
 test('a job that starts while the bulk dialog is open is named and needs consent again', async ({ page }) => {
@@ -94,8 +95,7 @@ test('a job that starts while the bulk dialog is open is named and needs consent
   await page.goto('/');
   await expect(page.getByLabel('GitHub account')).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
   await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
-  await page.getByRole('button', { name: 'Change 2 selected' }).click();
-  await page.getByRole('menuitem', { name: 'Stop…' }).click();
+  await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'Stop…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Stop: 2 runners' });
   const consent = dialog.getByRole('checkbox', { name: /Cancel any running job/ });
   await expect(dialog.getByText('build-a: running a job')).toBeVisible();
@@ -110,7 +110,7 @@ test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
   await page.getByRole('checkbox', { name: 'Select shared-runner' }).check({ force: true });
-  await page.getByRole('button', { name: 'Change 1 selected' }).click();
+  await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'More' }).click();
   const menu = page.getByRole('menu');
   await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(0); // positioned after it opens
   await withinViewport(page, '[role=menu]');
@@ -507,9 +507,10 @@ test('an outdated runner offers its update in the list, on its page and in bulk'
   await expect(page.getByText('Update available: 2.339.10')).toHaveCount(1);
   await axe(page, 'outdated runner');
   const row = page.getByRole('group', { name: 'Actions for old' });
+  await row.getByRole('button', { name: 'Update…' }).scrollIntoViewIfNeeded();
   await withinViewport(page, '[aria-label="Actions for old"] button'); // not cut off at the right
   expect(await layoutProblems(page, 'light')).toEqual([]);
-  await row.getByRole('button', { name: 'Update runner…' }).click();
+  await row.getByRole('button', { name: 'Update…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Update old to 2.339.10' });
   const apply = dialog.getByRole('button', { name: 'Update runner', exact: true });
   await expect(dialog.getByText('offline')).toBeVisible();
@@ -520,11 +521,14 @@ test('an outdated runner offers its update in the list, on its page and in bulk'
 
   await page.getByRole('checkbox', { name: 'Select old' }).check({ force: true });
   await page.getByRole('checkbox', { name: 'Select ahead' }).check({ force: true });
-  await page.getByRole('button', { name: 'Change 2 selected' }).click();
-  await page.getByRole('menuitem', { name: 'Update runner…' }).click();
+  await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'Update runner…' }).click();
   const bulk = page.getByRole('dialog', { name: 'Update runner: 1 runner' });
   await expect(bulk.getByText('Installs runner version 2.339.10.')).toBeVisible();
   await expect(bulk.getByText('they have a newer version: ahead.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  // Update all needs no selection and takes only the runners that are behind.
+  await page.getByRole('button', { name: 'Update all (1)…' }).click();
+  await expect(bulk.getByText('old', { exact: true })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('button', { name: 'old', exact: true }).click();

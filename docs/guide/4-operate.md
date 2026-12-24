@@ -49,12 +49,23 @@ over SSH, such as a laptop or a server without a screen.
    works on Ubuntu 24.04 and 26.04, as root or with `sudo` without a password.
    The release is verified on this computer, sent over SSH, checked again there
    and installed with APT, in the same version as here. On Fedora and macOS,
-   install it there yourself first; the CLI is enough. After an import, use
-   **Actions → Check connection** to be offered the installation.
+   install it there yourself first; the CLI is enough. After an import, choose
+   **Install…** in the list.
 4. Choose **Use**, or choose it in the bar at the top. **Runners** and **Health
    and backup** now act on it: add, start, stop, update, repair, remove, logs, health and backups.
 
 ![Computers: add, import, and choose the computer to manage](images/computers.png)
+
+The list shows for every computer the app version and whether an update is
+available, how many runners it has and what they are doing, and how many of them
+can be updated. Opening **Computers** connects to each computer in the list once
+to read this; **Refresh** reads it again.
+
+**Update…** in a row, or **Update all…** above the list, opens one dialog with every
+app and runner that can be updated. Clear what you want to leave as it is, then
+choose **Update selected**. Computers are updated side by side, one failure doesn't
+stop the others, and a runner that is running a job is left unchanged. The app on
+this computer restarts to update, so that stays under **Application updates**.
 
 The name is optional, and **Actions → Rename…** changes it. It is shown only
 in this app; the connection keeps using the address.
@@ -123,7 +134,7 @@ ghrunner runner inspect repo OWNER/REPO RUNNER_ID   # GitHub's view; the ID is i
 
 ## Start, stop and restart
 
-Desktop: the runner's page, or its **Actions** menu in the list.
+Desktop: the button or the **Actions** menu in the runner's row, or the runner's page.
 
 ![A runner's Actions menu](images/runners-menu.png)
 
@@ -229,8 +240,9 @@ is kept for rollback. On Linux, runners on the same computer share one copy
 of each version.
 
 Desktop: a runner older than the version this app installs says **Update
-available** in the list and on its page; choose **Update runner…** there, or
-select several and use **Change selected → Update runner…**. A runner can also
+available** in the list and on its page. Choose **Update…** there, or **Update all…**
+above the list for every one of them. **Computers → Update all…** does it for
+the runners of all your computers. A runner can also
 update itself; without a chosen account the app can't see that, so check its
 version on GitHub first: the offered version could then be the older one. To pick another version, use
 **Change runner version…** in the runner's **Settings**; **Roll back to …**
@@ -259,6 +271,7 @@ ghrunner runner bulk update build-01 build-02 --version latest
 
 One administrator approval covers them all; each runner is changed and
 recorded on its own, and one failure does not stop the others. Desktop:
-select the runners in **Runners**, then choose an action from **Change selected**.
+select the runners in **Runners**, then choose **Start…**, **Stop…**, **Restart…** or
+**Update runner…** above the list; start at boot and repair are under **More**.
 
 Next: [health check and diagnostics](5-diagnostics.md).

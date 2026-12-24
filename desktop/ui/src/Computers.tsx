@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
-import { Add } from '@carbon/icons-react';
+import { Add, Renew } from '@carbon/icons-react';
 import { api } from './backend';
-import type { UpdateResult } from './backend';
+import type { LocalRunner, UpdateResult } from './backend';
+import { summary, updateFor } from './Runners';
 import { Dialog, ErrorNotice, TextInput, message } from './ui';
 
 const key = 'grm.computers';
@@ -42,11 +43,25 @@ export function storeNames(names: Map<string, string>) {
   try { localStorage.setItem(nameKey, JSON.stringify(Object.fromEntries(names))); } catch { /* the names stay for this session */ }
 }
 
+// What the list shows about a computer; each part arrives on its own.
+type Info = {
+  loading: boolean; version?: string; problem?: string; update?: UpdateResult | null; updateProblem?: string;
+  runners?: LocalRunner[]; runnerVersion?: string; runnersProblem?: string;
+};
+
+// One line of the update dialog: the app of a computer, or its outdated runners.
+type Task = { address: string; text: string } & ({ kind: 'app'; found?: UpdateResult } | { kind: 'runners'; names: string[] });
+const taskKey = (task: Task) => task.kind + ' ' + task.address;
+
+const outdatedRunners = (info?: Info) => (info?.runners ?? []).filter((runner) => updateFor(runner, info?.runnerVersion));
+const plural = (count: number) => `${count} ${count === 1 ? 'runner' : 'runners'}`;
+
 const focusHeading = () => document.querySelector<HTMLElement>('main h1')?.focus();
 
 // Stays mounted while hidden, so an update of another computer keeps its result.
-export function Computers({ visible, computers, nameOf, rename, current, changing, change, choose }: {
+export function Computers({ visible, computers, nameOf, rename, current, changing, change, choose, account, openUpdates, showRunners }: {
   visible: boolean; computers: string[]; nameOf: (address: string) => string; rename: (address: string, name: string) => void; current: string; changing: boolean; change: (update: (computers: string[]) => string[]) => void; choose: (address: string) => void;
+  account: string; openUpdates: () => void; showRunners: (address: string) => void;
 }) {
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
@@ -58,11 +73,95 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const [renaming, setRenaming] = useState<{ address: string; name: string }>();
   const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' | 'installed' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
+  const [infos, setInfos] = useState<ReadonlyMap<string, Info>>(new Map());
+  const [updating, setUpdating] = useState<{ tasks: Task[]; chosen: string[] }>();
+  const [results, setResults] = useState<{ name: string; done: string; error: string }[]>([]);
+  const reads = useRef(new Map<string, number>()); // the newest read of each computer; older answers are dropped
+  const readAs = useRef(account);
+  async function read(target: string) {
+    const id = (reads.current.get(target) ?? 0) + 1;
+    reads.current.set(target, id);
+    const put = (next: Partial<Info>) => {
+      if (reads.current.get(target) === id) setInfos((all) => new Map(all).set(target, { loading: true, ...all.get(target), ...next }));
+    };
+    put({ loading: true });
+    try {
+      put({ version: await (target ? api.checkComputer(target) : api.version()), problem: '' });
+      await Promise.all([
+        (target ? api.checkComputerUpdate(target) : api.checkUpdate()).then(
+          (update) => put({ update, updateProblem: '' }), (failure) => put({ update: undefined, updateProblem: message(failure) })),
+        Promise.all([api.runnersOf(target, account), api.runnerDefaultsOf(target)]).then(
+          ([runners, defaults]) => put({ runners: runners ?? [], runnerVersion: defaults?.runner_version, runnersProblem: '' }),
+          (failure) => put({ runners: undefined, runnersProblem: message(failure) })),
+      ]);
+    } catch (failure) {
+      put({ version: '', problem: message(failure), update: undefined, updateProblem: '', runners: undefined, runnersProblem: '' });
+    }
+    put({ loading: false });
+  }
+  // Read once when the page is first shown and when a computer is added; Refresh reads again.
+  // The account tells which version a runner that updated itself has.
+  useEffect(() => {
+    if (!visible) return;
+    const again = readAs.current !== account;
+    readAs.current = account;
+    for (const target of ['', ...computers]) if (again || !reads.current.has(target)) void read(target);
+  }, [visible, computers, account]); // eslint-disable-line react-hooks/exhaustive-deps
+  function forget(target: string) {
+    reads.current.delete(target);
+    setInfos((all) => { const next = new Map(all); next.delete(target); return next; });
+  }
+  // This computer's own app restarts to update, so that stays under Application updates.
+  function tasksFor(target: string): Task[] {
+    const info = infos.get(target);
+    const { update } = info ?? {};
+    const tasks: Task[] = [];
+    const shown = nameOf(target) || 'This computer';
+    if (target && info?.problem?.includes(tooOld)) tasks.push({ kind: 'app', address: target, text: `${shown}: app, too old → the version used here` });
+    else if (target && update?.status === 'available' && update.artifact) tasks.push({ kind: 'app', address: target, found: update, text: `${shown}: app ${update.current} → ${update.version}` });
+    const names = outdatedRunners(info).map((runner) => runner.record.request.name);
+    if (names.length) tasks.push({ kind: 'runners', address: target, names, text: `${shown}: ${plural(names.length)} → ${info?.runnerVersion} (${names.join(', ')})` });
+    return tasks;
+  }
+  const allTasks = ['', ...computers].flatMap(tasksFor);
+  const openTasks = (tasks: Task[]) => setUpdating({ tasks, chosen: tasks.map(taskKey) });
+  async function perform(task: Task) {
+    const shown = nameOf(task.address) || 'This computer';
+    try {
+      if (task.kind === 'app') {
+        const { found } = task;
+        const version = found ? (await api.installComputerUpdate(task.address, found.version ?? '', found.source_commit ?? '', found.artifact?.sha256 ?? ''), found.version)
+          : await api.installOnComputer(task.address, 'installed');
+        return [{ name: shown, done: `App updated to ${version}`, error: '' }];
+      }
+      const reply = await api.updateRunnersOf(task.address, task.names);
+      return task.names.map((name, i) => ({ name: `${shown} · ${name}`, done: 'Runner updated', error: reply?.[i] ? reply[i].error ?? '' : 'No result was reported' }));
+    } catch (failure) {
+      return [{ name: shown + (task.kind === 'app' ? ' · app' : ' · runners'), done: '', error: message(failure) }];
+    }
+  }
+  function applyUpdates() {
+    if (!updating) return;
+    const tasks = updating.tasks.filter((task) => updating.chosen.includes(taskKey(task)));
+    const targets = [...new Set(tasks.map((task) => task.address))];
+    setUpdating(undefined);
+    void run('Updating. This can take a few minutes…', async () => {
+      // Computers side by side; on each one the app first, because it brings the runner version.
+      const done = await Promise.all(targets.map(async (target) => {
+        const lines = [];
+        for (const task of tasks.filter((item) => item.address === target)) lines.push(...await perform(task));
+        void read(target);
+        return lines;
+      }));
+      setResults(done.flat());
+    });
+  }
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
     setBusy(label);
     setError('');
     setNotice('');
+    setResults([]);
     try {
       await action();
     } catch (failure) {
@@ -84,7 +183,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     setMissing(undefined);
     void run(`${product === 'installed' ? 'Updating' : 'Installing'} GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
       const version = await api.installOnComputer(target, product);
-      if (add) addToList(target, label);
+      if (add) addToList(target, label); else void read(target);
       setNotice(`${product === 'installed' ? 'Updated GitHub Runner Manager to' : 'Installed GitHub Runner Manager'} ${version} on ${label || nameOf(target)}${add ? ' and added it' : ''}.`);
     });
   }
@@ -103,10 +202,10 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       offerInstall(failure, target, add, label);
       return;
     }
-    if (add) addToList(target, label);
+    if (add) addToList(target, label); else void read(target);
     setNotice(`${add ? 'Added' : 'Connected to'} ${label || nameOf(target)}. It runs GitHub Runner Manager ${version}.`);
   });
-  // Only names are read, and nothing connects until a computer is used.
+  // Only names are read, and nothing connects to a computer that isn't added.
   const findComputers = () => run('Reading your SSH configuration…', async () => {
     const all = (await api.sshComputers()).filter((item) => !taken(item));
     if (all.length) setFound({ all, chosen: [] });
@@ -117,7 +216,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     const chosen = found.chosen;
     change((list) => [...list, ...chosen.filter((item) => !list.includes(item))]);
     setError('');
-    setNotice(`Added ${chosen.join(', ')}. Use Check connection to see whether GitHub Runner Manager answers there.`);
+    setNotice(`Added ${chosen.join(', ')}.`);
     setFound(undefined);
   }
   const findUpdate = (target: string) => run(`Checking for an app update on ${nameOf(target)}…`, async () => {
@@ -137,6 +236,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     setUpdate(undefined);
     void run(`Updating ${nameOf(target)}. This can take a few minutes…`, async () => {
       await api.installComputerUpdate(target, found.version ?? '', found.source_commit ?? '', found.artifact?.sha256 ?? '');
+      void read(target);
       setNotice(`${nameOf(target)} now runs GitHub Runner Manager ${found.version}.`);
     });
   }
@@ -153,18 +253,36 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     <div className="toolbar">
       <Button size="md" renderIcon={Add} disabled={!!busy} onClick={() => { setError(''); setNotice(''); setAdding(true); }}>Add computer</Button>
       <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => void findComputers()}>Import from SSH configuration…</Button>
+      {allTasks.length > 0 && <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => openTasks(allTasks)}>Update all…</Button>}
+      <Button size="md" kind="ghost" renderIcon={Renew} onClick={() => ['', ...computers].forEach((target) => void read(target))}>Refresh</Button>
     </div>
     {busy && !adding && <InlineLoading description={busy} />}
     {!adding && <ErrorNotice error={error} title="That didn’t work" />}
     {notice && <p role="status" className="feedback">{notice}</p>}
-    <TableContainer title="Computers" description="Choose Use to manage a computer’s runners. The bar at the top always shows the chosen one.">
+    {results.length > 0 && <dl className="details-list" role="status" aria-label="Update results">
+      {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
+        <dd>{item.error ? <><strong className="risk">Not updated</strong> · {item.error}</> : item.done}</dd></div>)}
+    </dl>}
+    <TableContainer title="Computers" description="Choose Use, or the number of runners, to manage a computer’s runners. The bar at the top always shows the chosen one.">
       <Table size="md" aria-label="Computers">
-        <TableHead><TableRow><TableHeader>Computer</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
+        <TableHead><TableRow><TableHeader>Computer</TableHeader><TableHeader>App version</TableHeader><TableHeader>Runners</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
         <TableBody>{['', ...computers].map((item) => {
           const shown = nameOf(item) || 'This computer';
+          const info = infos.get(item);
+          const tasks = tasksFor(item);
           return <TableRow key={item}>
             <TableCell>{shown} {item === current && <Tag size="sm" type="blue">Current</Tag>}{shown !== item && item && <span className="cell-detail">{item}</span>}</TableCell>
+            <TableCell><AppVersion info={info} openUpdates={item ? undefined : openUpdates} /></TableCell>
+            <TableCell className="runners-cell">{info?.runners ? <>
+              <button type="button" className="link-button" aria-label={`${plural(info.runners.length)} on ${shown}`} disabled={item !== current && changing}
+                onClick={() => { showRunners(item); focusHeading(); }}>{plural(info.runners.length)}</button>
+              <span className="cell-detail">{summary(info.runners)}</span>
+              {outdatedRunners(info).length > 0 && <span className="cell-detail cell-detail--warning">{outdatedRunners(info).length} can update to {info.runnerVersion}</span>}
+            </> : info?.runnersProblem ? <span className="cell-detail cell-detail--clamped" title={info.runnersProblem}>Couldn’t read them: {info.runnersProblem}</span>
+              : info?.loading && !info.problem ? <span className="cell-detail">Reading…</span> : '–'}</TableCell>
             <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + shown}>
+              {tasks.length > 0 && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => openTasks(tasks)}>Update…</Button>}
+              {info?.problem?.includes(notInstalled) && <Button size="sm" kind="tertiary" disabled={!!busy} onClick={() => setMissing({ address: item, label: '', add: false, product: 'cli' })}>Install…</Button>}
               <Button size="sm" kind="ghost" disabled={item === current || changing} onClick={() => { choose(item); focusHeading(); }}>Use</Button>
               {item && <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="bottom-end">
                 {/* Disabled while adding, so a new name can't become a duplicate. */}
@@ -172,7 +290,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
                 <MenuItem label="Check connection" onClick={() => void check(item, false)} />
                 <MenuItem label="Update app…" onClick={() => void findUpdate(item)} />
                 <MenuItemDivider />
-                <MenuItem kind="danger" label="Remove from list" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); focusHeading(); setError(''); setNotice(`Removed ${shown} from the list. Nothing changed on it.`); }} />
+                <MenuItem kind="danger" label="Remove from list" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); forget(item); focusHeading(); setError(''); setNotice(`Removed ${shown} from the list. Nothing changed on it.`); }} />
               </MenuButton>}
             </div></TableCell>
           </TableRow>;
@@ -229,6 +347,18 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
         <p className="helper">For Ubuntu 24.04 and 26.04. The release is verified on this computer, sent over SSH and installed with APT, as root or with sudo without a password. You can manage its runners from here with either one.</p>
       </div>
     </Dialog>}
+    {visible && updating && <Dialog size="sm" hasScrollingContent={updating.tasks.length > 6} modalHeading="Update" primaryButtonText="Update selected" secondaryButtonText="Cancel"
+      primaryButtonDisabled={!updating.chosen.length} onRequestClose={() => setUpdating(undefined)} onRequestSubmit={applyUpdates}>
+      <div className="stack">
+        <CheckboxGroup legendText="Choose what to update">
+          {updating.tasks.map((task, index) => <Checkbox key={taskKey(task)} id={'update-task-' + index} labelText={task.text} checked={updating.chosen.includes(taskKey(task))}
+            data-modal-primary-focus={index === 0 || undefined}
+            onChange={(_, { checked }) => setUpdating({ ...updating, chosen: checked ? [...updating.chosen, taskKey(task)] : updating.chosen.filter((other) => other !== taskKey(task)) })} />)}
+        </CheckboxGroup>
+        <p className="helper">Updating the app leaves its runners and their jobs running. A runner restarts to update; one that is running a job is left unchanged. Where both are chosen, the app goes first and the runners get the version it brings.</p>
+        {updating.tasks.some((task) => !task.address) && <p className="helper">This computer asks for administrator authorization.</p>}
+      </div>
+    </Dialog>}
     {visible && found && <Dialog size="sm" hasScrollingContent={found.all.length > 8} modalHeading="Import from SSH configuration" primaryButtonText="Add selected" secondaryButtonText="Cancel"
       primaryButtonDisabled={!found.chosen.length} onRequestClose={() => setFound(undefined)} onRequestSubmit={importFound}>
       <CheckboxGroup legendText="Computers in ~/.ssh/config that are not in the list yet">
@@ -242,4 +372,21 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       <p>Installs GitHub Runner Manager {update.found.version} over {update.found.current}. The release signature is verified on that computer. Its runners and settings are not changed, and running jobs continue.</p>
     </Dialog>}
   </section>;
+}
+
+function AppVersion({ info, openUpdates }: { info?: Info; openUpdates?: () => void }) {
+  if (info?.problem) {
+    const known = info.problem.includes(tooOld) ? 'Too old to be managed' : info.problem.includes(notInstalled) ? 'Not installed' : '';
+    return known ? <Tag size="sm" type="red">{known}</Tag> : <><Tag size="sm" type="red">No connection</Tag>
+      <span className="cell-detail">{info.problem}</span></>;
+  }
+  if (!info?.version) return <span className="cell-detail">Connecting…</span>;
+  const { update, updateProblem } = info;
+  return <>{info.version}
+    {update?.status === 'available' ? <span className="cell-detail cell-detail--warning">Update available: {update.version}</span>
+      : update?.status === 'up_to_date' ? <span className="cell-detail">Up to date</span>
+      : updateProblem ? <span className="cell-detail cell-detail--clamped" title={updateProblem}>Couldn’t check for updates: {updateProblem}</span>
+      : info.loading && <span className="cell-detail">Checking for updates…</span>}
+    {update?.status === 'available' && openUpdates && <button type="button" className="link-button cell-detail" onClick={openUpdates}>Open Application updates</button>}
+  </>;
 }
