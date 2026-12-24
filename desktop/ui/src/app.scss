@@ -375,6 +375,12 @@ code {
 
 .actions-cell .toolbar {
   flex-wrap: nowrap;
+
+  // Stacked in a narrow window, so no action is cut off at the right.
+  @media (width < 60rem) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .details-list {

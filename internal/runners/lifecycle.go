@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
@@ -320,6 +322,9 @@ func CloneRequest(source, name string) (Request, error) {
 	req.Labels = slices.Clone(req.Labels)
 	if req.CreateUser && req.User == DefaultUser(source) {
 		req.User = DefaultUser(name)
+		if req.User == DefaultUser(source) { // long names are cut to the same user name
+			req.User = fmt.Sprintf("%s-%06x", strings.TrimRight(req.User[:min(24, len(req.User))], "-"), crc32.ChecksumIEEE([]byte(name))&0xffffff)
+		}
 	}
 	return req, req.Validate()
 }

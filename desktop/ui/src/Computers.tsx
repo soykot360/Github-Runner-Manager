@@ -48,12 +48,13 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   visible: boolean; computers: string[]; nameOf: (address: string) => string; rename: (address: string, name: string) => void; current: string; changing: boolean; change: (update: (computers: string[]) => string[]) => void; choose: (address: string) => void;
 }) {
   const [address, setAddress] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<{ address: string; found: UpdateResult }>();
   const [renaming, setRenaming] = useState<{ address: string; name: string }>();
-  const [missing, setMissing] = useState<{ address: string; add: boolean; product: 'cli' | 'desktop' }>();
+  const [missing, setMissing] = useState<{ address: string; label: string; add: boolean; product: 'cli' | 'desktop' }>();
   const [found, setFound] = useState<{ all: string[]; chosen: string[] }>();
   async function run(label: string, action: () => Promise<void>) {
     if (busy) return;
@@ -68,31 +69,33 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       setBusy('');
     }
   }
-  function addToList(target: string) {
+  function addToList(target: string, label: string) {
     change((list) => list.includes(target) ? list : [...list, target]);
+    if (label) rename(target, label);
     setAddress('');
+    setName('');
   }
   function installMissing() {
     if (!missing) return;
-    const { address: target, add, product } = missing;
+    const { address: target, label, add, product } = missing;
     setMissing(undefined);
     void run(`Installing GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
       const version = await api.installOnComputer(target, product);
-      if (add) addToList(target);
-      setNotice(`Installed GitHub Runner Manager ${version} on ${nameOf(target)}${add ? ' and added it' : ''}.`);
+      if (add) addToList(target, label);
+      setNotice(`Installed GitHub Runner Manager ${version} on ${label || nameOf(target)}${add ? ' and added it' : ''}.`);
     });
   }
-  const check = (target: string, add: boolean) => run(`Connecting to ${nameOf(target)}…`, async () => {
+  const check = (target: string, add: boolean, label = '') => run(`Connecting to ${nameOf(target)}…`, async () => {
     let version: string;
     try {
       version = await api.checkComputer(target);
     } catch (failure) {
       if (!message(failure).includes(notInstalled)) throw failure;
-      setMissing({ address: target, add, product: 'cli' });
+      setMissing({ address: target, label, add, product: 'cli' });
       return;
     }
-    if (add) addToList(target);
-    setNotice(`${add ? 'Added' : 'Connected to'} ${nameOf(target)}. It runs GitHub Runner Manager ${version}.`);
+    if (add) addToList(target, label);
+    setNotice(`${add ? 'Added' : 'Connected to'} ${label || nameOf(target)}. It runs GitHub Runner Manager ${version}.`);
   });
   // Only names are read, and nothing connects until a computer is used.
   const findComputers = () => run('Reading your SSH configuration…', async () => {
@@ -127,15 +130,22 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   const taken = (name: string, except?: string) => ['', ...computers].some((item) => item !== except
     && [item || 'This computer', nameOf(item)].some((other) => other.toLowerCase() === name.toLowerCase()));
   const known = computers.includes(wanted) || (!!wanted && taken(wanted));
+  const label = name.trim();
+  const labelTaken = !!label && taken(label);
   const newName = renaming?.name.trim() ?? '';
   const nameTaken = !!renaming && !!newName && taken(newName, renaming.address);
   return <section className="stack" aria-label="Computers">
-    <form className="stack" onSubmit={(event) => { event.preventDefault(); if (wanted && !known) void check(wanted, true); }}>
-      <TextInput id="computer-address" labelText="SSH address" placeholder="laptop or user@host" value={address}
+    <form className="stack" onSubmit={(event) => { event.preventDefault(); if (wanted && !known && !labelTaken) void check(wanted, true, label); }}>
+      <div className="form-row">
+      <div className="field"><TextInput id="computer-address" labelText="SSH address" placeholder="laptop or user@host" value={address}
         helperText="A name from your SSH configuration, user@host, or ssh://user@host:2222." invalid={known} invalidText={computers.includes(wanted) ? 'This computer is already in the list.' : 'Another computer already uses this name.'}
-        autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setAddress(event.target.value)} />
+        autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setAddress(event.target.value)} /></div>
+      <div className="field"><TextInput id="computer-label" labelText="Name (optional)" placeholder="Build server" maxLength={40} value={name}
+        helperText="Shown only in this app. Leave empty to show the address." invalid={labelTaken} invalidText="Another computer already uses this name."
+        onChange={(event) => setName(event.target.value)} /></div>
+      </div>
       <div className="toolbar">
-        <Button size="md" type="submit" renderIcon={Add} disabled={!wanted || known}>Add computer</Button>
+        <Button size="md" type="submit" renderIcon={Add} disabled={!wanted || known || labelTaken}>Add computer</Button>
         <Button size="md" kind="tertiary" disabled={!!busy} onClick={() => void findComputers()}>Import from SSH configuration…</Button>
       </div>
     </form>
@@ -146,15 +156,16 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       <Table size="md" aria-label="Computers">
         <TableHead><TableRow><TableHeader>Computer</TableHeader><TableHeader>Actions</TableHeader></TableRow></TableHead>
         <TableBody>{['', ...computers].map((item) => {
-          const name = nameOf(item) || 'This computer';
+          const shown = nameOf(item) || 'This computer';
           return <TableRow key={item}>
-            <TableCell>{name} {item === current && <Tag size="sm" type="blue">Current</Tag>}{name !== item && item && <span className="cell-detail">{item}</span>}</TableCell>
-            <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + name}>
+            <TableCell>{shown} {item === current && <Tag size="sm" type="blue">Current</Tag>}{shown !== item && item && <span className="cell-detail">{item}</span>}</TableCell>
+            <TableCell className="actions-cell"><div className="toolbar" role="group" aria-label={'Actions for ' + shown}>
               <Button size="sm" kind="ghost" disabled={item === current || changing} onClick={() => { choose(item); focusHeading(); }}>Use</Button>
-              {item && <Button size="sm" kind="ghost" onClick={() => setRenaming({ address: item, name: nameOf(item) })}>Rename…</Button>}
+              {/* Disabled while adding, so a new name can't become a duplicate. */}
+              {item && <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => setRenaming({ address: item, name: nameOf(item) })}>Rename…</Button>}
               {item && <Button size="sm" kind="ghost" onClick={() => void check(item, false)}>Check connection</Button>}
               {item && <Button size="sm" kind="ghost" onClick={() => void findUpdate(item)}>Update app…</Button>}
-              {item && <Button size="sm" kind="danger--ghost" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); focusHeading(); setError(''); setNotice(`Removed ${name} from the list. Nothing changed on it.`); }}>Remove from list</Button>}
+              {item && <Button size="sm" kind="danger--ghost" disabled={item === current && changing} onClick={() => { rename(item, ''); if (item === current) choose(''); change((list) => list.filter((other) => other !== item)); focusHeading(); setError(''); setNotice(`Removed ${shown} from the list. Nothing changed on it.`); }}>Remove from list</Button>}
             </div></TableCell>
           </TableRow>;
         })}</TableBody>

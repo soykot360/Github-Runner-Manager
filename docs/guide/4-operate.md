@@ -41,7 +41,8 @@ over SSH, such as a laptop or a server without a screen.
 1. Make sure `ssh ADDRESS` from this computer signs in with a key and asks
    nothing. Ports, keys and jump hosts come from your SSH configuration.
 2. In the Desktop open **Computers**, enter the address (`laptop`,
-   `user@host` or `ssh://user@host:2222`) and choose **Add computer**. Or
+   `user@host` or `ssh://user@host:2222`) and, if you like, a name, then choose
+   **Add computer**. Or
    choose **Import from SSH configuration…** and pick from the computers named
    in `~/.ssh/config`. Only their names are read, never your keys.
 3. If the computer does not have GitHub Runner Manager yet, the Desktop offers
@@ -56,8 +57,8 @@ over SSH, such as a laptop or a server without a screen.
 
 ![Computers: add by SSH address, import, and the actions of each computer](images/computers.png)
 
-**Rename…** in the list gives a computer a name of your choice. It is shown
-only in this app; the connection keeps using the address.
+The name is optional, and **Rename…** in the list changes it. It is shown only
+in this app; the connection keeps using the address.
 
 Changing runners there needs root, or an account that can run `sudo` without a
 password; otherwise you can only look. To allow only what this app
@@ -94,7 +95,7 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 | **Recent jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
 | **Access and security** | The runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
-| **Settings** | [Reconfigure in place](#change-settings-in-place) and clone |
+| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [reconfigure in place](#change-settings-in-place) and clone |
 | **Lifecycle** | The last setup or repair, step by step; start at boot, repair, runner version, removal |
 
 ![Runner details: overview](images/runner-details.png)
@@ -172,6 +173,30 @@ Make a new runner with them instead, then remove the old one:
 ghrunner runner clone NAME --name NAME-2 --yes
 ```
 
+## Run several jobs at the same time
+
+A GitHub runner takes one job at a time. To run more, the computer needs more
+runners with the same labels; GitHub gives each waiting job to a free one.
+
+Desktop: open the runner, then **Settings → Jobs at the same time**. Enter a
+number from 1 to 16 and choose **Review change**. The app adds copies named
+`NAME-2`, `NAME-3` and so on, each with its own work folder. A lower number
+removes the highest-numbered copies, with their work folders and dedicated
+users, and unregisters them; a copy that is running a job is not removed.
+
+- The copies share the computer's processor, memory and disk, so raise the
+  number in small steps.
+- Without a saved account, adding asks for one registration token; removing
+  needs an account.
+- Copies are found by their name, target, group and labels. Later changes to
+  the first runner don't reach them, so change several runners one by one.
+- Your computer may ask for administrator approval for each runner.
+
+```sh
+ghrunner runner clone NAME --name NAME-2 --yes   # one more job at a time
+ghrunner runner remove NAME-2 --dry-run          # review before removing it again
+```
+
 ## Change the runner version
 
 GitHub's runner program updates itself unless you turned automatic updates
@@ -189,7 +214,12 @@ installed beside the current one; the service switches to it and the old one
 is kept for rollback. On Linux, runners on the same computer share one copy
 of each version.
 
-Desktop: **Change runner version…** in the runner's menu; **Roll back to …**
+Desktop: a runner older than the version this app installs says **Update
+available** in the list and on its page; choose **Update runner…** there, or
+select several and use **Change selected → Update runner…**. A runner can also
+update itself; without a chosen account the app can't see that, so check its
+version on GitHub first: the offered version could then be the older one. To pick another version, use
+**Change runner version…** in the runner's menu; **Roll back to …**
 appears there after an update.
 
 ## Repair

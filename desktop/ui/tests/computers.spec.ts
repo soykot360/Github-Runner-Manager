@@ -181,6 +181,30 @@ test('a computer gets a name of its own, while calls keep using its address', as
   expect(await page.evaluate(() => localStorage.getItem('grm.computer-names'))).toBe('{}');
 });
 
+test('a computer is added with its address and a name', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('grm.computers')) localStorage.setItem('grm.computers', '["laptop"]'); });
+  await twoComputers(page, []);
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const [address, name, add] = [page.getByLabel('SSH address'), page.getByLabel('Name (optional)'), page.getByRole('button', { name: 'Add computer' })];
+  await address.fill('offline');
+  await name.fill('LAPTOP');
+  await expect(page.getByText('Another computer already uses this name.')).toBeVisible();
+  await expect(add).toBeDisabled();
+  await name.fill(' Build server ');
+  await add.click();
+  await expect(page.getByText('run ssh offline once')).toBeVisible();
+  await expect(name).toHaveValue(' Build server '); // kept for another try
+  await address.fill('root@10.0.0.5');
+  await axe(page, 'add a computer with a name');
+  await add.click();
+  await expect(page.getByText('Added Build server. It runs GitHub Runner Manager 0.9.0.')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Build server root@10.0.0.5' })).toBeVisible();
+  await expect(name).toHaveValue('');
+  await page.reload();
+  await expect(page.getByLabel('Computer', { exact: true }).locator('option')).toHaveText(['This computer', 'laptop', 'Build server']);
+});
+
 test('computers are imported from the SSH configuration without connecting to them', async ({ page }) => {
   const calls: Call[] = [];
   let hosts = ['laptop', 'sun', 'build'];
