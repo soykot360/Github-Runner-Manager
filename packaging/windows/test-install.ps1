@@ -17,7 +17,8 @@ function Check-Programs([string]$Directory) {
     $desktop = Join-Path $Directory ghrunner-desktop.exe
     $cliVersion = & $cli version
     if ($LASTEXITCODE -ne 0 -or $cliVersion -ne $Version) { throw 'Unexpected CLI version' }
-    $desktopVersion = & $desktop --version
+    # PowerShell waits for a windowed program only when its output is piped.
+    $desktopVersion = (& $desktop --version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $desktopVersion -ne $Version) { throw 'Unexpected Desktop version' }
 }
 
