@@ -427,6 +427,16 @@ code {
   }
 }
 
+// Without the room Carbon keeps for an icon, the buttons fit beside the other columns.
+.actions-cell .cds--btn--tertiary {
+  min-inline-size: 0;
+  padding-inline-end: carbon.$spacing-05;
+}
+
+.workspace .cds--data-table td.runners-cell {
+  min-inline-size: 7rem;
+}
+
 .details-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -497,6 +507,11 @@ code {
   outline: 2px solid carbon.$focus;
 }
 
+// The plain link colour is under 4.5:1 on a hovered or selected row.
+.cds--data-table tr:hover .link-button, .cds--data-table--selected .link-button {
+  color: carbon.$link-primary-hover;
+}
+
 .runner-name {
   display: inline-flex;
   align-items: center;
@@ -532,14 +547,14 @@ code {
   @include carbon.type-style('helper-text-01');
 }
 
-// Compact, so the whole menu fits the smallest window.
-.bulk-menu {
-  align-self: center;
+.bulk-bar {
+  padding: carbon.$spacing-02 carbon.$spacing-05;
+  background: carbon.$layer;
 }
 
 // Selectable runner rows: spare width goes to the name and repository, not to the actions.
 .workspace .cds--data-table td.cds--table-column-checkbox + td {
-  inline-size: 45%;
+  inline-size: 35%;
 }
 
 // Two lines at most, so a long repository name can't stretch the row; runner details show all of it.
@@ -746,8 +761,42 @@ code {
 
 // The status leads the page of a runner.
 .workspace .cds--data-table td.status-cell {
-  inline-size: 30%;
+  inline-size: 25%;
   min-inline-size: 9rem;
+}
+
+@container (max-width: 36rem) {
+  .workspace .cds--data-table td.status-cell {
+    min-inline-size: 7rem;
+  }
+
+  // Sortable headers keep room for their arrow and stay in line with the cells.
+  .workspace .cds--data-table .cds--table-sort {
+    padding-inline: carbon.$spacing-02;
+  }
+
+  .workspace .cds--data-table th[aria-sort] {
+    padding-inline: 0;
+  }
+
+  // The built-in labels name the operating system too, and a runner's details its version.
+  .workspace .cds--data-table .os-cell {
+    display: none;
+  }
+}
+
+// Only a wide window has room for how each runner is set up.
+@container (max-width: 68rem) {
+  .workspace .cds--data-table .setup-cell {
+    display: none;
+  }
+}
+
+// Labels are on the runner's page too, so they give way first.
+@container (max-width: 52rem) {
+  .workspace .cds--data-table .labels-cell {
+    display: none;
+  }
 }
 
 .runner-status, .helper, .ops-panel p, .cds--modal-content p:not([class*='cds--']) {

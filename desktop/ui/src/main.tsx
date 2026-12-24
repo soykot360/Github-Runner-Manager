@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent, useSyncExternalStore } f
 import { createRoot } from 'react-dom/client';
 import {
   Breadcrumb, BreadcrumbItem, Button, DataTable, FeatureFlags, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, MenuItemRadioGroup,
-  Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
+  Pagination, PasswordInput, Select, SelectItem, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableSelectAll, TableSelectRow,
   TableRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tag,
 } from '@carbon/react';
 import { Add, Cloud, Dashboard, ListBoxes, Renew, ServerProxy, UserMultiple } from '@carbon/icons-react';
@@ -14,7 +14,7 @@ import { BrowserConnection } from './BrowserConnection';
 import { AppConnection } from './AppConnection';
 import { TokenWizard } from './TokenWizard';
 import { Updates } from './Updates';
-import { LocalRunners } from './Runners';
+import { BatchDialog, BulkLabels, knownReason, LocalRunners } from './Runners';
 import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
@@ -243,7 +243,8 @@ function App() {
         </header>
         <ErrorNotice error={error} title="Local storage unavailable" />
         <div hidden={view !== 'updates'}><Updates current={version} request={updateRequest} onAvailable={setUpdateAvailable} /></div>
-        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} nameOf={nameOf} rename={renameComputer} current={computer} changing={changing} change={setComputers} choose={choose} /></div>
+        <div hidden={view !== 'computers'}><Computers visible={view === 'computers'} computers={computers} nameOf={nameOf} rename={renameComputer} current={computer} changing={changing} change={setComputers} choose={choose} account={profile}
+          openUpdates={openUpdates} showRunners={(address) => { choose(address); open('local'); }} /></div>
         {view === 'updates' || view === 'computers' ? null : view === 'accounts' ? (
           <Accounts profiles={profiles} current={profile} loading={loading} available={!error} reload={loadProfiles} connectRequest={connectRequest}
             select={(id) => setProfile(id)} addRunner={addWithToken} />
@@ -359,6 +360,22 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
+  // Whether each account's sign-in works: '' when it does, else why not. A changed account is unknown again.
+  const [checks, setChecks] = useState<Record<string, string>>({});
+  useEffect(() => setChecks({}), [profiles]);
+
+  async function checkAll() {
+    setBusy(true);
+    setError('');
+    setFailed(undefined);
+    setFeedback('');
+    setChecks({});
+    for (const { id } of profiles.filter((account) => !legacyAccount(account))) {
+      const problem = await api.verify(id).then(() => '', (failure) => message(failure) || 'Unknown error');
+      setChecks((known) => ({ ...known, [id]: problem }));
+    }
+    setBusy(false);
+  }
 
   function close() {
     if (busy || sessionLoading) return;
@@ -476,6 +493,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
         <Button size="md" renderIcon={Add} disabled={loading || busy || !available} onClick={() => setAction({kind: 'connect'})}>Connect GitHub account</Button>
         <Button size="md" kind="tertiary" onClick={addRunner}>Add runner with a token</Button>
         <Button size="md" kind="ghost" renderIcon={Renew} disabled={loading || busy} onClick={() => void reload()}>Refresh</Button>
+        {available && profiles.length > 0 && <Button size="md" kind="ghost" disabled={loading || busy} onClick={() => void checkAll()}>Check sign-ins</Button>}
         {(loading || busy) && <InlineLoading description="Updating account information…" />}
       </div>
       <ErrorNotice error={error} />
@@ -513,9 +531,11 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
                   <TableCell><div className="tags">
                     {legacy ? <Tag size="sm" type="red">Unsupported host</Tag> : account.id === current && <Tag size="sm" type="blue">Current</Tag>}
                     {account.default && <Tag size="sm" type="gray">Default</Tag>}
-                  </div></TableCell>
+                    {account.id in checks && <Tag size="sm" type={checks[account.id] ? 'red' : 'green'}>{checks[account.id] ? 'Sign-in failed' : 'Sign-in works'}</Tag>}
+                  </div>{checks[account.id] && <span className="cell-detail cell-detail--warning">{/expired or revoked/.test(checks[account.id]) ? 'It has expired or was revoked.' : knownReason(checks[account.id]) ?? checks[account.id]}</span>}</TableCell>
                   <TableCell className="actions-cell">
                     <div className="toolbar" role="group" aria-label={'Actions for ' + account.login}>
+                      {checks[account.id] && <Button size="sm" kind="tertiary" disabled={busy} onClick={() => reconnect(account)}>Sign in again…</Button>}
                       {!legacy && <Button size="sm" kind="ghost" disabled={busy || account.id === current} onClick={() => { select(account.id); setFeedback(account.login + ' is now the current account.'); }}>Use</Button>}
                       <MenuButton label="Actions" kind="ghost" size="sm" menuAlignment="top-end" disabled={busy}>
                         {legacy ? <MenuItem label="Migration guide" onClick={() => void Browser.OpenURL(migrationGuide)} /> : <>
@@ -628,12 +648,15 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
 
 const columns = [
   { key: 'name', header: 'Runner' }, { key: 'os', header: 'OS' },
-  { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'labels', header: 'Labels' },
+  { key: 'detail', header: 'GitHub status' }, { key: 'activity', header: 'Activity' }, { key: 'version', header: 'Version' }, { key: 'labels', header: 'Labels' },
 ];
+
+// Columns the smallest window has no room for.
+const wideOnly: Record<string, string | undefined> = { os: 'os-cell', version: 'os-cell' };
 
 const row = (item: InventoryItem) => ({
   id: String(item.id), name: item.name ?? String(item.id), os: item.os ?? 'Unknown',
-  detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–',
+  detail: item.status ?? 'Unknown', activity: item.busy ? 'Busy' : item.status === 'online' ? 'Idle' : '–', version: item.version || 'Unknown',
   labels: (item.labels ?? []).map((label) => label.name).join(', '),
 });
 
@@ -652,6 +675,7 @@ function Inventory({ profile }: { profile: string }) {
   const [targetError, setTargetError] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [batch, setBatch] = useState<{ kind: 'labels' | 'delete'; runners: InventoryItem[] }>();
 
   useEffect(() => {
     if (manual) return;
@@ -762,9 +786,10 @@ function Inventory({ profile }: { profile: string }) {
         <div><Button size="md" kind="tertiary" onClick={refresh}>Refresh</Button></div>
       </EmptyState> : (
         <DataTable rows={rows} headers={columns} isSortable size="md">
-          {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, onInputChange }) => {
+          {({ rows: visible, headers, getHeaderProps, getTableProps, getToolbarProps, getSelectionProps, selectedRows, onInputChange }) => {
             const lastPage = Math.max(1, Math.ceil(visible.length / pageSize));
             const current = Math.min(page, lastPage);
+            const chosen = records.filter((record) => selectedRows.some((item) => item.id === String(record.id)));
             return <TableContainer title={query.target}
               description={`${records.length} runners · ${records.filter(record => record.status === 'online').length} online · ${records.filter(record => record.status === 'offline').length} offline · ${records.filter(record => record.busy).length} busy`}>
               <TableToolbar {...getToolbarProps()} aria-label="runners table toolbar">
@@ -774,17 +799,24 @@ function Inventory({ profile }: { profile: string }) {
                   <Button kind="ghost" renderIcon={Renew} onClick={refresh}>Refresh</Button>
                 </TableToolbarContent>
               </TableToolbar>
+              <div className="toolbar bulk-bar" role="group" aria-label="Change selected runners">
+                <span className="helper">{chosen.length ? `${chosen.length} selected:` : 'Select runners to change them together:'}</span>
+                <Button size="sm" kind="ghost" disabled={!chosen.length} onClick={() => setBatch({ kind: 'labels', runners: chosen })}>Edit labels…</Button>
+                <Button size="sm" kind="danger--ghost" disabled={!chosen.length} onClick={() => setBatch({ kind: 'delete', runners: chosen })}>Delete on GitHub…</Button>
+              </div>
               <Table {...getTableProps()} aria-label="runners">
                 <TableHead><TableRow>
+                  <TableSelectAll {...getSelectionProps()} aria-label="Select all runners in the list" />
                   {headers.map((header) => {
                     const { key, ...props } = getHeaderProps({header});
-                    return <TableHeader key={key} {...props}>{header.header}</TableHeader>;
+                    return <TableHeader key={key} {...props} className={wideOnly[header.key]}>{header.header}</TableHeader>;
                   })}
                 </TableRow></TableHead>
                 <TableBody>
-                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length}>No runners match the filter.</TableCell></TableRow>}
+                  {visible.length === 0 && <TableRow><TableCell colSpan={headers.length + 1}>No runners match the filter.</TableCell></TableRow>}
                   {visible.slice((current - 1) * pageSize, current * pageSize).map((record) => <TableRow key={record.id}>
-                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : 'short-cell'}>
+                    <TableSelectRow {...getSelectionProps({ row: record })} aria-label={'Select ' + (records.find((item) => String(item.id) === record.id)?.name ?? record.id)} />
+                    {record.cells.map((cell) => <TableCell key={cell.id} className={cell.info.header === 'name' || cell.info.header === 'labels' ? undefined : ['short-cell', wideOnly[cell.info.header]].filter(Boolean).join(' ')}>
                       {cell.info.header === 'name' && Number.isSafeInteger(Number(record.id))
                         ? <button type="button" className="link-button" onClick={() => setRunnerID(record.id)}>{cell.value}</button>
                         : cell.value}
@@ -798,6 +830,14 @@ function Inventory({ profile }: { profile: string }) {
           }}
         </DataTable>
       ))}
+      {batch?.kind === 'labels' && <BulkLabels account={profile} onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+        runners={batch.runners.map((item) => ({ id: String(item.id), name: item.name ?? String(item.id), scope: query.scope, target: query.target, labels: item.labels ?? [] }))} />}
+      {batch?.kind === 'delete' && <BatchDialog danger heading={`Delete ${batch.runners.length} ${batch.runners.length === 1 ? 'runner' : 'runners'} on GitHub`} button="Delete runners"
+        onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+        tasks={batch.runners.map((item) => ({ name: item.name ?? String(item.id), run: () => api.deleteRemoteRunner(profile, query.scope, query.target, String(item.id)) }))}>
+        <p>{batch.runners.map((item) => item.name).join(', ')}</p>
+        <p>{`This only unregisters them from ${query.target}: GitHub stops sending them jobs at once and a running job is cancelled. Nothing changes on the computers that run them. For runners on a computer you manage here, use Remove in Runners instead.`}</p>
+      </BatchDialog>}
       {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
         runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
     </section>

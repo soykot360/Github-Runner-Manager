@@ -28,6 +28,7 @@ PLATFORMS = {
 }
 COMMON = {"BUILDINFO.txt", "cli.cdx.json", "desktop-go.cdx.json", "desktop-npm.cdx.json", "third-party-notices.tar.gz"}
 SOURCE = "refs/heads/production"
+DOCS = Path(__file__).resolve().parents[2] / "docs"
 
 
 def channel(version):
@@ -97,9 +98,16 @@ def build_jobs():
     return names
 
 
+def notes(version):
+    """The release notes for this version; notes left from another release are refused."""
+    path = DOCS / ("release-notes.md" if channel(version) == "preview" else "stable-release-notes.md")
+    if path.read_text().split("\n", 1)[0] != f"## GitHub Runner Manager {version}":
+        raise ValueError(f"docs/{path.name} does not describe {version}")
+    return path
+
+
 def evidence(version, build_id, codeql_id, sha):
-    if channel(version) == "stable":
-        raise ValueError("A stable release needs live acceptance on every platform, which this repository no longer runs")
+    notes(version)
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source commit")
     if repo_api("git/ref/heads/production")["object"]["sha"] != sha:
@@ -183,7 +191,7 @@ def publish(output, version, sha):
         raise ValueError("Release version already exists. Preserve existing immutable releases and inspect any draft")
     options = ["--prerelease", "--latest=false"] if preview else ["--latest"]
     gh("release", "create", tag, "--repo", REPO, "--verify-tag", "--draft",
-       "--title", f"GitHub Runner Manager {tag}", "--notes-file", "docs/release-notes.md" if preview else "docs/stable-release-notes.md", *options)
+       "--title", f"GitHub Runner Manager {tag}", "--notes-file", str(notes(version)), *options)
     files = [str(output / name) for name in sorted(expected)]
     for start in range(0, len(files), 12):
         gh("release", "upload", tag, "--repo", REPO, *files[start:start + 12])

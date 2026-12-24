@@ -36,10 +36,13 @@ install a saved package yourself, see [Installation](installation.md).
 
 ## Other computers
 
-**Computers → Update app…** updates the app on a computer you manage over SSH.
-That computer finds the newest release on the channel chosen here, verifies it
+**Computers** shows the app version of every computer you manage over SSH and checks
+once, when you open it, whether an update is available. **Update…** updates one of
+them and **Update all…** all of them.
+Each computer finds the newest release on the channel chosen here, verifies it
 itself and installs it, together with the desktop app if a Linux computer has
-both. It needs root or `sudo` without a password there. See
+both. If the app there is too old for that, this computer verifies the version you
+use here and installs it there over SSH (Ubuntu 24.04 and 26.04). It needs root or `sudo` without a password there. See
 [other computers](guide/4-operate.md#other-computers).
 
 ## Command line

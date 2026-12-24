@@ -1,4 +1,4 @@
-import { axe, test, expect, fixtures, layoutProblems, localRunners, mockBackend, openView, viewports } from './fixtures';
+import { axe, test, expect, fixtures, layoutProblems, localRunners, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 type Call = [computer: string, method: string, args: unknown[]];
 
@@ -88,6 +88,8 @@ test('the app on another computer is updated after review', async ({ page }) => 
     const [computer, method, args] = raw as Call;
     calls.push([computer, method, args]);
     const found = { current: '0.9.0', channel: 'beta', status: 'available', checked: '2026-12-05T10:00:00Z', version: '0.9.1', source_commit: 'abc', artifact: { name: 'x', size: 1, platform: 'Linux', sha256: 'def' }, artifact_verified: false };
+    if (method === 'Version') return '0.9.0';
+    if (method === 'LocalRunners') return [];
     return method === 'CheckUpdate' ? found : { ...found, status: 'installed' };
   } });
   await page.goto('/');
@@ -96,10 +98,11 @@ test('the app on another computer is updated after review', async ({ page }) => 
   await page.getByRole('menuitem', { name: 'Update app…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Update the app on laptop' });
   await expect(dialog).toContainText('0.9.1 over 0.9.0');
-  expect(calls).toHaveLength(1);
+  const installs = () => calls.filter(([, method]) => method === 'InstallUpdate');
+  expect(installs()).toEqual([]);
   await dialog.getByRole('button', { name: 'Install update' }).click();
   await expect(page.getByText('laptop now runs GitHub Runner Manager 0.9.1.')).toBeVisible();
-  expect(calls[1]).toEqual(['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']]);
+  expect(installs()).toEqual([['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']]]);
 });
 
 test('Back never shows a runner page of another computer, and confirmations name the computer', async ({ page }) => {
@@ -123,9 +126,9 @@ test('the list keeps an edit made while a computer is being added, and an update
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await mockBackend(page, { OnComputer: async (raw) => {
-    const [computer] = raw as Call;
+    const [computer, method] = raw as Call;
     if (computer === 'new') await held;
-    return '0.9.0';
+    return method === 'Version' ? '0.9.0' : null;
   } });
   await page.goto('/');
   await openView(page, 'Computers');
@@ -217,7 +220,7 @@ test('a computer is added with its address and a name', async ({ page }) => {
   await expect(page.getByLabel('Computer', { exact: true }).locator('option')).toHaveText(['This computer', 'laptop', 'Build server']);
 });
 
-test('computers are imported from the SSH configuration without connecting to them', async ({ page }) => {
+test('computers are imported from the SSH configuration and only added ones are connected to', async ({ page }) => {
   const calls: Call[] = [];
   let hosts = ['laptop', 'sun', 'build'];
   await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop"]'));
@@ -232,10 +235,11 @@ test('computers are imported from the SSH configuration without connecting to th
   await expect(dialog.getByRole('button', { name: 'Add selected' })).toBeDisabled();
   await dialog.getByText('sun', { exact: true }).click();
   await axe(page, 'import computers');
+  expect(new Set(calls.map(([computer]) => computer))).toEqual(new Set(['laptop']));
   await dialog.getByRole('button', { name: 'Add selected' }).click();
   await expect(page.getByText('Added sun.')).toBeVisible();
   await expect(page.getByLabel('Computer', { exact: true }).locator('option')).toHaveText(['This computer', 'laptop', 'sun']);
-  expect(calls).toEqual([]);
+  await expect.poll(() => new Set(calls.map(([computer]) => computer))).toEqual(new Set(['laptop', 'sun']));
   hosts = ['laptop', 'sun'];
   await open.click();
   await expect(page.getByText('names no other computers to add')).toBeVisible();
@@ -300,6 +304,116 @@ test('a computer without the app gets it from here, as the command-line tool or 
   await expect(page.getByText('Installed GitHub Runner Manager 0.9.0 on root@10.0.0.9 and added it.')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'root@10.0.0.9', exact: true })).toBeVisible();
   expect(installs).toEqual([['root@10.0.0.9', 'cli'], ['root@10.0.0.9', 'desktop']]);
+});
+
+test('a computer with an app too old to answer is updated from here', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["earth"]'));
+  const installs: unknown[][] = [];
+  await mockBackend(page, {
+    OnComputer: (raw) => {
+      if (installs.length) return (raw as Call)[1] === 'Version' ? '0.9.0' : null;
+      throw new Error('the GitHub Runner Manager on earth is too old to be managed from here; choose Check connection under Computers to update it');
+    },
+    InstallOnComputer: (args) => { installs.push(args); return '0.9.0'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const dialog = page.getByRole('dialog', { name: 'Update the app on earth' });
+  const open = async (item: string) => {
+    await page.getByRole('group', { name: 'Actions for earth' }).getByRole('button', { name: 'Actions' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+    await expect(dialog).toBeVisible();
+  };
+  await open('Check connection');
+  await axe(page, 'update an old app');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(installs).toEqual([]);
+  await open('Update app…');
+  await dialog.getByRole('button', { name: 'Install update' }).click();
+  await expect(page.getByText('Updated GitHub Runner Manager to 0.9.0 on earth.')).toBeVisible();
+  expect(installs).toEqual([['earth', 'installed']]);
+});
+
+test('the list shows versions and updates, and updates apps and runners one by one or together', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('grm.computers', '["laptop","earth","offline"]'));
+  const calls: Call[] = [];
+  const runner = (name: string, version: string) => ({ ...localRunners[0], service: { ...localRunners[0].service, busy: false },
+    record: { ...localRunners[0].record, runner_version: version, request: { ...localRunners[0].record.request, name } } });
+  const found = { current: '0.9.0', channel: 'beta', status: 'available', checked: '', version: '0.9.1', source_commit: 'abc', artifact: { name: 'x', size: 1, platform: 'Linux', sha256: 'def' }, artifact_verified: false };
+  const defaults = { ...(fixtures.RunnerDefaults([]) as object), runner_version: '2.339.1' };
+  let laptop = [runner('a', '2.338.2'), runner('b', '2.338.2'), runner('c', '2.339.1')];
+  await mockBackend(page, {
+    CheckUpdate: () => ({ ...found, status: 'up_to_date' }), RunnerDefaults: () => defaults, LocalRunners: () => [runner('here-old', '2.338.2')],
+    BulkRunners: (args) => { calls.push(['', 'BulkRunners', args]); return [{}]; },
+    InstallOnComputer: (args) => { calls.push([String(args[0]), 'InstallOnComputer', args]); return '0.9.0'; },
+    OnComputer: (raw) => {
+      const [computer, method, args] = raw as Call;
+      if (computer === 'offline') throw new Error('offline refused the SSH sign-in');
+      if (computer === 'earth') throw new Error('the GitHub Runner Manager on earth is too old to be managed from here; choose Check connection');
+      if (method === 'InstallUpdate' || method === 'BulkRunners') calls.push([computer, method, args]);
+      return { Version: '0.9.0', CheckUpdate: found, RunnerDefaults: defaults, LocalRunners: laptop,
+        InstallUpdate: found, BulkRunners: [{}, { error: 'a job is running' }] }[method] ?? null;
+    },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await openView(page, 'Computers');
+  const row = (name: string) => page.getByRole('table', { name: 'Computers' }).getByRole('row').filter({ has: page.getByRole('group', { name: 'Actions for ' + name, exact: true }) }).or(
+    page.getByRole('table', { name: 'Computers' }).getByRole('row', { name: new RegExp('^' + name) })).first();
+  await expect(row('laptop')).toContainText('0.9.0Update available: 0.9.1');
+  await expect(row('laptop')).toContainText('2 can update to 2.339.1');
+  await expect(row('This computer')).toContainText('Up to date');
+  await expect(row('earth')).toContainText('Too old to be managed');
+  await expect(row('offline')).toContainText('offline refused the SSH sign-in');
+  expect(await layoutProblems(page, 'light')).toEqual([]);
+  await row('laptop').getByRole('button', { name: 'Update…' }).scrollIntoViewIfNeeded();
+  await withinViewport(page, '[aria-label="Actions for laptop"] button');
+  await axe(page, 'computers with updates');
+
+  // One computer: only its own updates are offered.
+  await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Update' });
+  await expect(dialog.getByRole('checkbox', { name: /^laptop: / })).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('button', { name: 'Update all…' }).click();
+  await expect(dialog.getByRole('checkbox', { name: /→/ })).toHaveCount(4);
+  await expect(dialog).toContainText('laptop: 2 runners → 2.339.1 (a, b)');
+  await axe(page, 'update dialog');
+  await dialog.getByText('This computer: 1 runner').click(); // left out
+  expect(calls).toEqual([]);
+  await dialog.getByRole('button', { name: 'Update selected' }).click();
+  const results = page.getByRole('status', { name: 'Update results' });
+  await expect(results).toContainText('a job is running');
+  await expect(results).toContainText('earthApp updated to 0.9.0');
+  // On a computer the app goes first, then its runners.
+  expect(calls.filter(([computer]) => computer === 'laptop')).toEqual([['laptop', 'InstallUpdate', ['0.9.1', 'abc', 'def']], ['laptop', 'BulkRunners', ['update', ['a', 'b'], false, '']]]);
+  expect(calls.filter(([computer]) => computer !== 'laptop')).toEqual([['earth', 'InstallOnComputer', ['earth', 'installed']]]);
+
+  // Cancelling running jobs is a choice of its own, and the dialog names the jobs that run now, not when the list was read.
+  calls.length = 0;
+  const busy = (name: string) => ({ ...runner(name, '2.338.2'), service: { ...localRunners[0].service, busy: true } });
+  laptop = [busy('a'), runner('b', '2.338.2'), runner('c', '2.339.1')];
+  await expect(dialog).toHaveCount(0);
+  await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  await expect(dialog).toContainText('Running a job now: laptop · a.');
+  await dialog.getByText('Cancel any running job on these runners').click();
+  await dialog.getByRole('button', { name: 'Update selected' }).click();
+  await expect.poll(() => calls.find(([, method]) => method === 'BulkRunners')?.[2]).toEqual(['update', ['a', 'b'], true, '']);
+
+  // A runner that got a newer version after the dialog opened is not put back.
+  calls.length = 0;
+  await expect(results).toContainText('laptop · a');
+  await row('laptop').getByRole('button', { name: 'Update…' }).click();
+  await expect(dialog.getByText('Checking what runs there now…')).toHaveCount(0);
+  await expect(dialog).toContainText('2 runners → 2.339.1 (a, b)');
+  laptop = [runner('a', '2.340.0'), runner('b', '2.338.2'), runner('c', '2.339.1')];
+  await dialog.getByRole('button', { name: 'Update selected' }).click();
+  await expect(results).toContainText('Nothing to update');
+  expect(calls.find(([, method]) => method === 'BulkRunners')?.[2]).toEqual(['update', ['b'], false, '']);
+
+  await page.getByRole('button', { name: '3 runners on laptop' }).click();
+  await expect(page.getByRole('heading', { name: 'Runners on laptop' })).toBeVisible();
 });
 
 for (const [size, viewport] of Object.entries(viewports)) {

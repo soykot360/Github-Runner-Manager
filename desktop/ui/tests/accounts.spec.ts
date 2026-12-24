@@ -1,4 +1,4 @@
-import { axe, test, expect, fixtures, legacyAccount, mockBackend, openView, viewports, withinViewport } from './fixtures';
+import { axe, test, expect, fixtures, layoutProblems, legacyAccount, mockBackend, openView, viewports, withinViewport } from './fixtures';
 
 const app = { id: 123456, slug: 'runner-app', name: 'Runner App' };
 const installations = [
@@ -97,6 +97,21 @@ test('a failed verification offers the matching way to sign in again', async ({ 
   await page.getByRole('menuitem', { name: 'Verify identity' }).click();
   await expect(page.getByText('the token expired or was revoked')).toBeVisible();
   await page.getByRole('button', { name: 'Replace token' }).click();
+  await expect(page.getByRole('dialog', { name: 'Replace token' })).toBeVisible();
+});
+
+test('all sign-ins are checked at once, and a failed one is renewed from its row', async ({ page }) => {
+  await mockBackend(page, { VerifyAccount: ([id]) => { if (!String(id).endsWith('1')) throw new Error('GitHub API HTTP 401: credential is invalid, expired or revoked'); return { login: 'octo-operator', id: 1 }; } });
+  await page.goto('/');
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Check sign-ins' }).click();
+  await expect(page.getByRole('row', { name: /octo-operator/ })).toContainText('Sign-in works');
+  const failed = page.getByRole('row', { name: /platform-automation-service-account/ });
+  await expect(failed).toContainText('Sign-in failedIt has expired or was revoked.');
+  await axe(page, 'checked accounts');
+  await page.setViewportSize(viewports.minimum);
+  expect(await layoutProblems(page, 'light')).toEqual([]);
+  await failed.getByRole('button', { name: 'Sign in again…' }).click();
   await expect(page.getByRole('dialog', { name: 'Replace token' })).toBeVisible();
 });
 

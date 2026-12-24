@@ -146,9 +146,9 @@ test('large tables paginate, filter and keep long names inside the window', asyn
   await expect(table.getByRole('row')).toHaveCount(26);
   await page.getByRole('searchbox', { name: 'Filter runners' }).fill('hostname');
   await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table.getByText(long)).toBeVisible();
+  await expect(table.getByRole('button', { name: long })).toBeVisible();
   expect(await layoutProblems(page, 'light')).toEqual([]);
-  const name = await table.getByText(long).boundingBox();
+  const name = await table.getByRole('button', { name: long }).boundingBox();
   expect(name!.x + name!.width).toBeLessThanOrEqual(viewports.minimum.width);
 });
 

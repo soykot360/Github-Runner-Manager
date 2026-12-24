@@ -33,7 +33,7 @@ On Ubuntu the update goes through APT; on Fedora install the newer RPMs with
 `dnf`. Updating the app never touches your runners, accounts or settings.
 On Ubuntu, updating the Desktop or the CLI updates the other one too when both
 are installed as packages; elsewhere, update both to the same release. To update another computer
-from here, use **Computers → Update app…** ([other computers](4-operate.md#other-computers)).
+from here, use **Computers → Update…**, or **Update all…** for all of them ([other computers](4-operate.md#other-computers)).
 
 ## Toolchains
 
