@@ -11,6 +11,8 @@ import (
 
 	"github.com/gofrs/flock"
 	"golang.org/x/mod/semver"
+
+	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
 )
 
 type Preferences struct {
@@ -34,6 +36,12 @@ func ReadPreferences(ctx context.Context) (Preferences, error) {
 		result = s.Preferences
 		return false, nil
 	})
+	if result.Channel == "" { // never chosen: a beta would find no updates on the stable channel
+		result.Channel = "stable"
+		if semver.Prerelease("v"+buildinfo.Version) != "" {
+			result.Channel = "beta"
+		}
+	}
 	return result, err
 }
 
@@ -114,7 +122,7 @@ func modifySettings(ctx context.Context, modify func(*settings) (bool, error)) e
 	}
 	defer lock.Close()
 	path := filepath.Join(dir, "preferences.json")
-	s := settings{Preferences: Preferences{Channel: "stable"}, Highest: map[string]savedRelease{}}
+	s := settings{Highest: map[string]savedRelease{}}
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

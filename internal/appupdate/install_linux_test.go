@@ -57,3 +57,14 @@ func TestFailedPortableRelaunchRestoresTarget(t *testing.T) {
 		t.Fatalf("expected the previous executable, got %q (%v)", data, err)
 	}
 }
+
+func TestCompanionVersion(t *testing.T) {
+	for status, want := range map[string]string{
+		"installed 0.1.1~beta.5": "0.1.1-beta.5", "installed 0.1.1~beta.9": "0.1.1-beta.9",
+		"installed 1.0.0": "", "installed 1.0.1": "", "config-files 0.1.1~beta.5": "", "": "",
+	} {
+		if version, needed := companionVersion(status, "1.0.0"); needed != (want != "") || needed && version != want {
+			t.Errorf("%q: %q, %v", status, version, needed)
+		}
+	}
+}

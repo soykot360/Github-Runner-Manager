@@ -16,6 +16,10 @@
   earlier one in the URL or brings it back, and a runner group chosen for one
   organization is not kept for another. Text boxes no longer offer the system's
   own suggestions and corrections. [#97](https://github.com/soykot360/Github-Runner-Manager/pull/97)
+- A beta looks for updates on the beta channel until you choose one; it used the
+  stable channel, which has no releases yet, and found nothing. [#99](https://github.com/soykot360/Github-Runner-Manager/pull/99)
+- On Ubuntu, updating the Desktop or the CLI updates both when both are
+  installed, in one step. [#99](https://github.com/soykot360/Github-Runner-Manager/pull/99)
 
 ## [0.1.1-beta.5] - 2026-12-24
 

@@ -226,3 +226,22 @@ test('runner libraries are listed first and installed only after confirmation', 
   await expect(page.getByText('All runner libraries are present')).toBeVisible();
   expect(installs).toBe(1);
 });
+
+test('a prerelease on the stable channel says where its updates are', async ({ page }) => {
+  let channel = 'stable';
+  await mockBackend(page, {
+    Version: () => '0.1.1-beta.6',
+    UpdatePreferences: () => ({ channel, hours: 0 }),
+    SaveUpdatePreferences: ([next]) => { channel = String(next); },
+    CheckUpdate: () => ({ status: 'up_to_date', current: '0.1.1-beta.6', channel, checked: '2026-12-24T10:00:00Z' }),
+  });
+  await page.goto('/');
+  await openView(page, 'Application updates');
+  const hint = page.getByText('You have a prerelease: choose Beta and other prereleases');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(hint).toBeVisible();
+  await page.getByRole('combobox', { name: 'Release channel' }).selectOption('beta');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByText('No newer version is available on this channel.')).toBeVisible();
+  await expect(hint).toHaveCount(0);
+});

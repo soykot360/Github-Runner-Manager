@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/mod/semver"
 )
 
 func linuxExecutable(product string) string {
@@ -18,6 +20,40 @@ func linuxExecutable(product string) string {
 		return "ghrunner-desktop"
 	}
 	return "ghrunner"
+}
+
+// companion finds the same release of the other installed package, Desktop or
+// CLI, so that one APT transaction keeps both on one version.
+func companion(ctx context.Context, release Result, product string) (Result, bool, error) {
+	other, name := "cli", "ghrunner-cli"
+	if product == "cli" {
+		other, name = "desktop", "ghrunner-desktop"
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status} ${Version}", name).Output()
+	var unknown *exec.ExitError
+	if err != nil && !errors.As(err, &unknown) { // dpkg-query fails for a package it has never seen
+		return Result{}, false, err
+	}
+	current, needed := companionVersion(string(out), release.Version)
+	if !needed {
+		return Result{}, false, nil
+	}
+	found, err := Check(ctx, current, release.Channel, other)
+	if err == nil && (found.Artifact == nil || found.Version != release.Version || found.Source != release.Source) {
+		err = errors.New("the release has no matching package")
+	}
+	if err != nil {
+		return Result{}, false, fmt.Errorf("%s is installed too and could not be updated with it; nothing was changed: %w", name, err)
+	}
+	return found, true, nil
+}
+
+// companionVersion reads dpkg-query's "STATUS VERSION" and reports whether that
+// package is installed and older than release.
+func companionVersion(status, release string) (string, bool) {
+	version, installed := strings.CutPrefix(status, "installed ")
+	version = strings.Replace(strings.TrimSpace(version), "~", "-", 1)
+	return version, installed && semver.IsValid("v"+version) && semver.Compare("v"+version, "v"+release) < 0
 }
 
 // RunSystemUpdate is the fixed, root-owned executable entry point invoked by
@@ -67,8 +103,21 @@ func installPlatform(ctx context.Context, result Result, product string) (Result
 	}
 	defer cleanup()
 	if system {
+		packages := []string{release.Path}
+		other, needed, err := companion(ctx, release, product)
+		if err != nil {
+			return result, err
+		}
+		if needed {
+			other, cleanup, err := installDownload(ctx, other)
+			if err != nil {
+				return result, err
+			}
+			defer cleanup()
+			packages = append(packages, other.Path)
+		}
 		// Let APT complete its transaction even if the window is closed.
-		cmd := exec.Command("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=60", "--no-remove", "-y", "install", release.Path)
+		cmd := exec.Command("/usr/bin/apt-get", append([]string{"-o", "DPkg::Lock::Timeout=60", "--no-remove", "-y", "install"}, packages...)...)
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 		cmd.Stdout, cmd.Stderr = quietErrors{}, quietErrors{}
 		if err := cmd.Run(); err != nil {
