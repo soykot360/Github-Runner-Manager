@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
   Button, InlineNotification, PasswordInput, Tab, TabList, TabPanel, TabPanels, Tabs,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag, TextInput,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
 import { accountLabel, api, here, authorizes, onComputer } from './backend';
 import type { Account, Check, Health, RestoreReport } from './backend';
 import { AdoptRunner } from './RunnerSettings';
-import { Dialog, EmptyState, Status, useOperation } from './ui';
+import { Dialog, EmptyState, Status, TextInput, useOperation } from './ui';
 
 type Props = { profiles: Account[]; profile: string };
 

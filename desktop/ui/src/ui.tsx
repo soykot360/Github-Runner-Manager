@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState, type ComponentProps, type ReactNode, useLayoutEffect, useRef } from 'react';
-import { ComboBox, InlineLoading, InlineNotification, Modal, Tag } from '@carbon/react';
+import { ComboBox, InlineLoading, InlineNotification, Modal, Tag, TextInput as CarbonTextInput } from '@carbon/react';
 import { Events } from '@wailsio/runtime';
 import { createPortal } from 'react-dom';
 import type { RunnerTarget, SetupStep } from './backend';
@@ -82,6 +82,11 @@ export function Dialog(props: Omit<ComponentProps<typeof Modal>, 'open'>) {
 
 export type Resource = { name: string; private?: boolean };
 
+// Names, addresses and paths: the web view must not suggest earlier entries or correct them.
+export function TextInput(props: ComponentProps<typeof CarbonTextInput>) {
+  return <CarbonTextInput autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} {...props} />;
+}
+
 const shownLimit = 100;
 
 function ResourceOption(resource: Resource | null) {
@@ -112,8 +117,9 @@ export function ResourcePicker({ id, label, kind, resources, loading, value, onC
         : `${matches.length.toLocaleString()} of ${resources.length.toLocaleString()} ${kind}`;
   return <ComboBox<Resource> id={id} className="resource-picker" titleText={label} autoAlign items={matches.slice(0, shownLimit)}
     itemToString={(resource) => resource?.name ?? ''} itemToElement={ResourceOption}
-    selectedItem={selected} onChange={({ selectedItem }) => onChange(selectedItem?.name ?? '')}
-    onInputChange={setQuery}
+    // Carbon also reports a selection this app changed itself, such as by typing another target below.
+    selectedItem={selected} onChange={({ selectedItem }) => { if (selectedItem?.name !== selected?.name) onChange(selectedItem?.name ?? ''); }}
+    onInputChange={(text) => { setQuery(text); if (!text && selected) onChange(''); /* else the old choice comes back on leaving the field */ }}
     placeholder={loading ? 'Loading…' : 'Search by owner or name'} helperText={helper} />;
 }
 

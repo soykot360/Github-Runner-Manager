@@ -610,3 +610,47 @@ test('Add runner with a saved account focuses the first field, not the URL below
   await page.getByRole('button', { name: 'Add runner', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('radio', { name: 'Use a saved account' })).toBeFocused();
 });
+
+test('a cleared or changed target leaves nothing of the earlier one in Add runner', async ({ page }) => {
+  await mockBackend(page, { Inventory: ([, kind]) => kind === 'repositories' ? [{ full_name: 'octo/web', private: false }]
+    : kind === 'organizations' ? [{ login: 'octo' }, { login: 'other' }] : [] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const picker = dialog.getByRole('combobox', { name: 'Choose a repository or organization' });
+  const url = dialog.getByRole('textbox', { name: 'Repository or organization URL' });
+  await expect(url).toHaveAttribute('autocomplete', 'off');
+  const pick = async () => {
+    await picker.fill('web');
+    await page.getByRole('option', { name: /octo\/web/ }).click();
+    await expect(url).toHaveValue('https://github.com/octo/web');
+  };
+  await pick();
+  await dialog.getByRole('button', { name: 'Clear selected item' }).click();
+  await expect(url).toHaveValue('');
+  await pick();
+  await picker.fill('');
+  await url.click();
+  await expect(picker).toHaveValue('');
+  await expect(url).toHaveValue('');
+  // Typing a target of one's own over a picked one keeps what was typed.
+  await pick();
+  await url.fill('https://github.com/octo');
+  await expect(url).toHaveValue('https://github.com/octo');
+  await url.fill('https://github.com/someone/else');
+  await expect(picker).toHaveValue('');
+  await expect(url).toHaveValue('https://github.com/someone/else');
+
+  const group = dialog.getByRole('combobox', { name: 'Runner group' });
+  const openRunnerOptions = async (target: string) => {
+    await url.fill(target);
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('group', { name: 'Options' }).getByRole('button').first().click();
+  };
+  await openRunnerOptions('https://github.com/octo');
+  await group.selectOption('Production deployment runners');
+  await dialog.getByRole('button', { name: 'Save options' }).click();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await openRunnerOptions('https://github.com/other');
+  await expect(group).toHaveValue('');
+});

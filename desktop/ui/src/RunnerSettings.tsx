@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem, TextInput } from '@carbon/react';
+import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem } from '@carbon/react';
 import { api, here, onComputer } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, ReviewItem, RunnerPlan, RunnerRequest } from './backend';
-import { Dialog, Status, StepList, message, settingsURL, useOperation, useProgress } from './ui';
+import { Dialog, Status, StepList, TextInput, message, settingsURL, useOperation, useProgress } from './ui';
 
 const labelList = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean);
 

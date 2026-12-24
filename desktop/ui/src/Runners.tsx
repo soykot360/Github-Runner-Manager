@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Button, Checkbox, InlineLoading, InlineNotification, MenuButton, MenuItem, MenuItemDivider, Pagination, PasswordInput, RadioButton,
   RadioButtonGroup, Select, SelectItem, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader,
-  TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag, TextInput,
+  TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
 import { accountLabel, api, here, legacyTarget, migrationGuide, authorizes, onComputer } from './backend';
@@ -11,7 +11,7 @@ import type {
   Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
 } from './backend';
 import { RunnerSettings } from './RunnerSettings';
-import { Dialog, EmptyState, ErrorNotice, ResourcePicker, StepList, message, settingsURL, useProgress, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, ResourcePicker, StepList, TextInput, message, settingsURL, useProgress, type Resource } from './ui';
 
 const tokenKinds = <ul className="plain-list">
   <li><strong>Registration token</strong>: lets one runner join this repository or organization for one hour. It can’t read code or change settings. Copy it from the runner settings page on GitHub.</li>
@@ -122,6 +122,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     try {
       if (page === 'target') {
         const parsed = await api.parseRunnerTarget(url, runnerName);
+        if (info && info.url !== parsed.url) setGroup(''); // groups belong to one organization
         setInfo(parsed);
         await check(parsed);
       } else await check(info);
@@ -209,7 +210,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
         {credential === 'account' && <ResourcePicker id="runner-target-picker" label="Choose a repository or organization"
           kind="repositories and organizations" resources={choices} loading={discovering}
           value={choices.some((choice) => url === `https://github.com/${choice.name}`) ? url.replace('https://github.com/', '') : ''}
-          onChange={(value) => { if (value) setURL(`https://github.com/${value}`); }} />}
+          onChange={(value) => setURL(value && `https://github.com/${value}`)} />}
         <TextInput id="runner-url" labelText="Repository or organization URL" value={url} placeholder="https://github.com/OWNER/REPO"
           helperText="Or enter it here: https://github.com/OWNER/REPO for a repository, https://github.com/ORG for an organization."
           onChange={(event) => setURL(event.target.value)} data-modal-primary-focus={credential === 'token' || undefined} />
