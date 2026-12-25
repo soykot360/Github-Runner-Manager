@@ -40,8 +40,13 @@ case "$name" in
                url="$base/oasdiff/oasdiff/releases/download/v$version/oasdiff_${version}_${os}_$goarch.tar.gz" ;;
   buf)         [ "$os" = linux ] || rust="$(uname -m)"
                url="$base/bufbuild/buf/releases/download/v$version/buf-$(uname -s)-$rust" ;;
+  gh)          if [ "$os" = linux ]; then url="$base/cli/cli/releases/download/v$version/gh_${version}_linux_$goarch.tar.gz"
+               else url="$base/cli/cli/releases/download/v$version/gh_${version}_macOS_$goarch.zip"; fi ;;
   cosign)      url="$base/sigstore/cosign/releases/download/v$version/cosign-$os-$goarch" ;;
 esac
+if [ "$name" = zizmor ] && [ -e /etc/alpine-release ]; then   # the release's Linux build needs glibc
+  url="https://files.pythonhosted.org/packages/py3/z/zizmor/zizmor-$version-py3-none-musllinux_1_2_$rust.whl" os=musl
+fi
 s="${key}_$(var "$os")_$(var "$arch")"; sha="${!s:-}"
 [ -n "$sha" ] || { echo "get-tool: no pinned checksum for $name on $os $arch" >&2; exit 1; }
 
@@ -54,6 +59,7 @@ if ! good "$bin"; then
   case "$url" in
     *.tar.gz) tar -xzf "$tmp/file" -C "$tmp"; f="$(find "$tmp" -type f -name "$name" | head -1)" ;;
     *.tar.xz) tar -xJf "$tmp/file" -C "$tmp"; f="$(find "$tmp" -type f -name "$name" | head -1)" ;;
+    *.zip|*.whl) unzip -q "$tmp/file" -d "$tmp"; f="$(find "$tmp" -type f -name "$name" | head -1)" ;;
     *) f="$tmp/file" ;;
   esac
   [ -n "$f" ] || { echo "get-tool: $url holds no $name" >&2; exit 1; }

@@ -1,9 +1,12 @@
 import json
+from pathlib import Path
+import re
 import subprocess
 import unittest
 from unittest.mock import patch
 
 from dependency_maintenance import (
+    BASE_IMAGES,
     REPO,
     Decision,
     assess,
@@ -89,11 +92,11 @@ class PolicyTests(unittest.TestCase):
         d1, d2 = "a" * 64, "b" * 64
         old_npm, new_npm = npm("1.66.0", pw_digest=d1), npm("1.66.1", pw_digest=d2)
         files = npm_change(old_npm, new_npm)
-        # Missing ci.yml Playwright container digest update is rejected.
+        # Missing ci.sh Playwright container digest update is rejected.
         self.assertTrue(assess(files).reason)
-        files[".github/workflows/ci.yml"] = (
-            f"      image: mcr.microsoft.com/playwright@sha256:{d1}\n",
-            f"      image: mcr.microsoft.com/playwright@sha256:{d2}\n",
+        files[".github/scripts/ci.sh"] = (
+            f"PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright@sha256:{d1}\n",
+            f"PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright@sha256:{d2}\n",
         )
         self.assertEqual(assess(files), Decision(checks=(("playwright_image", "1.66.1", d2),)))
 
@@ -109,6 +112,25 @@ class PolicyTests(unittest.TestCase):
             ),
         }
         self.assertTrue(assess(wails_only).reason)
+
+    def test_ci_script_admits_only_its_pins(self):
+        path = Path(__file__).parent / "ci.sh"
+        text = path.read_text()
+        lines = [line for line in text.splitlines() if "_IMAGE=" in line and "@sha256:" in line]
+        self.assertEqual(len(lines), 4)
+        images = [(name, tag) for name, tag in BASE_IMAGES if f"_IMAGE={name}:{tag}@sha256:" in text]
+        self.assertEqual(images, list(BASE_IMAGES))
+        for name, tag in BASE_IMAGES:
+            new = re.sub(rf"(={name}:{re.escape(tag)}@sha256:)[0-9a-f]{{64}}", rf"\g<1>{'b' * 64}", text)
+            self.assertEqual(assess({".github/scripts/ci.sh": (text, new)}),
+                             Decision(checks=(("base_image", name, tag, "b" * 64),)))
+        for bad in (text.replace("=ubuntu:24.04@", "=ubuntu:26.04@"), text.replace("=fedora:45@", "=evil/fedora:45@"),
+                    text.replace("set -euo pipefail", "set -eu", 1), text + "true\n"):
+            self.assertTrue(assess({".github/scripts/ci.sh": (text, bad)}).reason)
+        tool = "github.com/rhysd/actionlint/cmd/actionlint@v"
+        version = re.search(re.escape(tool) + r"(\d+)\.(\d+)\.(\d+)", text)
+        old, new = version[0], f"{tool}{version[1]}.{version[2]}.{int(version[3]) + 1}"
+        self.assertEqual(assess({".github/scripts/ci.sh": (text, text.replace(old, new))}).reason, "")
 
     def test_go_admits_compatible_security_and_pseudo_versions_and_rejects_tampering(self):
         h_old = "h1:" + "A" * 43 + "="

@@ -19,12 +19,11 @@ env:
   GOTOOLCHAIN: local
   NODE_VERSION: '26.15.1'
   APP_VERSION: ${{ inputs.release_version || format('0.1.0-dev.{0}', github.run_number) }}
-  VERSION_SYMBOL: github.com/soykot360/Github-Runner-Manager/internal/buildinfo.Version
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.release_version || 'normal' }}
   cancel-in-progress: true
 jobs:
-  native:
+  linux:
     name: Native tests (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -36,6 +35,35 @@ jobs:
           # 22.04 is not supported: it ships SQLCipher 3, and the encrypted state requires SQLCipher 4.
           - {os: ubuntu-24.04, arch: amd64}
           - {os: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test, build and package in an Ubuntu container
+        env:
+          BOX: ${{ matrix.os }}
+          CI_DIND_OUT: dist
+        run: exec scripts/ci-dind.sh -e APP_VERSION -e NODE_VERSION bash .github/scripts/ci.sh box "$BOX" ubuntu
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-binaries-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
+  # Docker-in-Docker runs Linux only: these two test and package on their own runners.
+  native:
+    name: Native tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - {os: windows-2025, arch: amd64}
           - {os: windows-11-arm, arch: arm64}
           - {os: macos-26, arch: arm64}
@@ -65,11 +93,6 @@ jobs:
         env:
           EXPECTED_GOARCH: ${{ matrix.arch }}
         run: test "$(go env GOHOSTARCH)" = "$EXPECTED_GOARCH" && test "$(go env GOARCH)" = "$EXPECTED_GOARCH"
-      - name: Install SQLCipher on Linux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsqlcipher-dev sqlcipher pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth
       - name: Install SQLCipher on macOS
         if: runner.os == 'macOS'
         env:
@@ -118,11 +141,8 @@ jobs:
         run: |
           Join-Path $env:MSYS2_LOCATION 'clangarm64/bin' >> $env:GITHUB_PATH
           'CC=clang' >> $env:GITHUB_ENV
-      - name: Formatting
+      - run: bash .github/scripts/ci.sh formatting
         shell: bash
-        run: |
-          unformatted="$(gofmt -l cmd desktop internal)"
-          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
       - run: go vet ./...
       - run: go test -count=1 -cover ./...
       - name: Build desktop assets
@@ -150,41 +170,7 @@ jobs:
           } finally { Pop-Location }
       - name: Build native desktop and smoke executable
         shell: bash
-        run: |
-          mkdir -p dist
-          suffix=""
-          linker_flags="-X $VERSION_SYMBOL=$APP_VERSION"
-          smoke_linker_flags=""
-          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
-          if [ "$RUNNER_OS" = macOS ]; then
-            smoke_linker_flags="-extldflags=-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-            linker_flags="$linker_flags $smoke_linker_flags"
-          fi
-          # A console program would open a console window beside the app, and closing that ends it.
-          if [ "$RUNNER_OS" = Windows ]; then linker_flags="$linker_flags -H=windowsgui"; fi
-          go vet -tags desktop,production ./desktop
-          go build -tags desktop,production -trimpath -ldflags "$linker_flags" -o "dist/ghrunner-desktop$suffix" ./desktop
-          go build -tags desktop,production,desktopsmoke -trimpath -ldflags "$smoke_linker_flags" -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
-          test "$(./dist/ghrunner-desktop"$suffix" --version)" = "$APP_VERSION"
-      - name: Linux Secret Service and desktop integration
-        if: runner.os == 'Linux'
-        run: |
-          if grep -qx 'VERSION_ID="24.04"' /etc/os-release; then
-            # Ubuntu 24.04 blocks WebKit's sandbox without an AppArmor profile: give the smoke binary,
-            # which lives outside /usr/bin, a copy of the profile the 24.04 DEB ships.
-            profile="$RUNNER_TEMP/ghrunner-desktop-smoke.apparmor"
-            sed -e "s#^profile ghrunner-desktop /usr/bin/ghrunner-desktop #profile ghrunner-desktop-smoke $RUNNER_TEMP/ghrunner-desktop-smoke #" \
-              -e 's#<local/ghrunner-desktop>#<local/ghrunner-desktop-smoke>#' packaging/ubuntu/ghrunner-desktop.apparmor > "$profile"
-            grep -q '^profile ghrunner-desktop-smoke ' "$profile"
-            sudo apparmor_parser -r "$profile"
-          fi
-          dbus-run-session -- bash -e -s <<'SCRIPT'
-            export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
-            mkdir -m 700 "$XDG_DATA_HOME"
-            printf "%s" ci-test-password | gnome-keyring-daemon --unlock --components=secrets
-            GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
-            xvfb-run -a "$RUNNER_TEMP/ghrunner-desktop-smoke"
-          SCRIPT
+        run: bash .github/scripts/ci.sh desktop
       - name: macOS Keychain and desktop integration
         if: runner.os == 'macOS'
         run: |
@@ -209,78 +195,15 @@ jobs:
           go test -count=1 -v -run "^TestWindows" ./internal/runners
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/ghrunner-desktop-smoke.exe"
-      - name: Race tests
-        if: runner.os == 'Linux'
-        run: go test -race -count=1 ./...
       - name: Build preview CLI
         shell: bash
-        run: |
-          mkdir -p dist
-          suffix=""
-          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
-          go build -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o "dist/ghrunner$suffix" ./cmd/ghrunner
-          test "$(./dist/ghrunner"$suffix" version)" = "$APP_VERSION"
-          "./dist/ghrunner$suffix" doctor
-          # Runner setup: a dry run plans without a token or changes. The privileged helper
-          # refuses to run unelevated; Windows CI is already elevated, so there it refuses
-          # anything but its own private pipe.
-          plan="$("./dist/ghrunner$suffix" runner add --url https://github.com/octo/app --name ci-dry-run --dry-run </dev/null)"
-          grep -q '"Operating-system user"' <<<"$plan"
-          if out="$("./dist/ghrunner$suffix" helper --socket /nonexistent/s 2>&1)"; then exit 1; fi
-          if [ "$RUNNER_OS" = Windows ]; then
-            grep -q 'invalid helper pipe name' <<<"$out"
-          else
-            grep -q 'administrator authorization' <<<"$out"
-          fi
+        run: bash .github/scripts/ci.sh cli
       - name: Verify staged official runner
         shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { execFileSync } from 'node:child_process';
-          import { mkdtempSync, rmSync } from 'node:fs';
-          import { tmpdir } from 'node:os';
-          import { join, resolve } from 'node:path';
-          const suffix = process.platform === 'win32' ? '.exe' : '';
-          const parent = mkdtempSync(join(tmpdir(), 'official-runner-'));
-          try {
-            const result = JSON.parse(execFileSync(resolve('dist', 'ghrunner' + suffix),
-              ['runner', 'package', 'stage', parent], { encoding: 'utf8', timeout: 320_000 }));
-            const listener = join(result.path, 'bin', 'Runner.Listener' + suffix);
-            const version = execFileSync(listener, ['--version'],
-              { cwd: result.path, encoding: 'utf8', timeout: 30_000 }).trim();
-            assert.equal(version, result.runner_version);
-            console.log('Staged official Runner.Listener ' + version);
-          } finally {
-            rmSync(parent, { recursive: true, force: true });
-          }
-          JS
+        run: bash .github/scripts/ci.sh official-runner
       - name: Verify and collect dependency notices
         shell: bash
-        env:
-          GOFLAGS: -tags=desktop,production
-        run: |
-          notices="$(mktemp -d)"
-          trap 'rm -rf -- "$notices"' EXIT
-          cp LICENSE THIRD_PARTY_NOTICES.md "$notices/"
-          cp "$(go env GOROOT)/LICENSE" "$notices/Go-LICENSE"
-          cp "$(go env GOROOT)/PATENTS" "$notices/Go-PATENTS"
-          python3 -B .github/scripts/reviewed-go-licenses.py "$notices/reviewed" > "$notices/reviewed-go-inventory.csv"
-          reviewed=$(cut -d, -f1 "$notices/reviewed-go-inventory.csv" | paste -sd, -)
-          test -n "$reviewed"
-          go run github.com/google/go-licenses/v2@v2.0.1 check --ignore "$reviewed" ./cmd/ghrunner ./desktop --allowed_licenses Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT
-          go run github.com/google/go-licenses/v2@v2.0.1 report --ignore "$reviewed" ./cmd/ghrunner ./desktop > "$notices/go-inventory.csv"
-          go run github.com/google/go-licenses/v2@v2.0.1 save --ignore "$reviewed" ./cmd/ghrunner ./desktop --save_path "$notices/go"
-          wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
-          wails_dir="$(go list -m -f '{{.Dir}}' github.com/wailsapp/wails/v3)"
-          node .github/scripts/collect-npm-licenses.mjs desktop/ui "$notices/npm" "$wails_version" "$wails_dir/LICENSE"
-          tar -C "$notices" -czf dist/third-party-notices.tar.gz .
-      - name: Build and test Ubuntu preview packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y dpkg-dev desktop-file-utils xdotool
-          bash packaging/ubuntu/build.sh dist
-          bash packaging/ubuntu/test-install.sh dist "$APP_VERSION"
+        run: bash .github/scripts/ci.sh notices
       - name: Build and test macOS preview packages
         if: runner.os == 'macOS'
         env:
@@ -302,26 +225,7 @@ jobs:
           ./packaging/windows/test-install.ps1 -Dist dist -Version $env:APP_VERSION -Arch $env:ARCHITECTURE
       - name: Generate preview checksums and SBOMs
         shell: bash
-        run: |
-          suffix=""
-          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
-          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json "dist/ghrunner$suffix"
-          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json "dist/ghrunner-desktop$suffix"
-          npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
-          {
-            printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
-            go version
-            sqlcipher :memory: 'PRAGMA cipher_version;'
-          } > dist/BUILDINFO.txt
-          node --input-type=module <<'JS'
-          import { createHash } from 'node:crypto';
-          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-          const hashes = readdirSync('dist').sort().map(name => {
-            const hash = createHash('sha256').update(readFileSync('dist/' + name)).digest('hex');
-            return hash + '  ' + name;
-          });
-          writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
-          JS
+        run: bash .github/scripts/ci.sh sbom
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-binaries-${{ matrix.os }}
@@ -331,7 +235,7 @@ jobs:
   fedora:
     name: Fedora RPM packages (${{ matrix.arch }})
     # Reuses the dependency notices the Ubuntu build of the same commit collected.
-    needs: native
+    needs: linux
     strategy:
       fail-fast: false
       matrix:
@@ -342,68 +246,27 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
-    container:
-      image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
-      # WebKit's sandbox (bubblewrap) needs user namespaces to start the desktop in the install test.
-      options: --privileged
     steps:
-      - name: Install Fedora build and test packages
-        run: dnf -y install git tar gcc pkgconf-pkg-config sqlcipher sqlcipher-devel gtk4-devel webkitgtk6.0-devel rpm-build desktop-file-utils gnome-keyring dbus-daemon xorg-x11-server-Xvfb xdotool util-linux
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - name: Build desktop assets
-        working-directory: desktop/ui
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-      - name: Build on Fedora
-        shell: bash
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          mkdir -p dist
-          go build -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o dist/ghrunner ./cmd/ghrunner
-          go build -tags desktop,production -trimpath -ldflags "-X $VERSION_SYMBOL=$APP_VERSION" -o dist/ghrunner-desktop ./desktop
-          test "$(./dist/ghrunner version)" = "$APP_VERSION"
-          go test -count=1 ./internal/state ./internal/accounts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: preview-binaries-${{ matrix.os }}
-          path: ${{ runner.temp }}/ubuntu
-      - name: Build and test RPM packages
-        shell: bash
-        run: |
-          cp "$RUNNER_TEMP/ubuntu/third-party-notices.tar.gz" dist/
-          bash packaging/fedora/build.sh dist
-          bash packaging/fedora/test-install.sh dist "$APP_VERSION"
-      - name: Generate preview checksums and SBOMs
-        shell: bash
-        run: |
-          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json dist/ghrunner
-          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json dist/ghrunner-desktop
-          npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
-          {
-            printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
-            go version
-            sqlcipher :memory: 'PRAGMA cipher_version;'
-            grep -E '^(NAME|VERSION_ID)=' /etc/os-release
-          } > dist/BUILDINFO.txt
-          rm dist/ghrunner dist/ghrunner-desktop
-          (cd dist && sha256sum -- * > SHA256SUMS)
+          path: dist/ubuntu
+      - name: Build, test and package in a Fedora container
+        env:
+          CI_DIND_OUT: dist
+        run: exec scripts/ci-dind.sh -e APP_VERSION -e NODE_VERSION bash .github/scripts/ci.sh box fedora fedora
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: preview-binaries-fedora-45-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
           retention-days: 7
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   security:
     name: Vulnerability and workflow checks
     runs-on: ubuntu-24.04
@@ -419,58 +282,26 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           fail-on-severity: high
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - name: Install native build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-      - name: Test dependency maintenance policy
-        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
-      - name: Verify tracked file policy
-        run: python3 .github/scripts/check-tracked-files.py
-      - name: Scan committed history for secrets
-        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --log-opts=--all .
-      - name: Build audited frontend
-        working-directory: desktop/ui
-        run: |
-          npm ci --ignore-scripts
-          npm audit --audit-level=high
-          npm run build
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags desktop,production ./...
+      - name: Workflows, dependency policy, tracked files, secrets and vulnerabilities
+        run: exec scripts/ci-dind.sh -e NODE_VERSION bash .github/scripts/ci.sh box ubuntu-24.04 security
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   ui:
     name: Desktop UI layout, accessibility and visual tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-    # Same pinned image as `npm run test:visual`, so pixel baselines render identically.
-    container:
-      image: mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-      options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Type-check, build and test the desktop interface
-        working-directory: desktop/ui
-        env:
-          CI: 'true'
-          PLAYWRIGHT_VISUAL: '1'
-          # Every screen and state, light and dark, for design review of this exact commit.
-          GALLERY_DIR: gallery
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run typecheck
-          npm run build
-          npx playwright test
+        run: exec scripts/ci-dind.sh bash .github/scripts/ci.sh box playwright ui > "$RUNNER_TEMP/ui.tar"
+      - name: Unpack the screenshots and the report
+        if: ${{ !cancelled() }}
+        run: tar -xf "$RUNNER_TEMP/ui.tar" -C desktop/ui
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -485,20 +316,24 @@ jobs:
           path: desktop/ui/gallery/
           if-no-files-found: error
           retention-days: 30
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   gate:
     name: CI passed
     if: always()
-    needs: [native, fedora, security, ui]
+    needs: [linux, native, fedora, security, ui]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Reject failed, cancelled or skipped checks
         env:
+          LINUX: ${{ needs.linux.result }}
           NATIVE: ${{ needs.native.result }}
           FEDORA: ${{ needs.fedora.result }}
           SECURITY: ${{ needs.security.result }}
           UI: ${{ needs.ui.result }}
-        run: test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$UI" = success
+        run: test "$LINUX" = success && test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$UI" = success
   attest-preview:
     name: Attest preview artifacts
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'

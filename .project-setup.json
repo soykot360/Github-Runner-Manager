@@ -1,12 +1,13 @@
 {
   "schema": 1,
-  "kit": "3.8.0",
+  "kit": "3.11.0",
   "profile": "standard",
   "branch": "production",
   "repo": "soykot360/Github-Runner-Manager",
   "visibility": "public",
   "scripts": "scripts",
   "ci": "no",
+  "ci_mode": "dind",
   "skip": [],
   "files": {
     ".githooks/pre-push": {
@@ -19,20 +20,20 @@
       "base": "9dfdd1b3baece4a1ed8e6c0860be3b24ad6a715e",
       "sha": "9dfdd1b3baece4a1ed8e6c0860be3b24ad6a715e"
     },
-    ".github/workflows/auto-assign.yml": {
-      "from": "github/workflows/auto-assign.yml",
-      "base": "f9949afed5de2d2680255404aa8755c2c7b6ced1",
-      "sha": "739acc74b63519e39bb8807fcdb9196c8b44ef89"
-    },
     ".github/workflows/privacy.yml": {
       "from": "github/workflows/privacy.yml",
-      "base": "e59d196f7fd432f6dcc53bb91e00d4596d854d46",
-      "sha": "43a917ee97b9b5e91222391435c9bc62e053e749"
+      "base": "fb66b1a2084447739626a8cf939cc4ca234c25c1",
+      "sha": "f450b749153931a139349d3a0446e8493a59fe22"
+    },
+    "scripts/ci-dind.sh": {
+      "from": "scripts/ci-dind.sh",
+      "base": "65f8037425011fc73f488a294a99a73deb5617e8",
+      "sha": "65f8037425011fc73f488a294a99a73deb5617e8"
     },
     "scripts/ci-plan.py": {
       "from": "scripts/ci-plan.py",
-      "base": "3d9df4e98d4bc2ba9cdba9b3b7b96d041a5b6134",
-      "sha": "3d9df4e98d4bc2ba9cdba9b3b7b96d041a5b6134"
+      "base": "2aa48031f13a9a4d715af5abc9c993be9e1b9ed4",
+      "sha": "2aa48031f13a9a4d715af5abc9c993be9e1b9ed4"
     },
     "scripts/contracts.py": {
       "from": "scripts/contracts.py",
@@ -41,8 +42,8 @@
     },
     "scripts/get-tool.sh": {
       "from": "scripts/get-tool.sh",
-      "base": "809ad1d23d204c704c219368c3719084cf919fc7",
-      "sha": "809ad1d23d204c704c219368c3719084cf919fc7"
+      "base": "8b70da9655266cbf9a3c7205af38b33ab63896b5",
+      "sha": "8b70da9655266cbf9a3c7205af38b33ab63896b5"
     },
     "scripts/install-git-hooks.sh": {
       "from": "scripts/install-git-hooks.sh",
@@ -66,8 +67,8 @@
     },
     "scripts/local-ci.sh": {
       "from": "scripts/local-ci.sh",
-      "base": "1702f0a79a707e71d8a3d3796284d202c2571dc9",
-      "sha": "1702f0a79a707e71d8a3d3796284d202c2571dc9"
+      "base": "1b5ed332a41051f1deae72456563d3b837d330e7",
+      "sha": "1b5ed332a41051f1deae72456563d3b837d330e7"
     },
     "scripts/privacy-check.sh": {
       "from": "scripts/privacy-check.sh",
@@ -96,8 +97,8 @@
     },
     "scripts/tool-versions.env": {
       "from": "scripts/tool-versions.env",
-      "base": "336008e7004f403e45b98b82bd5909ece6cd776e",
-      "sha": "336008e7004f403e45b98b82bd5909ece6cd776e"
+      "base": "6240d8b9b73a750f6f9de3330b43feae4cd6bc2f",
+      "sha": "6240d8b9b73a750f6f9de3330b43feae4cd6bc2f"
     }
   },
   "blocks": {
