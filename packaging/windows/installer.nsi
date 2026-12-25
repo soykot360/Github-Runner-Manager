@@ -29,6 +29,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !macro WAIT_FOR_QUIT
   IfSilent quit_done
   quit_check:
+  ; The class earlier versions had; this one keeps it, so that their installers find it too.
   FindWindow $0 "WailsWebviewWindow" "GitHub Runner Manager"
   IntCmp $0 0 quit_done
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "GitHub Runner Manager is running. Right-click its icon in the notification area, choose Quit, then choose Retry." IDRETRY quit_check
@@ -48,6 +49,12 @@ FunctionEnd
 Section "Desktop and CLI"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
+  ; Libraries of 0.1.1 and earlier; the programs hold them themselves now.
+  Delete "$INSTDIR\libsqlcipher-*.dll"
+  Delete "$INSTDIR\libcrypto-*.dll"
+  Delete "$INSTDIR\libwinpthread-1.dll"
+  Delete "$INSTDIR\native-windows.cdx.json"
+  RMDir /r "$INSTDIR\licenses"
   File /r "${PAYLOAD}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\GitHub Runner Manager.lnk" "$INSTDIR\ghrunner-desktop.exe"

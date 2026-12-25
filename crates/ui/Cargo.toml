@@ -1,0 +1,30 @@
+[package]
+name = "ghrunner-ui"
+description = "The Desktop window's interface, compiled to WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+gloo = { version = "0.11", default-features = false, features = ["events", "timers"] }
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+yew = { version = "0.23.0", features = ["csr"] }
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "AbortController", "AbortSignal", "AddEventListenerOptions", "CssStyleDeclaration", "CustomEvent", "Document", "DomRect", "DomRectList", "HtmlCollection", "DomTokenList", "Element",
+  "Event", "EventTarget", "FocusEvent", "FocusOptions", "Headers", "History", "HtmlElement", "HtmlInputElement", "HtmlSelectElement",
+  "InputEvent", "KeyboardEvent", "Location", "MediaQueryList", "MouseEvent", "Node", "NodeList", "PopStateEvent", "Request",
+  "RequestInit", "ResizeObserver", "Response", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Storage", "SubmitEvent", "Url", "VisibilityState", "Window",
+]

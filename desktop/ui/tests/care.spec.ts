@@ -144,7 +144,7 @@ test('a refused registration is not reported as done', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Register again' }).click();
   await expect(dialog.getByText(/The runner is as it was before/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Register again' })).toBeEnabled();
-  await page.evaluate(() => (window as unknown as { _wails: { dispatchWailsEvent: (event: unknown) => void } })._wails.dispatchWailsEvent({ name: 'runner:progress', data: { runner: 'linux-build-01', step: { name: 'register', status: 'failed' } } }));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('runner:progress', { detail: JSON.stringify({ runner: 'linux-build-01', step: { name: 'register', status: 'failed' } }) })));
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('Registered again: linux-build-01')).toHaveCount(0);

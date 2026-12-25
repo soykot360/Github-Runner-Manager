@@ -61,7 +61,7 @@ user PATH if desired. To uninstall, remove the app and the CLI copy.
 Choose both DEBs for your Ubuntu release and architecture, `amd64` or `arm64`:
 `ghrunner-*_VERSION_ARCH.deb` on Ubuntu 26.04, and
 `ghrunner-*_VERSION_ubuntu2404_ARCH.deb` on Ubuntu 24.04. Each links that
-release's own SQLCipher 4, GTK 4 and WebKitGTK 6.0. Install the
+release's own GTK 3 and WebKitGTK 4.1. Install the
 Desktop and CLI separately or together.
 
 ```sh
@@ -82,14 +82,14 @@ The CLI DEB also works as the standalone headless package. It only suggests
 the Desktop DEB recommends it. Account access requires Secret Service in the
 user's session; on a server, add runners with registration tokens instead, or
 see [the account vault on servers](guide/1-install.md#linux-the-account-vault). Portable Linux
-archives use the matching Ubuntu system libraries. Ubuntu 22.04 is not supported: it ships
-SQLCipher 3, and the encrypted state requires SQLCipher 4. Other Debian-based distributions
+archives use the matching Ubuntu system libraries. Ubuntu 22.04 is not supported.
+Other Debian-based distributions
 require separate native validation.
 
 ## Fedora 45
 
 Choose both RPMs for your architecture, `amd64` or `arm64`. They are built on
-Fedora 45 against its own GTK, WebKitGTK and SQLCipher packages, and CI
+Fedora 45 against its own GTK and WebKitGTK packages, and CI
 installs, starts, reinstalls and removes them on Fedora 45.
 
 ```sh

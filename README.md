@@ -30,19 +30,12 @@ ghrunner monitor --format csv                            # one health line per r
 
 ## Build and test
 
-The CLI requires Go 1.27.5, CGO, a C compiler, `pkg-config`, and SQLCipher 4 development libraries. Install `libsqlcipher-dev` and `pkg-config` on Ubuntu 24.04 or 26.04, `sqlcipher-devel` and `pkgconf-pkg-config` on Fedora 45, or `mingw-w64-ucrt-x86_64-sqlcipher`, `mingw-w64-ucrt-x86_64-gcc`, and `mingw-w64-ucrt-x86_64-pkgconf` in an MSYS2 UCRT64 environment on Windows. On macOS, build SQLCipher the way CI does; Homebrew isn't needed:
+The CLI requires [Rust](https://rustup.rs) 1.100.1, a C compiler, `make` and Perl. SQLCipher and OpenSSL are built from source with it, so no other library is needed. On Windows use the Microsoft C++ build tools and [Strawberry Perl](https://strawberryperl.com).
 
 ```sh
-bash packaging/macos/build-sqlcipher.sh "$HOME/.local/sqlcipher"   # needs the Xcode command line tools
-export PATH="$HOME/.local/sqlcipher/bin:$PATH"                   # its pkg-config answers for sqlcipher only
+cargo build --release --package ghrunner   # target/release/ghrunner
+cargo test --workspace
 ```
-
-```sh
-go build -o ghrunner ./cmd/ghrunner
-go test ./...
-```
-
-On Windows use `-o ghrunner.exe` and keep the matching UCRT64 library directory on your PATH.
 
 ## Use the CLI with an account
 
@@ -70,18 +63,19 @@ and size before returning the path. Run it with an existing directory.
 ## Build the desktop preview
 
 Use Node.js 26.15.1 and the CLI build prerequisites above. On Linux also install
-`libgtk-4-dev` and `libwebkitgtk-6.0-dev` (Fedora: `gtk4-devel` and
-`webkitgtk6.0-devel`). On Windows the desktop preview uses
+`libgtk-3-dev` and `libwebkit2gtk-4.1-dev` (Fedora: `gtk3-devel` and
+`webkit2gtk4.1-devel`). On Windows the desktop preview uses
 the Microsoft Edge WebView2 runtime.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm --prefix desktop/ui ci --ignore-scripts
-npm --prefix desktop/ui run typecheck
+npm --prefix desktop/ui run wasm    # the interface, compiled to WebAssembly
 npm --prefix desktop/ui run build
-go build -tags desktop,production -o dist/ghrunner-desktop ./desktop
+cargo build --release --package ghrunner-desktop   # target/release/ghrunner-desktop
 ```
 
-Use a `.exe` output name on Windows. Open the desktop program as your normal
+Open the desktop program as your normal
 user. It shares account profiles with the CLI and uses embedded assets.
 
 `ghrunner runner package stage DIRECTORY` prepares the verified runner files in a
@@ -101,8 +95,8 @@ the dependency license inventory included with the builds.
 The [CI workflow](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml)
 uploads the development CLI and desktop binaries with SHA-256 checksums, build
 information and CycloneDX SBOMs. Repository push runs attest the files after CI
-passes. The binaries require the corresponding native runtime libraries
-described above.
+passes. The Linux desktop needs GTK 3 and WebKitGTK 4.1, the Windows one the
+WebView2 runtime; the CLI needs neither.
 
 Run `ghrunner database check` to verify SQLCipher page authentication and the SQLite structure.
 

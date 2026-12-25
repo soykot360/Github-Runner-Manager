@@ -1,25 +1,27 @@
 # Dependency maintenance
 
-The developer build tracks Go 1.27.5 and Node.js 26.15.1 LTS, which bundles
-npm 11.21.3. CI reads the Go version from `go.mod` and uses the exact Node.js
-version in its workflows. Run `go mod verify`, then use `npm ci --ignore-scripts`
-in `desktop/ui` to install the locked frontend dependencies. Follow the
-[developer guide](development.md) for the native SQLCipher and WebView prerequisites.
+The developer build tracks Rust 1.100.1 and Node.js 26.15.1 LTS, which bundles
+npm 11.21.3. CI reads the Rust version from `Cargo.toml` and uses the exact Node.js
+version in its workflows. `Cargo.lock` pins every Rust package with its checksum;
+build with `--locked`. Use `npm ci --ignore-scripts` in `desktop/ui` to install the
+locked frontend dependencies. Follow the [developer guide](development.md) for the
+native prerequisites.
 
-Dependabot checks the Go module, frontend npm lockfile, macOS Python packaging
+Dependabot checks the Rust packages, the frontend npm lockfile, macOS Python packaging
 requirements and GitHub Actions daily on
-`production`. Coupled dependencies (`@playwright/test` with the pinned
-Playwright container digest, and `github.com/wailsapp/wails/v3` with
-`@wailsio/runtime`) are excluded from standalone Dependabot version bumps so
-they never desynchronize. Instead, the daily **Toolchain version review**
-workflow compares build selections against official upstream releases and
-proposes a verified single-commit `ci/toolchain-*` pull request whenever safe
-compatible updates exist for Go, Node.js LTS, Playwright and its container,
-Wails, the official GitHub Actions runner, macOS and MSYS2 SQLCipher, Go
-security and SBOM tools, Cosign, or the Ubuntu and Fedora container digests
-pinned in `.github/scripts/ci.sh`. Windows CI
-pins SQLCipher 4.20.0-1 on x64 and ARM64 and verifies its package checksum
-and distribution signature before installation.
+`production`. `@playwright/test` is coupled with the pinned Playwright container
+digest, so it is excluded from standalone Dependabot version bumps. Instead, the
+daily **Toolchain version review** workflow compares build selections against
+official upstream releases and proposes a verified single-commit `ci/toolchain-*`
+pull request whenever safe compatible updates exist for Rust, Node.js LTS,
+Playwright and its container, the official GitHub Actions runner, Cosign, or the
+Ubuntu and Fedora container digests pinned in `.github/scripts/ci.sh`. SQLCipher
+and OpenSSL come as source with their Rust packages (`sqlcipher-src`,
+`openssl-src`) and are updated with them.
+
+CI checks `Cargo.lock` against known vulnerabilities with OSV-Scanner, and
+`.github/scripts/rust_inventory.py` refuses a package whose licence is not
+approved, before it collects the notices and writes the SBOMs.
 
 ## Automated rebase and squash policy
 
@@ -30,7 +32,7 @@ a 30-minute schedule, which GitHub often delays by hours. It requires a single G
 verifies every modified file as data against strict structural and line-level
 allowlists, cross-checks upstream release tags, tarballs, OCI container indexes
 and SHA-256 digests, enforces approved SPDX licenses, and rejects npm lifecycle
-scripts, tampered `go.sum` hashes, `replace` directives, or executable workflow
+scripts, changed `Cargo.lock` checksums, packages from outside crates.io, or executable workflow
 edits.
 
 When an eligible PR falls behind `production`, a scheduled run rebases at most
@@ -41,7 +43,7 @@ the PR through the protected GitHub merge API, dispatches validation on the
 new `production` commit and deletes the merged branch. Automatic merges wait while
 `docs/release-notes.md` names a version that is not published yet and while
 **Package release** runs, because a release publishes only from the tip it was
-built from. Major upgrades, new direct Go dependencies, unapproved
+built from. Major upgrades, new direct Rust dependencies, unapproved
 licenses, and any unverified or out-of-policy changes stay open for maintainer
 review. Application releases follow the separate [release policy](release-policy.md).
 

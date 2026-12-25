@@ -10,17 +10,10 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(dev|alpha|beta|rc)\.[1-9][0-9]*)
     exit 1
 fi
 test "$("$dist/ghrunner-desktop" --version)" = "$version"
-architecture=$(go env GOARCH)
+case "$(uname -m)" in arm64) architecture=arm64 ;; x86_64) architecture=amd64 ;; *) exit 1 ;; esac
 build_number=${GITHUB_RUN_NUMBER:-1}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-
-bundle_notices() {
-    local directory=$1
-    install -m644 "$dist/third-party-notices.tar.gz" \
-        "$GHRUNNER_SQLCIPHER_NOTICES/SQLCipher-LICENSE.md" "$GHRUNNER_SQLCIPHER_NOTICES/SQLite-LICENSE.md" \
-        "$GHRUNNER_SQLCIPHER_NOTICES/native-sqlcipher.cdx.json" "$directory/"
-}
 
 app="$work/image/GitHub Runner Manager.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -44,14 +37,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-bundle_notices "$app/Contents/Resources"
-install -m644 "$repository/desktop/branding/icon.icns" "$app/Contents/Resources/icon.icns"
+install -m644 "$dist/third-party-notices.tar.gz" "$repository/desktop/branding/icon.icns" "$app/Contents/Resources/"
 codesign --force --sign - --timestamp=none "$app"
 
 cli="$work/ghrunner-cli"
 mkdir -p "$cli/licenses"
 install -m755 "$dist/ghrunner" "$cli/ghrunner"
-bundle_notices "$cli/licenses"
+install -m644 "$dist/third-party-notices.tar.gz" "$cli/licenses/"
 codesign --force --sign - --timestamp=none --identifier io.github.soykot360.ghrunner "$cli/ghrunner"
 
 suffix="${version}_macos_${architecture}"
@@ -68,4 +60,3 @@ for attempt in 1 2 3; do
     sleep $((attempt * 5))
 done
 mv "$work/ghrunner-cli_$suffix.tar.gz" "$work/ghrunner-desktop_$suffix.dmg" "$dist/"
-install -m644 "$GHRUNNER_SQLCIPHER_NOTICES/native-sqlcipher.cdx.json" "$dist/"

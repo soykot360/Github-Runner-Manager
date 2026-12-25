@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 from dependency_maintenance import (
     BASE_IMAGES,
+    CRATES_IO,
     REPO,
+    RUNNER_FILE,
     Decision,
     assess,
     bot_pull,
@@ -88,7 +90,7 @@ class PolicyTests(unittest.TestCase):
         after["packages"]["node_modules/library"] = before["packages"]["node_modules/library"]
         self.assertEqual(assess({"desktop/ui/package-lock.json": (json.dumps(before), json.dumps(after))}), Decision())
 
-    def test_coupled_playwright_and_wails_invariants(self):
+    def test_playwright_moves_with_its_containers(self):
         d1, d2 = "a" * 64, "b" * 64
         old_npm, new_npm = npm("1.66.0", pw_digest=d1), npm("1.66.1", pw_digest=d2)
         files = npm_change(old_npm, new_npm)
@@ -99,19 +101,6 @@ class PolicyTests(unittest.TestCase):
             f"PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright@sha256:{d2}\n",
         )
         self.assertEqual(assess(files), Decision(checks=(("playwright_image", "1.66.1", d2),)))
-
-        # Uncoupled Wails Go module bump without @wailsio/runtime is rejected.
-        wails_only = {
-            "go.mod": (
-                "module example.invalid/project\n\ngo 1.27.5\n\nrequire github.com/wailsapp/wails/v3 v3.1.0\n",
-                "module example.invalid/project\n\ngo 1.27.5\n\nrequire github.com/wailsapp/wails/v3 v3.1.1\n",
-            ),
-            "go.sum": (
-                "github.com/wailsapp/wails/v3 v3.1.0 h1:" + "A" * 43 + "=\n",
-                "github.com/wailsapp/wails/v3 v3.1.1 h1:" + "B" * 43 + "=\n",
-            ),
-        }
-        self.assertTrue(assess(wails_only).reason)
 
     def test_ci_script_admits_only_its_pins(self):
         path = Path(__file__).parent / "ci.sh"
@@ -127,52 +116,41 @@ class PolicyTests(unittest.TestCase):
         for bad in (text.replace("=ubuntu:24.04@", "=ubuntu:26.04@"), text.replace("=fedora:45@", "=evil/fedora:45@"),
                     text.replace("set -euo pipefail", "set -eu", 1), text + "true\n"):
             self.assertTrue(assess({".github/scripts/ci.sh": (text, bad)}).reason)
-        tool = "github.com/rhysd/actionlint/cmd/actionlint@v"
-        version = re.search(re.escape(tool) + r"(\d+)\.(\d+)\.(\d+)", text)
-        old, new = version[0], f"{tool}{version[1]}.{version[2]}.{int(version[3]) + 1}"
-        self.assertEqual(assess({".github/scripts/ci.sh": (text, text.replace(old, new))}).reason, "")
+    def test_cargo_admits_compatible_updates_and_rejects_tampering(self):
+        def lock(*packages, source=CRATES_IO):
+            own = '[[package]]\nname = "app"\nversion = "0.1.0"\n'
+            return "version = 4\n" + own + "".join(
+                f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = "{source}"\nchecksum = "{digit * 64}"\n' for name, version, digit in packages)
 
-    def test_go_admits_compatible_security_and_pseudo_versions_and_rejects_tampering(self):
-        h_old = "h1:" + "A" * 43 + "="
-        h_new = "h1:" + "B" * 43 + "="
-        h_bad = "h1:" + "C" * 43 + "="
+        def change(before, after, **files):
+            return assess({"Cargo.lock": (before, after)} | {path.replace("__", "/") + "/Cargo.toml": pair for path, pair in files.items()})
 
-        def change(module, old_v, new_v, extra="", indirect=False):
-            suffix = " // indirect" if indirect else ""
-            return {
-                "go.mod": (
-                    f"module example.invalid/project\n\ngo 1.27.5\n\nrequire {module} v{old_v}{suffix}\n",
-                    f"module example.invalid/project\n\ngo 1.27.5\n\nrequire {module} v{new_v}{suffix}\n{extra}",
-                ),
-                "go.sum": (f"{module} v{old_v} {h_old}\n", f"{module} v{new_v} {h_new}\n"),
-            }
+        old = lock(("tool", "1.1.0", "a"), ("other", "0.61.2+wasi", "b"))
+        good = change(old, lock(("tool", "1.2.0", "c"), ("other", "0.61.3+wasi", "d"), ("fresh", "3.0.0", "e")),
+                      crates__core=('tool = { version = "1.1.0", features = ["x"] }\n', 'tool = { version = "1.2.0", features = ["x"] }\n'))
+        self.assertEqual(good.reason, "")
+        self.assertEqual(good.checks, (("crate", "tool", "1.2.0", "c" * 64), ("crate", "other", "0.61.3+wasi", "d" * 64), ("crate", "fresh", "3.0.0", "e" * 64)))
+        for bad in (lock(("tool", "2.0.0", "c"), ("other", "0.61.2+wasi", "b")), lock(("tool", "1.1.0", "c"), ("other", "0.61.2+wasi", "b")),
+                    lock(("tool", "1.0.9", "c"), ("other", "0.61.2+wasi", "b")), lock(("tool", "1.1.0", "a"), ("other", "0.62.0", "b")),
+                    lock(("tool", "1.2.0", "c"), source="git+https://example.org/tool"), old, old.replace("0.1.0", "0.2.0"), "nonsense = ["):
+            self.assertTrue(change(old, bad).reason, bad)
+        fresh = lock(("tool", "1.2.0", "c"))
+        for manifest in (('tool = "1.1.0"\n', 'tool = "2.0.0"\n'), ('tool = "1.1.0"\n', 'evil = "1.2.0"\n'), ('tool = "1.1.0"\n', 'tool = { git = "x" }\n'),
+                         ('tool = "1.1.0"\n', 'tool = "1.2.0"\nevil = "1"\n')):
+            self.assertTrue(change(old, fresh, crates__core=manifest).reason, manifest)
+        self.assertEqual(assess({"Cargo.toml": ('rust-version = "1.100.1"\n', 'rust-version = "1.101.0"\n')}), Decision(checks=(("rust", "1.101.0"),)))
+        self.assertTrue(assess({"Cargo.toml": ('panic = "abort"\n', 'panic = "unwind"\n')}).reason)
 
-        self.assertEqual(assess(change("golang.org/x/crypto", "0.61.0", "0.62.0")), Decision())
-        self.assertEqual(
-            assess(change("google.golang.org/genproto", "0.0.0-20261118221215-c8830f628b3f",
-                          "0.0.0-20261202194610-22e8acf14972", indirect=True)),
-            Decision(),
-        )
-        self.assertTrue(assess(change("example.org/tool", "1.1.0", "2.0.0")).reason)
-        self.assertTrue(assess(change("example.org/tool", "1.1.0", "1.2.0", "\nreplace example.org/tool => ./other\n")).reason)
-        tampered = change("example.org/tool", "1.1.0", "1.1.1")
-        tampered["go.sum"] = (f"example.org/tool v1.1.0 {h_old}\n",
-                              f"example.org/tool v1.1.0 {h_bad}\nexample.org/tool v1.1.1 {h_new}\n")
-        self.assertTrue(assess(tampered).reason)
+    def test_official_runner_moves_as_a_whole(self):
+        text = (Path(__file__).parents[2] / RUNNER_FILE).read_text()
+        version = re.search(r'VERSION: &str = "([\d.]+)"', text)[1]
+        new = text.replace(f'VERSION: &str = "{version}"', 'VERSION: &str = "2.999.0"').replace(f"runner v{version} release", "runner v2.999.0 release")
+        self.assertTrue(assess({RUNNER_FILE: (text, new)}).reason)
+        new = re.sub(r'(-(?:x64|arm64)", )\d+(, ")[0-9a-f]{64}', rf"\g<1>7\g<2>{'c' * 64}", new)
+        decision = assess({RUNNER_FILE: (text, new)})
+        self.assertEqual((decision.reason, decision.checks[0][:2], len(decision.checks[0][2])), ("", ("runner", "2.999.0"), 6))
 
-        # go.sum also lists test helpers that go.mod does not (#79): a compatible move passes, anything else does not.
-        def helper(old_v, new_v, name="example.org/tool/fixtures_test"):
-            files = change("example.org/tool", "1.1.0", "1.1.1", indirect=True)
-            old_sum, new_sum = files["go.sum"]
-            files["go.sum"] = (old_sum + f"example.org/tool/fixtures_test v{old_v} {h_old}\n", new_sum + f"{name} v{new_v} {h_new}\n")
-            return assess(files)
-
-        self.assertEqual(helper("0.30.1", "0.31.0"), Decision())
-        self.assertTrue(helper("0.31.0", "0.30.1").reason)
-        self.assertTrue(helper("1.1.0", "2.0.0").reason)
-        self.assertTrue(helper("0.30.1", "0.31.0", "example.org/unknown").reason)
-
-    def test_actions_toolchains_pip_sqlcipher_and_runner_pins(self):
+    def test_actions_and_pip_pins(self):
         prefix = "      - uses: github/codeql-action/init@"
         old = prefix + "a" * 40 + " # v4.39.5\n"
         new = prefix + "b" * 40 + " # v4.39.7\n"
@@ -192,23 +170,14 @@ class PolicyTests(unittest.TestCase):
             Decision(checks=(("pypi", "ds-store", "1.3.5", (h2,)),)),
         )
 
-        # SQLCipher macOS source pin.
-        self.assertEqual(
-            assess({"packaging/macos/build-sqlcipher.sh": (
-                f"version=4.20.0\narchive_sha={h1}\n",
-                f"version=4.22.0\narchive_sha={h2}\n",
-            )}),
-            Decision(checks=(("sqlcipher_macos", "4.22.0", h2),)),
-        )
-
     def test_merged_branch_is_deleted_and_a_failure_does_not_stop_the_run(self):
         with patch("dependency_maintenance.subprocess.check_output", return_value=b"") as call:
-            delete_merged_branch("dependabot/go_modules/x")
-        self.assertEqual(call.call_args.args[0], ["gh", "api", f"repos/{REPO}/git/refs/heads/dependabot/go_modules/x",
+            delete_merged_branch("dependabot/cargo/x")
+        self.assertEqual(call.call_args.args[0], ["gh", "api", f"repos/{REPO}/git/refs/heads/dependabot/cargo/x",
                                                   "--method", "DELETE"])
         with patch("dependency_maintenance.subprocess.check_output",
                    side_effect=subprocess.CalledProcessError(1, "gh")):
-            delete_merged_branch("dependabot/go_modules/x")
+            delete_merged_branch("dependabot/cargo/x")
 
     def test_merges_wait_for_a_release(self):
         def pending(releases, status):

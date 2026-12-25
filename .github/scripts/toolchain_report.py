@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.request import urlopen
 
-from dependency_maintenance import VERSION, api
+from dependency_maintenance import RUNNER_FILE, VERSION, api, stable_rust
 
 
 def upstream_json(url):
@@ -50,32 +50,17 @@ def match(pattern, text):
 
 def main():
     ci = Path(".github/workflows/ci.yml").read_text()
-    tools = Path(".github/scripts/ci.sh").read_text()
-    module = Path("go.mod").read_text()
+    tools = Path("scripts/tool-versions.env").read_text()
     toolchain = {
-        "Go": (match(r"^go (\S+)", module), lambda: next(
-            version["version"] for version in upstream_json("https://go.dev/dl/?mode=json") if version["stable"])),
+        "Rust": (match(r'^rust-version = "([^"]+)"', Path("Cargo.toml").read_text()), stable_rust),
         "Node.js LTS / npm": (match(r"NODE_VERSION: '([^']+)'", ci), lambda: next(
             f"{row['version']} / {row['npm']}" for row in upstream_json("https://nodejs.org/dist/index.json") if row["lts"])),
-        "SQLCipher (macOS source)": (match(r"^version=(\S+)", Path("packaging/macos/build-sqlcipher.sh").read_text()),
-                                    lambda: release("sqlcipher/sqlcipher")),
-        "OpenSSL upstream": ("MSYS2 runtime", lambda: release("openssl/openssl")),
         "NSIS (MSYS2)": ("MSYS2 3.x runtime", lambda: native_msys("nsis")),
-        "SQLCipher (MSYS2)": (match(r"^version=(\S+)", Path("packaging/windows/install-sqlcipher.sh").read_text()),
-                              lambda: native_msys("sqlcipher")),
         "Runner images": ("matrix platform labels", runner_images),
-        "Official runner": (match(r'Version\s*=\s*"([^"]+)"', Path("internal/runnerpkg/download.go").read_text()), lambda: release("actions/runner")),
+        "Official runner": (match(r'VERSION: &str = "([^"]+)"', Path(RUNNER_FILE).read_text()), lambda: release("actions/runner")),
     }
-    for name, path, repo in (
-        ("Gitleaks", "gitleaks/v8", "gitleaks/gitleaks"),
-        ("actionlint", "cmd/actionlint", "rhysd/actionlint"),
-        ("Go licenses", "go-licenses/v2", "google/go-licenses"),
-        ("CycloneDX Go", "cmd/cyclonedx-gomod", "CycloneDX/cyclonedx-gomod"),
-        ("govulncheck", "cmd/govulncheck", "golang/vuln"),
-    ):
-        provider = action_release if repo == "golang/vuln" else release
-        toolchain[name] = (match(re.escape(path) + r"@(\S+)", tools),
-                           lambda repo=repo, provider=provider: provider(repo))
+    for name, repo in (("GITLEAKS", "gitleaks/gitleaks"), ("ACTIONLINT", "rhysd/actionlint"), ("OSV_SCANNER", "google/osv-scanner")):
+        toolchain[name.lower().replace("_", "-")] = (match(rf"^{name}_VERSION=(\S+)", tools), lambda repo=repo: release(repo))
     for file in sorted(Path(".github/workflows").glob("*.yml")):
         for repo, sha, version in re.findall(r"uses: ([\w/.-]+)@([0-9a-f]{40}) # (v[\d.]+)", file.read_text()):
             upstream = "/".join(repo.split("/")[:2])

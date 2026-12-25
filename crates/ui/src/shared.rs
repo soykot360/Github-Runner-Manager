@@ -1,0 +1,279 @@
+//! Pieces every view uses: errors, long values, steps of an operation, and what refreshes a section.
+
+use std::future::Future;
+
+use gloo::events::EventListener;
+use serde::Deserialize;
+use wasm_bindgen::JsCast;
+use web_sys::Element;
+use yew::prelude::*;
+
+use crate::api::*;
+use crate::carbon::*;
+use crate::overlay::*;
+use crate::state::*;
+
+#[derive(Properties, PartialEq)]
+pub struct ErrorNoticeProps {
+    pub error: AttrValue,
+    #[prop_or("Operation failed".into())]
+    pub title: AttrValue,
+}
+
+#[component]
+pub fn ErrorNotice(props: &ErrorNoticeProps) -> Html {
+    let node = use_node_ref();
+    {
+        // A long dialog would otherwise show it below what fits, with nothing that says so.
+        let node = node.clone();
+        use_effect_with(props.error.clone(), move |_| {
+            if let Some(element) = node.cast::<Element>().filter(|element| matches!(element.closest("[role=dialog]"), Ok(Some(_)))) {
+                let options = web_sys::ScrollIntoViewOptions::new();
+                options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                element.scroll_into_view_with_scroll_into_view_options(&options);
+            }
+        });
+    }
+    if props.error.is_empty() {
+        return anchor();
+    }
+    html! { <div ref={node}>{ notice("error", props.title.clone(), props.error.clone()) }</div> }
+}
+
+#[derive(Properties, PartialEq)]
+pub struct LongTextProps {
+    #[prop_or_default]
+    pub class: &'static str,
+    pub children: Html,
+}
+
+/// Shows two lines of a long value, and the rest on request, so one cell can't stretch its row.
+#[component]
+pub fn LongText(props: &LongTextProps) -> Html {
+    let node = use_node_ref();
+    let open = use_d::<bool>();
+    let cut = use_d::<bool>();
+    {
+        let node = node.clone();
+        use_effect_with(open.get(), move |open| {
+            let watch = node.cast::<Element>().filter(|_| !open).map(|element| {
+                let seen = element.clone();
+                let measure = move || {
+                    let now = seen.scroll_height() > seen.client_height() + 1;
+                    if now != cut.get() {
+                        cut.set(now);
+                    }
+                };
+                measure();
+                on_resize(&element, measure)
+            });
+            move || drop(watch)
+        });
+    }
+    html! {
+        <span class={classes!("long-text", props.class)}>
+            <span ref={node} class={(!open.get()).then_some("long-text__cut")}>{ props.children.clone() }</span>
+            if cut.get() || open.get() {
+                <button type="button" class="link-button long-text__more" aria-expanded={open.get().to_string()} onclick={move |_| open.set(!open.get())}>{ if open.get() { "Show less" } else { "Show all" } }</button>
+            }
+        </span>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+pub struct EmptyStateProps {
+    pub title: AttrValue,
+    #[prop_or_default]
+    pub children: Html,
+}
+
+#[component]
+pub fn EmptyState(props: &EmptyStateProps) -> Html {
+    let id = use_id("empty");
+    html! { <section class="empty-state" aria-labelledby={(*id).clone()}><h2 id={(*id).clone()} class="empty">{ props.title.clone() }</h2>{ props.children.clone() }</section> }
+}
+
+fn step_title(name: &str) -> &str {
+    match name {
+        "user" => "Operating-system user",
+        "directories" => "Runner and work folders",
+        "package" => "Verified runner package",
+        "dependencies" => "Runner libraries",
+        "folders" => "Extra folder access",
+        "docker" => "Docker access",
+        "register" => "GitHub registration",
+        "service" => "Service",
+        "verify" => "Checks as the runner user",
+        "isolation" | "remove: isolation" => "Login and network limits",
+        "rename" => "Rename",
+        "wait" => "Running job",
+        "clean" | "remove: workspace" => "Work folder",
+        "remove: stop service" => "Stop and uninstall the service",
+        "remove: unregister" => "Remove from GitHub",
+        "remove: docker access" => "Revoke Docker access",
+        "remove: folder access" => "Revoke folder access",
+        "remove: runner files" => "Delete runner files",
+        "remove: user" => "Runner user",
+        name => name,
+    }
+}
+
+fn step_tag(status: &str) -> Html {
+    let (color, text) = match status {
+        "pending" => ("gray", "Waiting"),
+        "running" => ("blue", "In progress"),
+        "done" => ("green", "Done"),
+        "failed" => ("red", "Failed"),
+        "cancelled" => ("magenta", "Stopped"),
+        "skipped" => ("cool-gray", "Skipped"),
+        other => ("gray", other),
+    };
+    tag(color, text.to_owned())
+}
+
+pub fn step_list(steps: &[SetupStep], label: impl Into<AttrValue>) -> Html {
+    html! {
+        <ol class="step-list" aria-label={label.into()} aria-live="polite">
+            { for steps.iter().map(|step| html! {
+                <li key={step.name.clone()}>
+                    { step_tag(&step.status) }
+                    <span><strong>{ step_title(&step.name).to_owned() }</strong>if !step.detail.is_empty() { <span class="step-detail">{ step.detail.clone() }</span> }</span>
+                </li>
+            }) }
+        </ol>
+    }
+}
+
+/// Listens to what the shell tells the page, until the answer is dropped. The shell dispatches it as an event on the
+/// window whose detail is JSON.
+pub fn on_event<T: for<'de> Deserialize<'de>>(name: &'static str, work: impl Fn(T) + 'static) -> EventListener {
+    EventListener::new(&window(), name, move |event| {
+        let detail = event.unchecked_ref::<web_sys::CustomEvent>().detail().as_string().unwrap_or_default();
+        if let Ok(detail) = serde_json::from_str(&detail) {
+            work(detail);
+        }
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    pub runner: String,
+    pub step: SetupStep,
+}
+
+/// Follows the steps of one runner while an operation runs.
+#[hook]
+pub fn use_progress(runner: &str) -> S<Vec<SetupStep>> {
+    let steps = use_d::<Vec<SetupStep>>();
+    use_effect_with(runner.to_owned(), move |runner| {
+        let runner = runner.clone();
+        let listener = on_event("runner:progress", move |progress: Progress| {
+            if progress.runner != runner {
+                return;
+            }
+            steps.change(|steps| match steps.iter_mut().find(|step| step.name == progress.step.name) {
+                Some(step) => *step = progress.step,
+                None => steps.push(progress.step),
+            });
+        });
+        move || drop(listener)
+    });
+    steps
+}
+
+/// Refreshes the section on screen after every change, and again while services and GitHub catch up with it.
+#[hook]
+pub fn use_after_change(refresh: Callback<()>) {
+    let latest = use_latest(Some(refresh));
+    let timers = use_mut_ref(Vec::new);
+    use_effect_with((), move |()| {
+        let kept = timers.clone();
+        let watch = watch(Told::Finished, move || {
+            let again = move || {
+                if let Some(refresh) = latest.get() {
+                    refresh.emit(());
+                }
+            };
+            *kept.borrow_mut() = [0, 3, 10, 25].map(|seconds| after(seconds * 1000, again)).into();
+        });
+        move || {
+            drop(watch);
+            timers.borrow_mut().clear();
+        }
+    });
+}
+
+/// One operation at a time per panel, with its error.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Operation {
+    pub busy: S<String>,
+    pub error: S<String>,
+}
+
+#[hook]
+pub fn use_operation() -> Operation {
+    Operation { busy: use_d(), error: use_d() }
+}
+
+impl Operation {
+    pub fn is_busy(self) -> bool {
+        !self.busy.get().is_empty()
+    }
+
+    /// Runs unless something already runs here.
+    pub fn run(self, label: impl Into<String>, work: impl Future<Output = Answer<()>> + 'static) {
+        if self.is_busy() {
+            return;
+        }
+        self.error.quiet(String::new());
+        self.busy.set(label.into());
+        go(async move {
+            let answer = work.await;
+            self.busy.quiet(String::new());
+            self.error.set(answer.err().unwrap_or_default());
+        });
+    }
+
+    pub fn status(self) -> Html {
+        let busy = self.busy.get();
+        html! { <>if !busy.is_empty() { { loading(busy) } }<ErrorNotice error={self.error.get()} /></> }
+    }
+}
+
+/// The ids of a list of checked rows, with one put in or taken out.
+pub fn toggled(list: &[String], name: &str, on: bool) -> Vec<String> {
+    let rest = list.iter().filter(|other| *other != name).cloned();
+    if on { rest.chain([name.to_owned()]).collect() } else { rest.collect() }
+}
+
+/// What a change does, before it runs.
+pub fn plan_list(items: &[ReviewItem], label: impl Into<AttrValue>) -> Html {
+    html! {
+        <dl class="details-list" aria-label={some(label)}>
+            { for items.iter().map(|item| html! {
+                <div key={item.title.clone()} class="details-row">
+                    <dt>{ item.title.clone() }</dt>
+                    <dd>{ item.detail.clone() }if !item.risk.is_empty() { <strong class="risk">{ format!(" {}", item.risk) }</strong> }</dd>
+                </div>
+            }) }
+        </dl>
+    }
+}
+
+/// A date as milliseconds; not a number when it can't be read.
+pub fn milliseconds(date: &str) -> f64 {
+    js_sys::Date::parse(date)
+}
+fn local(date: &str) -> js_sys::Date {
+    js_sys::Date::new(&date.into())
+}
+pub fn date_time(date: &str) -> String {
+    local(date).to_locale_string("default", &js_sys::Object::new()).into()
+}
+pub fn date(date: &str) -> String {
+    local(date).to_locale_date_string("default", &js_sys::Object::new()).into()
+}
+pub fn time(date: &str) -> String {
+    local(date).to_locale_time_string("default").into()
+}

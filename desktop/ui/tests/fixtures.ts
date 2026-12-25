@@ -125,7 +125,7 @@ export const localRunners = [
 
 // What the helper reports while a call made with WhenIdle waits, under the id that call was given.
 export const waitStep = (page: Page, id: unknown, status: 'running' | 'done') => page.evaluate(([runner, state]) =>
-  (window as unknown as { _wails: { dispatchWailsEvent: (event: unknown) => void } })._wails.dispatchWailsEvent({ name: 'runner:progress', data: { runner, step: { name: 'wait', status: state } } }), [id, status] as const);
+  window.dispatchEvent(new CustomEvent('runner:progress', { detail: JSON.stringify({ runner, step: { name: 'wait', status: state } }) })), [id, status] as const);
 
 // A runner without a job, and one GitHub has deleted.
 export const idleRunner = { ...localRunners[0], service: { ...localRunners[0].service, busy: false } };
@@ -135,10 +135,10 @@ type Overrides = Record<string, (args: unknown[]) => unknown>;
 
 export async function mockBackend(page: Page, overrides: Overrides = {}) {
   const handlers = { ...fixtures, ...overrides };
-  await page.route('**/wails/runtime*', async (route) => {
-    const body = route.request().postDataJSON() as { object: number; args?: { methodName?: string; args?: unknown[] } };
-    let name = body.object === 0 ? body.args?.methodName?.split('.').pop() ?? '' : '';
-    let args = body.args?.args ?? [];
+  await page.route('**/cancel', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: 'null' }));
+  await page.route('**/call', async (route) => {
+    const body = route.request().postDataJSON() as { method: string; args: unknown[] };
+    let { method: name, args } = body;
     // A call for another computer carries the method and arguments it stands for.
     if (name === 'OnComputer' && !handlers.OnComputer) [, name, args] = args as [string, string, unknown[]];
     // So does a call that first waits for a job.
@@ -148,7 +148,7 @@ export async function mockBackend(page: Page, overrides: Overrides = {}) {
     try {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await handler(args) ?? null) });
     } catch (error) {
-      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'RuntimeError', message: String(error) }) });
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: String(error) }) });
     }
   });
 }

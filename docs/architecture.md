@@ -1,13 +1,13 @@
 # Architecture
 
-The Cobra CLI and Wails desktop share the same Go packages for accounts, the
+The CLI and the Desktop share the same Rust code (`crates/core`) for accounts, the
 GitHub API, runner setup and operation, and application updates. Both run in the active user's desktop session or
 terminal and use a process lock when opening profile state.
 
 ```mermaid
 flowchart LR
-    User --> CLI[Cobra CLI]
-    User --> UI[Carbon desktop through Wails]
+    User --> CLI[CLI]
+    User --> UI[Desktop: Carbon interface in WebAssembly]
     CLI --> Profiles[Account service]
     UI --> Profiles
     Profiles --> SQLCipher[(Encrypted profiles)]
@@ -106,16 +106,16 @@ flowchart LR
     Remote -->|sudo -n, or already root| Helper[Runner helper there]
 ```
 
-`internal/desktopbackend/remote.go` holds both ends. The request names one of
-`hostCalls`, a fixed list of the operations the local Desktop uses itself;
+`crates/backend` holds both ends (`computers.rs` and `serve.rs`). The request names one of
+a fixed list of the operations the local Desktop uses itself;
 progress and the result come back as JSON lines. Closing the connection
 cancels before the next step. Work that needs a GitHub account (tokens,
 labels, groups, online state) is done here, so no account reaches the other
-computer. `remoteProtocol` changes when the two ends stop being compatible.
+computer. The protocol number changes when the two ends stop being compatible.
 Requests from here run unattended there, so the helper is started with
 `sudo -n` and never prompts.
 
-A computer without the app gets it from `remote_install.go`: a fixed probe
+A computer without the app gets it from `install.rs`: a fixed probe
 reads its system, the DEB of this exact version is authenticated here against
 the signed release manifest (as for an update), and a fixed shell program
 receives it on standard input, compares its SHA-256 and runs APT. The checksum
@@ -165,7 +165,7 @@ flowchart TB
     end
     subgraph Host["Computer running runners"]
         CLI[ghrunner CLI]
-        Desktop[Desktop app: Wails + Carbon]
+        Desktop[Desktop app: system WebView + Carbon]
         Helper[Privileged helper: same binary, one request per authorization]
         Profiles[(Encrypted profiles: SQLCipher)]
         Vault[OS vault: Keychain, Secret Service, Credential Manager]
@@ -294,7 +294,7 @@ change.
 | Host | Verified paths |
 | --- | --- |
 | Ubuntu 26.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, DEB install, live runner acceptance (x64 also recovery and privilege) |
-| Ubuntu 24.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher 4.5, staging, own DEB install; live runner setup (restricted profile) on a 24.04 x64 server; stable acceptance and Desktop click-through jobs |
+| Ubuntu 24.04 x64 and ARM64 | CLI, desktop WebView, Secret Service, SQLCipher, staging, own DEB install; live runner setup (restricted profile) on a 24.04 x64 server; stable acceptance and Desktop click-through jobs |
 | Fedora 45 x64 and ARM64 | Native build, RPM install, desktop WebView, Secret Service, SQLCipher, live runner acceptance |
 | Windows Server 2025 x64, Windows 11 ARM64 | CLI, desktop WebView, Credential Manager, SQLCipher, staging, x64 and ARM64 installers, runner account host test, live runner acceptance |
 | macOS 26 Apple Silicon and Intel | CLI, desktop WebView, Keychain, SQLCipher, staging, DMG, live runner acceptance |

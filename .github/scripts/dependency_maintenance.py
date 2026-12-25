@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tomllib
 from urllib.request import Request, urlopen
 
 
@@ -35,40 +36,30 @@ ACTIONS = {
     "actions/checkout",
     "actions/dependency-review-action",
     "actions/download-artifact",
-    "actions/setup-go",
     "actions/setup-node",
     "actions/upload-artifact",
     "github/codeql-action/analyze",
     "github/codeql-action/init",
     "msys2/setup-msys2",
 }
-GO_TOOLS = {
-    "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod": "CycloneDX/cyclonedx-gomod",
-    "github.com/google/go-licenses/v2": "google/go-licenses",
-    "github.com/rhysd/actionlint/cmd/actionlint": "rhysd/actionlint",
-    "github.com/zricethezav/gitleaks/v8": "gitleaks/gitleaks",
-    "golang.org/x/vuln/cmd/govulncheck": "golang/vuln",
-}
 NPM_FILES = {"desktop/ui/package.json", "desktop/ui/package-lock.json"}
 NPM_SECTIONS = {"dependencies", "devDependencies", "optionalDependencies", "peerDependencies"}
 NPM_LICENSES = {"0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "OFL-1.1"}
+CARGO_FILES = {"Cargo.toml", "Cargo.lock"} | {f"crates/{name}/Cargo.toml" for name in ("backend", "cli", "core", "desktop", "ui", "ui-build")}
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+RUNNER_FILE = "crates/core/src/runnerpkg.rs"
 PIN_FILES = {
     "README.md",
+    RUNNER_FILE,
     "docs/dependency-maintenance.md",
-    "internal/runnerpkg/download.go",
-    "packaging/macos/build-sqlcipher.sh",
     "packaging/macos/requirements.txt",
-    "packaging/windows/install-sqlcipher.sh",
-    "scripts/tool-versions.env",
 }
-ALLOWED_FILES = WORKFLOW_FILES | NPM_FILES | PIN_FILES | {"go.mod", "go.sum"}
+ALLOWED_FILES = WORKFLOW_FILES | NPM_FILES | CARGO_FILES | PIN_FILES
 
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-PSEUDO_VERSION = re.compile(rf"^({VERSION})(?:-(?:0\.)?(\d{{14}})-[0-9a-f]{{12}})?(?:\+incompatible)?$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 USE = re.compile(rf"^(\s*(?:- )?uses:\s+)(\S+)@([0-9a-f]{{40}}) # (v{VERSION})$")
-GO_RUN_TOOL = re.compile(rf"^(.*?\bgo run )([\w./-]+)@(v{VERSION})(\b.*)$")
 NODE_ENV = re.compile(rf"^(\s*(?:NODE_VERSION|node-version):\s*')({VERSION})(')$")
 PLAYWRIGHT_IMAGE = re.compile(r"^(PLAYWRIGHT_IMAGE=mcr\.microsoft\.com/playwright@sha256:)([0-9a-f]{64})$")
 PLAYWRIGHT_SCRIPT = re.compile(
@@ -81,14 +72,14 @@ COSIGN_DL = re.compile(
     rf'^(\s*gh release download v)({VERSION})( --repo sigstore/cosign --pattern cosign-linux-amd64 --output "\$tool")$'
 )
 COSIGN_SHA = re.compile(r"^(\s*printf ')([0-9a-f]{64})(  %s\\n' \"\$tool\" \| sha256sum --check --strict)$")
-GO_MOD_REQ = re.compile(r"^\s*(?:require\s+)?([\w./-]+)\s+(v\S+?)(\s*// indirect)?\s*$")
-GO_SUM_LINE = re.compile(r"^([\w./-]+)\s+(v\S+)\s+(h1:[A-Za-z0-9+/=]{44})$")
+RUST_VERSION = re.compile(rf'^(rust-version = ")({VERSION})(")$')
+CARGO_PIN = re.compile(rf'^([\w-]+ = (?:\{{ version = )?")({VERSION})(".*)$')
 PIP_ENTRY = re.compile(rf"^([A-Za-z0-9_.-]+)==({VERSION})((?:\s+--hash=sha256:[0-9a-f]{{64}})+)$")
-RUNNER_CONST = re.compile(rf'^(const Version = ")({VERSION})(")$')
-RUNNER_COMMENT = re.compile(rf'^(// These sizes and digests are from the official actions/runner v)({VERSION})( release\.)$')
+RUNNER_CONST = re.compile(rf'^(pub const VERSION: &str = ")({VERSION})(";)$')
+RUNNER_COMMENT = re.compile(rf'^(/// These sizes and digests are from the official actions/runner v)({VERSION})( release\.)$')
 RUNNER_ENTRY = re.compile(
-    r'^(\t"(?:linux|darwin|windows)/(?:amd64|arm64)":\s+\{")'
-    r'(linux-x64|linux-arm64|osx-x64|osx-arm64|win-x64|win-arm64)(",\s+)([1-9][0-9]*)(,\s+")([0-9a-f]{64})("\},)$'
+    r'^(    \("(?:linux|darwin|windows)", "(?:amd64|arm64)", ")'
+    r'(linux-x64|linux-arm64|osx-x64|osx-arm64|win-x64|win-arm64)(", )([1-9][0-9]*)(, ")([0-9a-f]{64})("\),)$'
 )
 
 
@@ -107,30 +98,6 @@ def compatible(before, after):
     return old[:family] == new[:family] and new > old
 
 
-def same_go_major(before, after):
-    if not re.fullmatch(VERSION, before) or not re.fullmatch(VERSION, after):
-        return False
-    old, new = tuple(map(int, before.split("."))), tuple(map(int, after.split(".")))
-    return old[0] == new[0] and new > old
-
-
-def compatible_go_version(before, after, indirect):
-    if before.startswith("v") and after.startswith("v"):
-        before, after = before[1:], after[1:]
-    if same_go_major(before.removesuffix("+incompatible"), after.removesuffix("+incompatible")):
-        return True
-    if not indirect:
-        return False
-    old_m, new_m = PSEUDO_VERSION.fullmatch(before), PSEUDO_VERSION.fullmatch(after)
-    if not old_m or not new_m:
-        return False
-    old_base, old_ts = old_m.groups()
-    new_base, new_ts = new_m.groups()
-    if old_base == new_base and old_ts and new_ts:
-        return new_ts > old_ts
-    return same_go_major(old_base, new_base)
-
-
 def unique_fields(pairs):
     fields = dict(pairs)
     if len(fields) != len(pairs):
@@ -138,110 +105,69 @@ def unique_fields(pairs):
     return fields
 
 
-def parse_gomod(text):
-    module_name = ""
-    go_version = ""
-    requires = {}
-    in_require = False
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("//"):
+def cargo_manifest(path, original, updated, state):
+    """Only versions may move, and only to compatible ones."""
+    old_lines, new_lines = original.splitlines(), updated.splitlines()
+    if len(old_lines) != len(new_lines):
+        raise ValueError(f"{path} line count changed")
+    for old, new in zip(old_lines, new_lines, strict=True):
+        if old == new:
             continue
-        if in_require:
-            if line == ")":
-                in_require = False
-                continue
-            match = GO_MOD_REQ.fullmatch(raw)
-            if not match or match[1] in requires:
-                raise ValueError("Go change exceeds existing module version pins")
-            requires[match[1]] = (match[2], bool(match[3]))
+        toolchain = path == "Cargo.toml"
+        pattern = RUST_VERSION if toolchain else CARGO_PIN
+        m_old, m_new = pattern.fullmatch(old), pattern.fullmatch(new)
+        if not m_old or not m_new or (m_old[1], m_old[3]) != (m_new[1], m_new[3]) or not compatible(m_old[2], m_new[2]):
+            raise ValueError(f"{path} changes exceed existing version pins")
+        if toolchain:
+            state["checks"].append(("rust", m_new[2]))
+
+
+def cargo_lock(text):
+    lock = tomllib.loads(text)
+    if lock.keys() != {"version", "package"}:
+        raise ValueError("Cargo.lock has unexpected sections")
+    packages = {}
+    for entry in lock["package"]:
+        key = entry["name"], entry["version"]
+        if key in packages:
+            raise ValueError("Cargo.lock names a package twice")
+        packages[key] = entry
+    return lock["version"], packages
+
+
+def cargo_updates(files, state):
+    for path in sorted(set(files) & CARGO_FILES - {"Cargo.lock"}):
+        cargo_manifest(path, *files[path], state)
+    if "Cargo.lock" not in files:
+        if set(files) & CARGO_FILES != {"Cargo.toml"}:
+            raise ValueError("Cargo manifest changed without Cargo.lock")
+        return
+    (old_format, old), (new_format, new) = (cargo_lock(text) for text in files["Cargo.lock"])
+    if old_format != new_format:
+        raise ValueError("Cargo.lock format changed")
+    known = {}
+    for name, version in old:
+        known.setdefault(name, []).append(version.partition("+")[0])
+    own = {key for key, entry in old.items() if "source" not in entry}
+    if own != {key for key, entry in new.items() if "source" not in entry}:
+        raise ValueError("Cargo.lock changes the project's own packages")
+    changed = False
+    for key, entry in new.items():
+        if key in own:
             continue
-        if line == "require (":
-            in_require = True
-        elif line.startswith("module ") and not module_name:
-            module_name = line.split(None, 1)[1]
-        elif line.startswith("go ") and not go_version:
-            go_version = line.split(None, 1)[1]
-            if not re.fullmatch(VERSION, go_version):
-                raise ValueError("invalid Go toolchain version")
-        elif line.startswith("require "):
-            match = GO_MOD_REQ.fullmatch(raw)
-            if not match or match[1] in requires:
-                raise ValueError("Go change exceeds existing module version pins")
-            requires[match[1]] = (match[2], bool(match[3]))
-        else:
-            raise ValueError("Go directive requires maintainer review")
-    if in_require or not module_name or not go_version:
-        raise ValueError("incomplete go.mod")
-    return module_name, go_version, requires
-
-
-def parse_gosum(text):
-    entries = {}
-    for line in text.splitlines():
-        if not line.strip():
+        if entry["source"] != CRATES_IO or not SHA256.fullmatch(entry.get("checksum", "")):
+            raise ValueError(f"Cargo package {key[0]} does not come from crates.io with a checksum")
+        if key in old:
+            if old[key].get("checksum") != entry["checksum"]:
+                raise ValueError("Cargo existing package checksum changed")
             continue
-        match = GO_SUM_LINE.fullmatch(line)
-        if not match:
-            raise ValueError("invalid go.sum entry")
-        key = (match[1], match[2])
-        if key in entries and entries[key] != match[3]:
-            raise ValueError("duplicate conflicting go.sum checksum")
-        entries[key] = match[3]
-    return entries
-
-
-def go_updates(files, state):
-    if "go.mod" not in files:
-        raise ValueError("go.sum changed without go.mod")
-    old_mod, old_go, old_reqs = parse_gomod(files["go.mod"][0])
-    new_mod, new_go, new_reqs = parse_gomod(files["go.mod"][1])
-    if old_mod != new_mod:
-        raise ValueError("Go module path changed")
-    changed = {}
-    if old_go != new_go:
-        if not compatible(old_go, new_go):
-            raise ValueError("Go toolchain major version changed")
-        state["go_version"] = (old_go, new_go)
-        state["checks"].append(("go", new_go))
-    for module, (new_ver, indirect) in new_reqs.items():
-        if module in old_reqs:
-            old_ver, _ = old_reqs[module]
-            if old_ver == new_ver:
-                continue
-            if not compatible_go_version(old_ver, new_ver, indirect):
-                raise ValueError(f"Go incompatible update for {module}")
-            changed[module] = (old_ver, new_ver)
-            if module == "github.com/wailsapp/wails/v3":
-                state["wails_go"] = new_ver.removeprefix("v")
-        else:
-            if not PSEUDO_VERSION.fullmatch(new_ver.removeprefix("v")):
-                raise ValueError(f"Go invalid version for added module {module}")
-            if not indirect:
-                raise ValueError(f"Go new direct dependency {module} requires review")
-            changed[module] = (None, new_ver)
-    if not changed and old_go == new_go:
-        raise ValueError("Go update contains no supported version change")
-    if "go.sum" in files:
-        old_sum, new_sum = (parse_gosum(text) for text in files["go.sum"])
-        known = {}
-        for module, version in old_sum:
-            known.setdefault(module, set()).add(version.removesuffix("/go.mod"))
-        for key, digest in new_sum.items():
-            if key in old_sum and old_sum[key] != digest:
-                raise ValueError("Go existing module checksum changed")
-            module, version = key
-            base_ver = version.removesuffix("/go.mod")
-            if key in old_sum or module in new_reqs and new_reqs[module][0] == base_ver:
-                continue
-            # go.sum also lists modules go.mod does not, such as test helpers: they may only move up compatibly.
-            if module in new_reqs or not any(compatible_go_version(old, base_ver, True) for old in known.get(module, ())):
-                raise ValueError("Go new checksum does not match go.mod requirements")
-        for module, (_, new_ver) in changed.items():
-            if (module, new_ver) not in new_sum and (module, new_ver + "/go.mod") not in new_sum:
-                raise ValueError("Go updated module checksum missing")
-    elif changed:
-        raise ValueError("Go module requirements changed without go.sum")
+        changed = True
+        # A new package can only be another one's dependency here; CI refuses licences that were not approved.
+        if key[0] in known and not any(compatible(version, key[1].partition("+")[0]) for version in known[key[0]]):
+            raise ValueError(f"Cargo incompatible update for {key[0]}")
+        state["checks"].append(("crate", *key, entry["checksum"]))
+    if not changed:
+        raise ValueError("Cargo.lock contains no supported version change")
 
 
 def npm_manifest(before, after, state):
@@ -331,8 +257,6 @@ def npm_updates(files, state):
     state.update(script_state)
     if "@playwright/test" in edited:
         state["playwright_npm"] = edited["@playwright/test"]
-    if "@wailsio/runtime" in edited:
-        state["wails_npm"] = edited["@wailsio/runtime"]
 
 
 def workflow_updates(path, original, updated, state):
@@ -365,13 +289,6 @@ def workflow_updates(path, original, updated, state):
         b_old, b_new = BASE_IMAGE.fullmatch(old), BASE_IMAGE.fullmatch(new)
         if b_old and b_new and b_old[1] == b_new[1] and b_old[4] != b_new[4]:
             state["checks"].append(("base_image", b_new[2], b_new[3], b_new[4]))
-            continue
-        g_old, g_new = GO_RUN_TOOL.fullmatch(old), GO_RUN_TOOL.fullmatch(new)
-        if g_old and g_new and (g_old[1], g_old[2], g_old[4]) == (g_new[1], g_new[2], g_new[4]):
-            tool = g_new[2]
-            if tool not in GO_TOOLS or not compatible(g_old[3][1:], g_new[3][1:]):
-                raise ValueError("Go CLI tool update requires maintainer review")
-            state["checks"].append(("go_tool", GO_TOOLS[tool], g_new[3]))
             continue
         if path == ".github/workflows/release.yml":
             cd_old, cd_new = COSIGN_DL.fullmatch(old), COSIGN_DL.fullmatch(new)
@@ -425,66 +342,10 @@ def pip_updates(original, updated, state):
         raise ValueError("no verifiable pip update")
 
 
-def sqlcipher_macos_updates(original, updated, state):
-    old_lines, new_lines = original.splitlines(), updated.splitlines()
-    if len(old_lines) != len(new_lines):
-        raise ValueError("build-sqlcipher.sh structure changed")
-    new_ver = new_sha = None
-    for old, new in zip(old_lines, new_lines, strict=True):
-        if old == new:
-            continue
-        if old.startswith("version=") and new.startswith("version="):
-            ov, nv = old.split("=", 1)[1], new.split("=", 1)[1]
-            if not compatible(ov, nv):
-                raise ValueError("SQLCipher major version changed")
-            new_ver = nv
-        elif old.startswith("archive_sha=") and new.startswith("archive_sha="):
-            ns = new.split("=", 1)[1]
-            if not SHA256.fullmatch(ns) or old == new:
-                raise ValueError("invalid SQLCipher archive sha256")
-            new_sha = ns
-        else:
-            raise ValueError("unexpected change in build-sqlcipher.sh")
-    if not new_ver or not new_sha:
-        raise ValueError("SQLCipher macOS version and archive_sha must update together")
-    state["checks"].append(("sqlcipher_macos", new_ver, new_sha))
-
-
-def sqlcipher_msys2_updates(original, updated, state):
-    old_lines, new_lines = original.splitlines(), updated.splitlines()
-    if len(old_lines) != len(new_lines):
-        raise ValueError("install-sqlcipher.sh structure changed")
-    new_ver = None
-    digests = []
-    for old, new in zip(old_lines, new_lines, strict=True):
-        if old == new:
-            continue
-        if old.startswith("version=") and new.startswith("version="):
-            ov, nv = old.split("=", 1)[1], new.split("=", 1)[1]
-            m_old = re.fullmatch(rf"({VERSION})-([1-9][0-9]*)", ov)
-            m_new = re.fullmatch(rf"({VERSION})-([1-9][0-9]*)", nv)
-            if not m_old or not m_new:
-                raise ValueError("invalid MSYS2 SQLCipher package version")
-            if m_old[1] == m_new[1]:
-                if int(m_new[2]) <= int(m_old[2]):
-                    raise ValueError("MSYS2 SQLCipher pkgrel did not advance")
-            elif not compatible(m_old[1], m_new[1]):
-                raise ValueError("MSYS2 SQLCipher major version changed")
-            new_ver = nv
-        elif re.fullmatch(r"\s+digest=[0-9a-f]{64}", old) and re.fullmatch(r"\s+digest=[0-9a-f]{64}", new):
-            digests.append(new.split("=", 1)[1])
-        else:
-            raise ValueError("unexpected change in install-sqlcipher.sh")
-    if not new_ver or len(digests) != 2:
-        raise ValueError("MSYS2 SQLCipher version and both architecture digests must update together")
-    state["sqlcipher_msys2"] = new_ver
-    state["checks"].append(("sqlcipher_msys2", new_ver, digests[0], digests[1]))
-
-
 def runner_updates(original, updated, state):
     old_lines, new_lines = original.splitlines(), updated.splitlines()
     if len(old_lines) != len(new_lines):
-        raise ValueError("runnerpkg/download.go structure changed")
+        raise ValueError("runnerpkg.rs structure changed")
     old_ver = new_ver = comment_ver = None
     assets = []
     for old, new in zip(old_lines, new_lines, strict=True):
@@ -504,38 +365,18 @@ def runner_updates(original, updated, state):
         if e_old and e_new and e_old[1] == e_new[1] and e_old[2] == e_new[2]:
             assets.append((e_new[2], int(e_new[4]), e_new[6]))
             continue
-        raise ValueError("unexpected change in internal/runnerpkg/download.go")
+        raise ValueError("unexpected change in runnerpkg.rs")
     if not new_ver or comment_ver != new_ver or len(assets) != 6:
-        raise ValueError("runnerpkg/download.go must update Version, comment, and all 6 platform digests")
+        raise ValueError("runnerpkg.rs must update VERSION, comment, and all 6 platform digests")
     state["runner_version"] = (old_ver, new_ver)
     state["checks"].append(("runner", new_ver, tuple(sorted(assets))))
-
-
-def tool_env_updates(original, updated, state):
-    old_lines, new_lines = original.splitlines(), updated.splitlines()
-    if len(old_lines) != len(new_lines):
-        raise ValueError("tool-versions.env line count changed")
-    changed = False
-    for old, new in zip(old_lines, new_lines, strict=True):
-        if old == new:
-            continue
-        if old.startswith("GOVULNCHECK_VERSION=") and new.startswith("GOVULNCHECK_VERSION="):
-            ov, nv = old.split("=", 1)[1], new.split("=", 1)[1]
-            if not compatible(ov, nv):
-                raise ValueError("incompatible GOVULNCHECK_VERSION")
-            state["checks"].append(("go_tool", "golang/vuln", f"v{nv}"))
-            changed = True
-        else:
-            raise ValueError("unexpected change in scripts/tool-versions.env")
-    if not changed:
-        raise ValueError("no change in scripts/tool-versions.env")
 
 
 def doc_pin_updates(path, original, updated, state):
     old_lines, new_lines = original.splitlines(), updated.splitlines()
     if len(old_lines) != len(new_lines):
         raise ValueError(f"{path} line count changed")
-    token_re = re.compile(rf"(?:Go |Node\.js |npm |SQLCipher )({VERSION}(?:-[1-9][0-9]*)?)")
+    token_re = re.compile(rf"(?:Rust |Node\.js |npm )({VERSION}(?:-[1-9][0-9]*)?)")
     changed = False
     for old, new in zip(old_lines, new_lines, strict=True):
         if old == new:
@@ -560,29 +401,21 @@ def assess(files):
         "node_versions": set(),
     }
     try:
-        if "go.mod" in files or "go.sum" in files:
-            go_updates(files, state)
+        if set(files) & CARGO_FILES:
+            cargo_updates(files, state)
         if "desktop/ui/package.json" in files or "desktop/ui/package-lock.json" in files:
             npm_updates(files, state)
         for path in sorted(set(files) & WORKFLOW_FILES):
             workflow_updates(path, *files[path], state)
         if "packaging/macos/requirements.txt" in files:
             pip_updates(*files["packaging/macos/requirements.txt"], state)
-        if "packaging/macos/build-sqlcipher.sh" in files:
-            sqlcipher_macos_updates(*files["packaging/macos/build-sqlcipher.sh"], state)
-        if "packaging/windows/install-sqlcipher.sh" in files:
-            sqlcipher_msys2_updates(*files["packaging/windows/install-sqlcipher.sh"], state)
-        if "internal/runnerpkg/download.go" in files:
-            runner_updates(*files["internal/runnerpkg/download.go"], state)
-        if "scripts/tool-versions.env" in files:
-            tool_env_updates(*files["scripts/tool-versions.env"], state)
+        if RUNNER_FILE in files:
+            runner_updates(*files[RUNNER_FILE], state)
         for doc in ("README.md", "docs/dependency-maintenance.md"):
             if doc in files:
                 doc_pin_updates(doc, *files[doc], state)
 
         # Enforce cross-file coupling invariants.
-        if state.get("wails_go") != state.get("wails_npm"):
-            raise ValueError("Wails Go module and @wailsio/runtime must update to the same version together")
         pw_npm = state.get("playwright_npm")
         pw_ci = state.get("playwright_ci_digest")
         pw_script = state.get("playwright_script_digest")
@@ -592,7 +425,7 @@ def assess(files):
             state["checks"].append(("playwright_image", pw_npm, pw_ci))
         if len(state["node_versions"]) > 1:
             raise ValueError("workflow Node.js versions must move to a single LTS version")
-    except (AttributeError, TypeError, IndexError, KeyError, json.JSONDecodeError):
+    except (AttributeError, TypeError, IndexError, KeyError, json.JSONDecodeError, tomllib.TOMLDecodeError):
         return Decision("invalid dependency data")
     except ValueError as error:
         return Decision(str(error))
@@ -639,7 +472,8 @@ def repo_api(path, *args):
 
 
 def fetch_bytes(url, headers=None, timeout=60):
-    req = Request(url, headers=headers or {})
+    # crates.io refuses clients without a name.
+    req = Request(url, headers={"User-Agent": "dependency-maintenance"} | (headers or {}))
     with urlopen(req, timeout=timeout) as resp:
         return resp.read(), {k.lower(): v for k, v in resp.headers.items()}
 
@@ -669,6 +503,11 @@ def hub_digest(name, tag):
     return oci_index_digest(f"https://registry-1.docker.io/v2/library/{name}/manifests/{tag}", tok["token"])
 
 
+def stable_rust():
+    channel, _ = fetch_bytes("https://static.rust-lang.org/dist/channel-rust-stable.toml")
+    return tomllib.loads(channel.decode())["pkg"]["rust"]["version"].split()[0]
+
+
 def verify_upstream(decision):
     for action, version, sha in decision.pins:
         repo = "/".join(action.split("/")[:2])
@@ -677,10 +516,14 @@ def verify_upstream(decision):
             return f"action pin {action}@{version} does not match an official stable release"
     for check in decision.checks:
         kind = check[0]
-        if kind == "go":
-            releases, _ = fetch_json("https://go.dev/dl/?mode=json")
-            if not any(r.get("version") == f"go{check[1]}" and r.get("stable") for r in releases):
-                return f"Go {check[1]} is not an official stable Go release"
+        if kind == "rust":
+            if stable_rust() != check[1]:
+                return f"Rust {check[1]} is not the current stable release"
+        elif kind == "crate":
+            _, name, version, checksum = check
+            meta, _ = fetch_json(f"https://crates.io/api/v1/crates/{name}/{version}")
+            if meta["version"]["checksum"] != checksum or meta["version"]["yanked"]:
+                return f"crates.io does not offer {name} {version} with this checksum"
         elif kind == "node":
             releases, _ = fetch_json("https://nodejs.org/dist/index.json")
             if not any(r.get("version") == f"v{check[1]}" and r.get("lts") for r in releases):
@@ -694,16 +537,6 @@ def verify_upstream(decision):
             _, name, tag, digest = check
             if hub_digest(name, tag) != digest:
                 return f"{name}:{tag} container digest does not match official Docker Hub index"
-        elif kind == "go_tool":
-            _, repo, version = check
-            if repo == "golang/vuln":
-                tags = api(f"repos/{repo}/tags?per_page=100")
-                if not any(t.get("name") == version for t in tags):
-                    return f"Go tool tag {repo}@{version} not found"
-            else:
-                rel = api(f"repos/{repo}/releases/tags/{version}")
-                if rel["draft"] or rel["prerelease"]:
-                    return f"Go tool {repo}@{version} is not a stable release"
         elif kind == "cosign":
             _, ver, sha = check
             rel = api(f"repos/sigstore/cosign/releases/tags/v{ver}")
@@ -712,23 +545,6 @@ def verify_upstream(decision):
             asset = next((a for a in rel["assets"] if a["name"] == "cosign-linux-amd64"), None)
             if not asset or asset.get("digest") != f"sha256:{sha}":
                 return "Cosign checksum does not match official GitHub release asset"
-        elif kind == "sqlcipher_macos":
-            _, ver, sha = check
-            rel = api(f"repos/sqlcipher/sqlcipher/releases/tags/v{ver}")
-            if rel["draft"] or rel["prerelease"]:
-                return "SQLCipher release is not stable"
-            raw, _ = fetch_bytes(f"https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v{ver}.tar.gz")
-            if hashlib.sha256(raw).hexdigest() != sha:
-                return "SQLCipher source archive checksum mismatch"
-        elif kind == "sqlcipher_msys2":
-            _, ver, ucrt_sha, arm_sha = check
-            for repo_name, pkg_prefix, expected in (
-                ("ucrt64", "mingw-w64-ucrt-x86_64-sqlcipher", ucrt_sha),
-                ("clangarm64", "mingw-w64-clang-aarch64-sqlcipher", arm_sha),
-            ):
-                raw, _ = fetch_bytes(f"https://repo.msys2.org/mingw/{repo_name}/{pkg_prefix}-{ver}-any.pkg.tar.zst")
-                if hashlib.sha256(raw).hexdigest() != expected:
-                    return f"MSYS2 SQLCipher {repo_name} checksum mismatch"
         elif kind == "runner":
             _, ver, assets = check
             rel = api(f"repos/actions/runner/releases/tags/v{ver}")
