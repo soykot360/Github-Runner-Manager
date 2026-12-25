@@ -10,7 +10,7 @@
 //! ```
 use super::Progress;
 use super::lifecycle::with_mutable;
-use super::record::{Record, load_record};
+use super::record::{Record, Removal, Step, load_record};
 use super::request::{RESTRICTED, Request, default_user};
 use super::service::{account_token, add, reconfigure_runner, uninstall};
 use super::setup::RemoveOptions;
@@ -140,10 +140,18 @@ pub fn plan_fleet(want: &[Request], prune: bool, have: &[Record]) -> Vec<FleetCh
     };
     let mut plan: Vec<_> = want
         .iter()
-        .map(|w| match have.iter().map(|r| &r.request).find(|r| r.name == w.name) {
+        .map(|w| match have.iter().find(|r| r.request.name == w.name) {
             None => change(&w.name, "add", format!("set up on {}", w.target.url()), Some(w)),
-            Some(r) if comparable(r.clone()) == comparable(w.clone()) => change(&w.name, "unchanged", String::new(), None),
-            Some(r) if comparable(with_mutable(w, r)) == comparable(r.clone()) => {
+            Some(r) if comparable(r.request.clone()) == comparable(w.clone()) => {
+                if !r.installed || r.removal() != Removal::Never {
+                    change(&w.name, "add", "finish its setup, which stopped partway".into(), Some(w))
+                } else if !r.steps.iter().all(Step::finished) {
+                    change(&w.name, "reconfigure", "finish the last change, which stopped partway".into(), Some(w))
+                } else {
+                    change(&w.name, "unchanged", String::new(), None)
+                }
+            }
+            Some(Record { request: r, .. }) if comparable(with_mutable(w, r)) == comparable(r.clone()) => {
                 change(&w.name, "reconfigure", "folders, Docker, start at boot, outbound, labels or group".into(), Some(w))
             }
             Some(_) => change(

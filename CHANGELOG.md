@@ -17,6 +17,15 @@
   became empty.
 - A token pasted right when the terminal asked for it could be shown.
 - After an account was removed, the keyboard focus could get lost.
+- Changed settings, such as variables, folders or limits, reached a running runner on Linux and
+  Windows only after its next restart. Saving or repairing now restarts it.
+- Turning off **Start at boot** had no effect on Linux.
+- `ghrunner fleet apply` took a runner whose setup had stopped partway for finished.
+- A removed runner no longer keeps shared toolchains in use or passes them on to a new runner
+  of the same name, and a toolchain rollback that failed can be tried again.
+- A just-in-time runner waited for ever once GitHub stopped accepting its credential.
+- Failures that went unreported: restoring folder access on macOS, reading a runner's variables
+  and handing over a new password on Windows, and looking up a user for the outbound limit.
 - An error in a long Desktop dialog, such as **Removal didn’t finish**, is now scrolled into
   view. Before, it could sit below the visible part of the dialog.
 

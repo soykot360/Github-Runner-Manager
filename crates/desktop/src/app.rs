@@ -173,8 +173,13 @@ fn open_tray() -> Result<Tray> {
     // Black on clear: macOS draws it in the menu bar's colour, and a click opens the menu, as others there do.
     let mac = cfg!(target_os = "macos");
     let (pixels, w, h) = picture(if mac { include_bytes!("../../../desktop/branding/tray-template.png") } else { ICON });
-    let builder = TrayIconBuilder::new().with_id("ghrunner-desktop").with_menu(Box::new(menu)).with_menu_on_left_click(mac).with_icon_as_template(mac);
-    let icon = builder.with_icon(tray_icon::Icon::from_rgba(pixels, w, h)?).with_tooltip(NAME).with_title(if cfg!(target_os = "linux") { NAME } else { "" }).build()?;
+    let builder = TrayIconBuilder::new().with_id("ghrunner-desktop").with_menu(Box::new(menu)).with_menu_on_left_click(mac);
+    let icon = tray_icon::Icon::from_rgba(pixels, w, h)?;
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.with_icon(icon);
+    let icon = builder.with_tooltip(NAME).with_title(if cfg!(target_os = "linux") { NAME } else { "" }).build()?;
     Ok(Tray { icon, state: line })
 }
 
@@ -356,14 +361,14 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
     let menu = open_menu()?;
 
     let from_menu = asker.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let _ = from_menu.send_event(match event.id().as_ref() {
             OPEN => Ask::Show(None),
             QUIT => Ask::Quit,
             CHECK => Ask::Tell("application:update-check", "null".into()),
             _ => return,
         });
-    }));
+    })));
     let from_icon = asker.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, activation_token, .. } = event

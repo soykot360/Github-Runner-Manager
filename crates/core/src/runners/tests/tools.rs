@@ -47,6 +47,14 @@ fn a_toolchain_comes_and_goes() {
     let purge = ToolRequest { action: "remove".into(), purge: true, ..all };
     toolchain(&go(), &host, &purge, 0, &quiet).1.unwrap();
     assert!(!exists(&store("1.1.0")) && exists(&store("1.2.0")), "a purge deletes only the unused shared copy");
+
+    // A runner that is gone doesn't hold on to its toolchains.
+    let state = change("install", "1.2.0", me()).unwrap();
+    assert!(!state.attached.is_empty() && !state.pins.is_empty(), "{state:?}");
+    delete(&host, &request.name, &everything()).unwrap();
+    let (state, result) = toolchain(&go(), &host, &ToolRequest { spec: "1.2.0".into(), ..purge }, 0, &quiet);
+    result.unwrap();
+    assert!(state.attached.is_empty() && state.pins.is_empty() && !exists(&store("1.2.0")), "{state:?}");
 }
 
 #[test]
@@ -80,6 +88,8 @@ struct FakeJit {
     seen: Arc<Mutex<BTreeSet<String>>>,
     /// The files the next configuration carries, instead of a runner's three.
     files: Arc<Mutex<Option<(&'static str, &'static str)>>>,
+    /// The credential ran out.
+    expired: Arc<Mutex<bool>>,
 }
 
 impl JitApi for FakeJit {
@@ -97,6 +107,9 @@ impl JitApi for FakeJit {
         Ok(JitConfig { runner, encoded: BASE64_STANDARD.encode(serde_json::to_string(&files)?) })
     }
     fn inspect(&self, _: &CancellationToken, _: &Target, id: &str) -> Result<Runner> {
+        if *self.expired.lock().unwrap() {
+            return Err(AccessError { http: 401, status: "invalid_credential" }.into());
+        }
         if self.seen.lock().unwrap().insert(id.into()) {
             return Ok(Runner { busy: true, ..Runner::default() });
         }
@@ -136,6 +149,17 @@ fn a_runner_registered_for_each_job() {
     *api.files.lock().unwrap() = None;
     assert!(supervise(&cancelled(), &host, name, "tok", 1, 0, false, &quiet).is_err());
     assert!(api.deleted.lock().unwrap().len() == 2 && !host.state().service.running);
+    // Without a valid credential it ends when the runner stops, instead of waiting for ever.
+    *api.expired.lock().unwrap() = true;
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let until = std::time::Instant::now() + Duration::from_secs(60);
+            while !std::mem::take(&mut host.state().service.running) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        refused(supervise(&go(), &host, name, "tok", 1, 0, false, &quiet), "no longer accepts");
+    });
 }
 
 #[test]

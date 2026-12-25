@@ -122,6 +122,16 @@ pub(super) fn save_state(state: &mut ToolState) -> Result<()> {
     replace_file(&state_path(), &serde_json::to_vec_pretty(state)?, 0o644)
 }
 
+/// Drops the toolchains and pins of a runner that is gone: they would keep the
+/// shared copies in use, and a new runner of that name would inherit them.
+pub(super) fn forget_tools(runner: &str) -> Result<()> {
+    let mut state = load_tool_state()?;
+    let before = (state.attached.len(), state.pins.len());
+    state.attached.retain(|t| t.runner != runner);
+    state.pins.retain(|p| p.runner != runner);
+    if before == (state.attached.len(), state.pins.len()) { Ok(()) } else { save_state(&mut state) }
+}
+
 /// This computer, for the toolchain catalogs.
 pub fn tool_platform() -> Platform {
     let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
@@ -397,9 +407,10 @@ impl Run<'_> {
             };
             let added: Vec<_> = run.installed(runner).into_iter().filter(|a| a.version == last.to).collect();
             let result = join_errors(added.iter().map(|a| run.detach(record, &a.version, &a.arch)).collect::<Vec<_>>());
+            result?; // not recorded, so that it can be tried again
             run.event("rollback", runner, &last.to, &last.from, String::new());
             run.note(format!("{runner}: back to {tool} {}", last.from));
-            result
+            Ok(())
         })
     }
 

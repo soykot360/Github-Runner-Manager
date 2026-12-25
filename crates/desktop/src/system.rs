@@ -143,7 +143,7 @@ pub fn tray_shown(_: &Runtime) -> bool {
 /// Asks a question and goes on with yes. The window keeps working meanwhile.
 #[cfg(target_os = "linux")]
 pub fn question(window: &Window, _: &Runtime, text: &str, yes: impl FnOnce() + Send + 'static) {
-    use gtk::prelude::{DialogExt, GtkWindowExt, WidgetExt};
+    use gtk::prelude::{DialogExt, GtkWindowExt, WidgetExt, WidgetExtManual};
     use tao::platform::unix::WindowExtUnix;
     let dialog = gtk::MessageDialog::new(Some(window.gtk_window()), gtk::DialogFlags::MODAL, gtk::MessageType::Question, gtk::ButtonsType::YesNo, text);
     dialog.set_title(crate::NAME);
@@ -172,7 +172,7 @@ pub fn question(window: &Window, runtime: &Runtime, text: &str, yes: impl FnOnce
 /// Tells about a failure that the page can't show.
 #[cfg(target_os = "linux")]
 pub fn failure(window: Option<&Window>, text: &str) {
-    use gtk::prelude::{DialogExt, GtkWindowExt, WidgetExt};
+    use gtk::prelude::{DialogExt, GtkWindowExt, WidgetExtManual};
     use tao::platform::unix::WindowExtUnix;
     let dialog = gtk::MessageDialog::new(window.map(|window| window.gtk_window()), gtk::DialogFlags::MODAL, gtk::MessageType::Error, gtk::ButtonsType::Close, text);
     dialog.set_title(crate::NAME);

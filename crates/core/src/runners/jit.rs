@@ -144,6 +144,13 @@ fn wait_for_job(cancel: &CancellationToken, host: &dyn Host, api: &dyn JitApi, t
         let runner = match api.inspect(cancel, target, id) {
             Ok(runner) => runner,
             Err(e) if e.downcast_ref::<AccessError>().is_some_and(|e| e.http == 404) => return Ok(()),
+            // An app's token lasts an hour, a job may take longer: it is left to end.
+            Err(e) if e.downcast_ref::<AccessError>().is_some_and(|e| e.http == 401) => {
+                if host.service_state(service).is_ok_and(|s| !s.running) {
+                    return Err(e.context("the runner stopped, but GitHub no longer accepts the account's credential to look at its job"));
+                }
+                continue;
+            }
             Err(_) => continue, // transient; keep waiting
         };
         if host.service_state(service).is_ok_and(|s| !s.running) && !runner.busy {

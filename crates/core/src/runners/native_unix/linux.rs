@@ -497,10 +497,8 @@ impl Host for Native {
         let name = service_name(&record.request.name);
         write(&unit_path(&name), &service_unit(record, account, &script)?)?;
         system(SYSTEMCTL, &["daemon-reload"])?;
-        if record.request.start_at_boot {
-            system(SYSTEMCTL, &["enable", &name])?;
-        }
-        system(SYSTEMCTL, &["start", &name])?;
+        system(SYSTEMCTL, &[if record.request.start_at_boot { "enable" } else { "disable" }, &name])?;
+        system(SYSTEMCTL, &["restart", &name])?; // one that runs keeps its old settings until then
         Ok(())
     }
 

@@ -113,7 +113,11 @@ impl Host for Native {
             return Ok(());
         }
         let revoke = |path: &str| -> Result<()> {
-            for index in own_entries(path, &account.name).unwrap_or_default().iter().rev() {
+            let entries = match own_entries(path, &account.name) {
+                Err(_) if gone(path) => return Ok(()), // deleted meanwhile
+                read => read?,
+            };
+            for index in entries.iter().rev() {
                 system("/bin/chmod", &["-a#", index, path])?;
             }
             Ok(())

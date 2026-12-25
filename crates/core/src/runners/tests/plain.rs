@@ -117,7 +117,7 @@ fn fleet_files_are_planned() {
     assert_eq!((first.target.scope.as_str(), first.user.as_str(), first.create_user, first.start_at_boot, first.docker), ("org", "ghr-b-01", true, true, true));
     assert_eq!((&first.labels[..], &want[1].labels[..]), (&["build".to_owned()][..], &["build".to_owned(), "gpu".into()][..]), "an override must not leak into other entries");
 
-    let record = |request: Request| Record { request, ..Record::default() };
+    let record = |request: Request| Record { request, installed: true, ..Record::default() };
     let have = [
         record(Request { profile: RESTRICTED.into(), ..want[0].clone() }), // same as ""
         record(Request { labels: vec!["build".into()], ..want[1].clone() }),
@@ -127,6 +127,13 @@ fn fleet_files_are_planned() {
     let mut plan: Vec<_> = plan_fleet(&want, prune, &have).into_iter().map(|c| format!("{} {}", c.runner, c.action)).collect();
     plan.sort();
     assert_eq!(plan, ["b-01 unchanged", "b-02 reconfigure", "b-03 conflict", "b-04 add", "old-01 remove"]);
+
+    // What stopped partway is taken up again, not taken for done.
+    let one = |record: Record| plan_fleet(&want[..1], false, &[record])[0].action.clone();
+    let stopped = |name: &str| vec![Step { name: name.into(), status: "failed".into(), ..Step::default() }];
+    assert_eq!(one(Record { installed: false, ..record(want[0].clone()) }), "add");
+    assert_eq!(one(Record { steps: stopped("service"), ..record(want[0].clone()) }), "reconfigure");
+    assert_eq!(one(Record { steps: stopped("remove: user"), ..record(want[0].clone()) }), "add");
 
     let entry = r#"{"name": "a", "url": "https://github.com/acme"}"#;
     for (bad, want) in [
@@ -165,7 +172,7 @@ fn fleet_yaml_and_export() {
         parse_fleet(b"defaults:\n  url: https://github.com/acme\n  labels: [build]\nrunners:\n  - name: y-01\n  - name: y-02\n    docker: true\n").unwrap();
     assert!(want.len() == 2 && want[1].docker && want[0].labels == ["build"]);
     refused(parse_fleet(b"runners:\n  - name: y-01\n    url: https://github.com/acme\n    lables: [x]\n"), "lables");
-    let mut have = want.into_iter().map(|request| Record { request, ..Record::default() }).collect::<Vec<_>>();
+    let mut have = want.into_iter().map(|request| Record { request, installed: true, ..Record::default() }).collect::<Vec<_>>();
     have[0].request.adopt = "/old/runner".into();
     let (again, _) = parse_fleet(export_fleet(&have).unwrap().as_bytes()).unwrap();
     for change in plan_fleet(&again, false, &have) {

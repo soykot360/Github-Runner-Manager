@@ -50,7 +50,7 @@ mod linux {
     pub async fn hand_over(asker: Asker) -> zbus::Result<bool> {
         let bus = Connection::session().await?;
         bus.object_server().at(PATH, Running(asker)).await?;
-        let taken = match bus.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into()).await {
+        let taken = match bus.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE).await {
             Ok(reply) => reply == RequestNameReply::Exists,
             Err(zbus::Error::NameTaken) => true,
             Err(error) => return Err(error),

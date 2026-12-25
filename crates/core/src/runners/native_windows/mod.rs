@@ -254,7 +254,7 @@ fn new_password(account: &Account) -> Result<String> {
     let manager = Manager::connect(SC_MANAGER_ALL_ACCESS)?;
     let user = service_account(account);
     let hand_over = |name: String| -> Result<()> {
-        let Ok(Some(service)) = manager.open(&name, SERVICE_ALL_ACCESS) else { return Ok(()) };
+        let Some(service) = manager.open(&name, SERVICE_ALL_ACCESS)? else { return Ok(()) };
         if service.config()?.0.eq_ignore_ascii_case(&user) {
             service.set_password(&user, &password)?;
         }
@@ -359,18 +359,15 @@ pub(super) fn secure_dir(path: &str, account: &Account, created: bool) -> Result
 }
 
 /// The end of a regular file.
-fn read_end(path: &str, limit: u64) -> String {
-    let read = || -> io::Result<Vec<u8>> {
-        let mut file = open_plain(path)?;
-        let info = file.metadata()?;
-        let mut data = vec![];
-        if info.is_file() {
-            file.seek(SeekFrom::Start(info.len().saturating_sub(limit)))?;
-            file.take(limit).read_to_end(&mut data)?;
-        }
-        Ok(data)
-    };
-    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+fn read_end(path: &str, limit: u64) -> io::Result<String> {
+    let mut file = open_plain(path)?;
+    let info = file.metadata()?;
+    let mut data = vec![];
+    if info.is_file() {
+        file.seek(SeekFrom::Start(info.len().saturating_sub(limit)))?;
+        file.take(limit).read_to_end(&mut data)?;
+    }
+    Ok(String::from_utf8_lossy(&data).into_owned())
 }
 
 // Programs.
@@ -456,7 +453,7 @@ fn run_as(cancel: &CancellationToken, account: &Account, dir: &str, env: &[Strin
         let mut code = 0;
         // SAFETY: as above; code receives the answer.
         check(unsafe { GetExitCodeProcess(process, &mut code) })?;
-        Ok((read_end(&output, 1 << 20), code))
+        Ok((read_end(&output, 1 << 20).unwrap_or_default(), code))
     };
     let result = run();
     let _ = super::paths::remove_all(&folder);
@@ -476,7 +473,10 @@ fn run_as(cancel: &CancellationToken, account: &Account, dir: &str, env: &[Strin
 pub(super) fn pin_tool_cache(record: &Record, account: &Account) -> Result<()> {
     const NAME: &str = "RUNNER_TOOL_CACHE=";
     let path = join(&install_dir(&record.request.name), ENV_FILE);
-    let text = read_end(&path, 1 << 20);
+    let text = match read_end(&path, 1 << 20) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()), // written again without them, it would lose its variables
+        read => read.unwrap_or_default(),
+    };
     let other = |line: &&str| !line.is_empty() && !line.to_uppercase().starts_with(NAME);
     let lines: String = text.lines().filter(other).map(|l| format!("{l}\r\n")).collect();
     let _ = fs_err::remove_file(&path); // never write through a link the runner user left
@@ -808,6 +808,7 @@ impl Host for Native {
         let manager = Manager::connect(SC_MANAGER_ALL_ACCESS)?;
         let service = manager.install(&service_name(&record.request.name), &service_setup(record, account, password))?;
         let _ = service.restart_on_failure();
+        service.stop()?; // one that runs keeps its old settings until then
         Ok(service.start()?)
     }
 
@@ -875,7 +876,7 @@ impl Host for Native {
         let logs = files(&join(&install_dir(&record.request.name), "_diag"), "Runner_", ".log");
         Ok(match logs.last() {
             None => "No runner diagnostic log yet.".into(),
-            Some(newest) => format!("--- {} ---\n{}", file_name(newest), last_lines(&read_end(newest, 4 << 20), lines)),
+            Some(newest) => format!("--- {} ---\n{}", file_name(newest), last_lines(&read_end(newest, 4 << 20)?, lines)),
         })
     }
 }

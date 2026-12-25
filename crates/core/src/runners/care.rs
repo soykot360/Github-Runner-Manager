@@ -93,7 +93,6 @@ pub fn reregister(cancel: &CancellationToken, host: &dyn Host, name: &str, token
     let aside = REGISTRATION_FILES.map(|f| (file(f), file(&format!("{f}.old"))));
     // Kept until GitHub accepts the new registration: a mistyped token must not cost a working runner.
     let mut restore = || {
-        remove_registration(name);
         let mut results: Vec<Result<()>> = aside.iter().map(|(live, old)| Ok(unless_missing(fs_err::rename(old, live))?)).collect();
         results.push(was.save());
         if before.installed {
@@ -116,10 +115,13 @@ pub fn reregister(cancel: &CancellationToken, host: &dyn Host, name: &str, token
     }
     let result = record.save().and_then(|()| apply_all(cancel, host, &mut record, token, progress));
     match result {
-        Err(e) if !record.registered => match restore() {
-            Ok(()) => finished(was, Err(anyhow!("{e:#}. The runner is as it was before"))),
-            Err(failed) => finished(record, join_errors([Err(e), Err(failed.context("putting the old registration back"))])),
-        },
+        Err(e) if !record.registered => {
+            remove_registration(name); // a half-made new one
+            match restore() {
+                Ok(()) => finished(was, Err(anyhow!("{e:#}. The runner is as it was before"))),
+                Err(failed) => finished(record, join_errors([Err(e), Err(failed.context("putting the old registration back"))])),
+            }
+        }
         result => {
             for (_, old) in &aside {
                 let _ = std::fs::remove_file(old);

@@ -9,7 +9,7 @@ pub struct Notifier(tokio::sync::mpsc::UnboundedSender<(String, String)>);
 #[cfg(target_os = "linux")]
 impl Notifier {
     pub fn new(asker: Asker) -> Notifier {
-        let (sender, mut wanted) = tokio::sync::mpsc::unbounded_channel();
+        let (sender, mut wanted) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
         tokio::spawn(async move {
             while let Some((title, body)) = wanted.recv().await {
                 let asker = asker.clone();
@@ -33,11 +33,11 @@ mod linux {
     use super::*;
     use futures_util::StreamExt;
     use std::collections::HashMap;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
     #[zbus::proxy(interface = "org.freedesktop.Notifications", default_service = "org.freedesktop.Notifications", default_path = "/org/freedesktop/Notifications")]
     trait Notifications {
-        fn notify(&self, app: &str, replaces: u32, icon: &str, title: &str, body: &str, actions: &[&str], hints: HashMap<&str, Value<'_>>, timeout: i32) -> zbus::Result<u32>;
+        fn notify(&self, app: &str, replaces: u32, icon: &str, title: &str, body: &str, actions: &[&str], hints: HashMap<&str, Variant<'_>>, timeout: i32) -> zbus::Result<u32>;
         #[zbus(signal)]
         fn action_invoked(&self, id: u32, action: String);
         #[zbus(signal)]
@@ -51,7 +51,7 @@ mod linux {
         let bus = zbus::Connection::session().await?;
         let server = NotificationsProxy::new(&bus).await?;
         let (mut chosen, mut closed, mut tokens) = (server.receive_action_invoked().await?, server.receive_notification_closed().await?, server.receive_activation_token().await?);
-        let hints = HashMap::from([("desktop-entry", Value::from(crate::ID)), ("urgency", Value::from(1u8))]);
+        let hints = HashMap::from([("desktop-entry", Variant::from(crate::ID)), ("urgency", Variant::from(1u8))]);
         // The body may hold markup; what a runner is called is not.
         let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let id = server.notify(crate::NAME, 0, crate::ID, title, &body, &["default", "Open"], hints, -1).await?;

@@ -71,14 +71,14 @@ fn file(path: &str) -> Reply {
     let path = if path == "/" { "/index.html" } else { path };
     match PAGES.iter().find(|(name, _)| *name == path) {
         Some((name, bytes)) => reply(200, kind(name), *bytes),
-        None => reply(404, "text/plain", *b"not found"),
+        None => reply(404, "text/plain", b"not found".as_slice()),
     }
 }
 
 /// A call of the page: {id, method, args}. The page names it, to be able to cancel it.
 fn parse(body: &[u8]) -> Result<(String, String, Vec<Value>)> {
     let mut call: Value = serde_json::from_slice(body).context("this is not a call")?;
-    let mut text = |name: &str| call[name].as_str().map(str::to_owned).with_context(|| format!("the call has no {name}"));
+    let text = |name: &str| call[name].as_str().map(str::to_owned).with_context(|| format!("the call has no {name}"));
     let (id, method) = (text("id")?, text("method")?);
     match call["args"].take() {
         Value::Array(args) => Ok((id, method, args)),
@@ -115,7 +115,7 @@ impl Page {
                 answer.respond(json_reply(Ok(Value::Null)));
             }
             (&Method::GET | &Method::HEAD, path) => answer.respond(file(path)),
-            _ => answer.respond(reply(405, "text/plain", *b"not allowed")),
+            _ => answer.respond(reply(405, "text/plain", b"not allowed".as_slice())),
         }
     }
 

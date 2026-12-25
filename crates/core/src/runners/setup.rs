@@ -9,6 +9,7 @@ use super::request::{OUTBOUND_WEB, READ_ONLY, READ_WRITE, Request, base, check_p
 use super::rbac::actor_for;
 use super::rename::settle_rename;
 use super::shared::{grant_path, load_priors, peers, release_path, save_added_rights};
+use super::toolchains::forget_tools;
 use super::{Progress, adopt, share};
 use crate::errors::join as join_errors;
 use crate::runnerpkg;
@@ -484,7 +485,7 @@ fn apply_isolation(cancel: &CancellationToken, host: &dyn Host, record: &Record)
             logins.push(request.user.clone());
         }
         if request.outbound == OUTBOUND_WEB
-            && let Ok(Some(account)) = host.lookup_user(&request.user)
+            && let Some(account) = host.lookup_user(&request.user)? // without its ID it would lose its limit
             && !uids.contains(&account.uid)
         {
             uids.push(account.uid);
@@ -649,6 +650,7 @@ fn finish_removal(record: &mut Record, again: bool) -> Result<()> {
     let kept = record.kept_by_setup();
     if kept.is_empty() || again {
         record.left.extend(kept); // removing it again also drops the entry of what was kept
+        forget_tools(&record.request.name)?;
         return record.delete();
     }
     record.save()
@@ -665,6 +667,7 @@ fn remove_damaged(cancel: &CancellationToken, host: &dyn Host, name: &str, owner
     let (install, file) = (install_dir(name), format!("{name}.json"));
     join_errors([host.remove_service(&service_name(name)), Ok(remove_all(&install)?)])?;
     let _ = share::prune_shared_files(cancel); // only leaves unused files
+    forget_tools(name)?;
     let journal = join(&journal_dir(), &file);
     unless_missing(fs_err::rename(&journal, format!("{journal}.damaged")))?;
     for folder in files(&state_dir(), "", "") {
