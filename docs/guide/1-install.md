@@ -38,7 +38,7 @@ with `gh` and `cosign`, see [installation and verification](../installation.md#v
 ## Ubuntu
 
 ```sh
-version=0.1.1-beta.10    # the release you chose
+version=0.1.1-beta.12    # the release you chose
 arch=$(dpkg --print-architecture)
 . /etc/os-release; series=$([ "$VERSION_ID" = 24.04 ] && echo ubuntu2404_)
 base=https://github.com/soykot360/Github-Runner-Manager/releases/download/v$version
@@ -96,7 +96,7 @@ tarball on Linux, copy `ghrunner` into a root-owned folder such as
 ## Check the installation
 
 ```sh
-ghrunner version     # prints the version, e.g. 0.1.1-beta.10
+ghrunner version     # prints the version, e.g. 0.1.1-beta.12
 ghrunner doctor      # OS, architecture, and whether git, docker and the service manager are present
 ```
 
