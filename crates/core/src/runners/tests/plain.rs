@@ -128,6 +128,12 @@ fn fleet_files_are_planned() {
     plan.sort();
     assert_eq!(plan, ["b-01 unchanged", "b-02 reconfigure", "b-03 conflict", "b-04 add", "old-01 remove"]);
 
+    // Carrying a plan out compares every setting, so what means the same is taken from the record.
+    let old = Request { profile: RESTRICTED.into(), adopt: "/old/runner".into(), labels: vec![], ..want[0].clone() };
+    let again = Request { replace: true, ..want[0].clone() };
+    let change = plan_fleet(&[again], false, &[record(old.clone())]).remove(0);
+    let sent = change.request.unwrap();
+    assert_eq!((change.action.as_str(), &sent.profile, &sent.adopt, sent.replace), ("reconfigure", &old.profile, &old.adopt, false));
     // What stopped partway is taken up again, not taken for done.
     let one = |record: Record| plan_fleet(&want[..1], false, &[record])[0].action.clone();
     let stopped = |name: &str| vec![Step { name: name.into(), status: "failed".into(), ..Step::default() }];

@@ -147,7 +147,10 @@ pub fn matches(version: &str, spec: &str) -> bool {
 pub fn valid_spec(spec: &str) -> Result<()> {
     let spec = spec.strip_prefix('v').unwrap_or(spec);
     let number = |part: &str| (1..=9).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit());
-    if !matches!(spec, "" | "latest" | "lts") && !spec.split('.').all(number) {
+    // An exact Java version names its build too, such as 21.0.5-11.0.LTS.
+    let (version, build) = spec.split_once('-').map_or((spec, None), |(version, build)| (version, Some(build)));
+    let built = build.is_none_or(|build| build.split('.').all(|part| (1..=12).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())));
+    if !matches!(spec, "" | "latest" | "lts") && !(version.split('.').all(number) && built) {
         bail!("version {spec:?}: use latest, lts (Node) or numbers like 22, 22.1 or 22.1.3");
     }
     Ok(())

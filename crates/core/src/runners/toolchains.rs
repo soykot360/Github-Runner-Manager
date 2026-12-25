@@ -416,6 +416,17 @@ impl Run<'_> {
 
     fn remove(&mut self, request: &ToolRequest, records: &[Record]) -> Result<()> {
         exact(&request.spec, "remove")?;
+        let name = self.tool.name();
+        let mut known: Vec<_> = records.iter().flat_map(|r| self.installed(&r.request.name)).map(|a| a.version).collect();
+        if request.purge {
+            known.extend(self.state.store.iter().filter(|s| s.tool == name).map(|s| s.version.clone()));
+        }
+        if !known.contains(&request.spec) {
+            known.sort_by(|a, b| compare(b, a));
+            known.dedup();
+            let there = if known.is_empty() { "none is installed".into() } else { format!("name one exactly: {}", known.join(", ")) };
+            bail!("no {name} {} to remove; {there}", request.spec);
+        }
         let detached = self.each(records, |run, record| {
             for tool in run.installed(&record.request.name).iter().filter(|a| a.version == request.spec) {
                 run.detach(record, &tool.version, &tool.arch)?;
@@ -425,7 +436,6 @@ impl Run<'_> {
         });
         let mut results = vec![detached];
         if request.purge {
-            let name = self.tool.name();
             let stored: Vec<_> = self.state.store.iter().filter(|s| s.tool == name && s.version == request.spec).cloned().collect();
             results.extend(stored.iter().map(|s| self.purge(s)));
         }
@@ -450,7 +460,7 @@ impl Run<'_> {
         exact(&request.spec, "repair")?;
         let artifact = self.host.resolve_tool(self.cancel, self.tool, &request.spec)?;
         if artifact.version != request.spec {
-            bail!("{} {} is no longer published; remove it instead", self.tool.name(), request.spec);
+            bail!("{} {} is not an exact version, or no longer published; name an installed version exactly, or remove it", self.tool.name(), request.spec);
         }
         let stored = self.stored(&artifact, true)?;
         let result = self.each(records, |run, record| {

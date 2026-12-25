@@ -23,6 +23,8 @@
 - `ghrunner fleet apply` took a runner whose setup had stopped partway for finished.
 - A removed runner no longer keeps shared toolchains in use or passes them on to a new runner
   of the same name, and a toolchain rollback that failed can be tried again.
+- `ghrunner toolchain remove` said it was done when no such version was installed; it now names the
+  installed ones. Java versions can be installed, repaired and removed by their full name.
 - A just-in-time runner waited for ever once GitHub stopped accepting its credential.
 - Failures that went unreported: restoring folder access on macOS, reading a runner's variables
   and handing over a new password on Windows, and looking up a user for the outbound limit.

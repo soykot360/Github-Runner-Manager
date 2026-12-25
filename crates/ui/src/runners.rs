@@ -235,7 +235,7 @@ fn LogsView(props: &LogsViewProps) -> Html {
 
 /// How long a job took; nothing while it still runs, or when it was skipped.
 fn took(milliseconds: f64) -> String {
-    if !(milliseconds >= 0.0) {
+    if milliseconds.is_nan() || milliseconds < 0.0 {
         return String::new();
     }
     let seconds = (milliseconds / 1000.0).round() as u64;

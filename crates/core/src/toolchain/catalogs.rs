@@ -311,7 +311,7 @@ async fn resolve_java(web: &Web, spec: &str, p: &Platform) -> Result<Artifact> {
     let plain = |r: &JavaRelease| r.version_data.semver.split('+').next().unwrap_or_default().to_string();
     let best = releases
         .iter()
-        .filter(|r| !r.binaries.is_empty() && matches(&plain(r), spec))
+        .filter(|r| !r.binaries.is_empty() && (matches(&plain(r), spec) || java_version(&r.version_data.semver) == spec))
         .max_by(|a, b| compare(&a.version_data.semver, &b.version_data.semver));
     let Some(best) = best else { bail!("no Temurin JDK matches {spec:?}") };
     let package = &best.binaries[0].package;

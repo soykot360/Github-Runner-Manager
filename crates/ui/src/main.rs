@@ -185,7 +185,7 @@ fn App() -> Html {
         }
     });
     use_effect_with(computers.get(), |computers| store_computers(computers));
-    use_effect_with(names.get(), |names| store_names(names));
+    use_effect_with(names.get(), store_names);
     // Every view of a computer is mounted anew for the next one, so nothing from the last stays on screen.
     let choose = move |address: String| {
         select_computer(&address, &name_of(names, &address));

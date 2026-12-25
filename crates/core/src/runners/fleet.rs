@@ -9,7 +9,7 @@
 //!  "prune": false}
 //! ```
 use super::Progress;
-use super::lifecycle::with_mutable;
+use super::lifecycle::in_place;
 use super::record::{Record, Removal, Step, load_record};
 use super::request::{RESTRICTED, Request, default_user};
 use super::service::{account_token, add, reconfigure_runner, uninstall};
@@ -127,6 +127,17 @@ fn comparable(mut request: Request) -> Request {
         request.profile.clear();
     }
     request.adopt.clear(); // only matters the first time
+    request.replace = false;
+    request
+}
+
+/// What the file asks of a runner that exists, with those differences taken
+/// from its record: carrying it out compares every setting.
+fn aligned(want: &Request, have: &Request) -> Request {
+    let mut request = Request { adopt: have.adopt.clone(), replace: have.replace, ..want.clone() };
+    if want.is_restricted() && have.is_restricted() {
+        request.profile = have.profile.clone();
+    }
     request
 }
 
@@ -144,15 +155,15 @@ pub fn plan_fleet(want: &[Request], prune: bool, have: &[Record]) -> Vec<FleetCh
             None => change(&w.name, "add", format!("set up on {}", w.target.url()), Some(w)),
             Some(r) if comparable(r.request.clone()) == comparable(w.clone()) => {
                 if !r.installed || r.removal() != Removal::Never {
-                    change(&w.name, "add", "finish its setup, which stopped partway".into(), Some(w))
+                    change(&w.name, "add", "finish its setup, which stopped partway".into(), Some(&aligned(w, &r.request)))
                 } else if !r.steps.iter().all(Step::finished) {
-                    change(&w.name, "reconfigure", "finish the last change, which stopped partway".into(), Some(w))
+                    change(&w.name, "reconfigure", "finish the last change, which stopped partway".into(), Some(&aligned(w, &r.request)))
                 } else {
                     change(&w.name, "unchanged", String::new(), None)
                 }
             }
-            Some(Record { request: r, .. }) if comparable(with_mutable(w, r)) == comparable(r.clone()) => {
-                change(&w.name, "reconfigure", "folders, Docker, start at boot, outbound, labels or group".into(), Some(w))
+            Some(Record { request: r, .. }) if in_place(&aligned(w, r), r).is_ok() => {
+                change(&w.name, "reconfigure", "folders, Docker, start at boot, outbound, labels or group".into(), Some(&aligned(w, r)))
             }
             Some(_) => change(
                 &w.name,

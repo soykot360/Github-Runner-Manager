@@ -87,7 +87,7 @@ struct Task {
 #[derive(Clone, PartialEq)]
 enum What {
     /// Without a found update, the version used here.
-    App(Option<UpdateResult>),
+    App(Option<Box<UpdateResult>>),
     Runners(Vec<String>),
 }
 
@@ -263,7 +263,7 @@ impl Page {
             if info.problem.contains(TOO_OLD) {
                 tasks.push(task(format!("{shown}: app, too old → the version used here"), What::App(None)));
             } else if let Some(update) = info.update.as_ref().filter(|update| update.status == "available" && update.artifact.is_some()) {
-                tasks.push(task(format!("{shown}: app {} → {}", update.current, update.version), What::App(Some(update.clone()))));
+                tasks.push(task(format!("{shown}: app {} → {}", update.current, update.version), What::App(Some(Box::new(update.clone())))));
             }
         }
         let names: Vec<String> = info.outdated().iter().map(|runner| runner.name().to_owned()).collect();

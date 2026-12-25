@@ -29,7 +29,7 @@ fn versions() {
     let all = ["1.9.9", "1.10.0", "1.2.0"].map(String::from);
     assert_eq!(newest(&all, "1").unwrap(), "1.10.0");
     assert_eq!(newest(&all, "2").unwrap_err().to_string(), "no published version matches \"2\"");
-    for (spec, ok) in [("22.x", false), ("22.1", true), ("lts", true), ("v22", true), ("", true), ("1..2", false), ("-1", false)] {
+    for (spec, ok) in [("22.x", false), ("22.1", true), ("lts", true), ("v22", true), ("", true), ("1..2", false), ("-1", false), ("21.0.5-11.0.LTS", true), ("21-..", false), ("21-a/b", false)] {
         assert_eq!(valid_spec(spec).is_ok(), ok, "{spec}");
     }
     assert_eq!(Tool::lookup("ruby").unwrap_err().to_string(), "unknown toolchain \"ruby\"; choose dotnet, go, java, node, python");

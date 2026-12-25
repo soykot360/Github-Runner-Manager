@@ -44,6 +44,7 @@ fn a_toolchain_comes_and_goes() {
     assert!(matches!(&state.attached[..], [one] if one.version == "1.1.0"), "{state:?}");
     assert!(change("rollback", "", me()).is_err(), "nothing left to roll back");
 
+    refused(change("remove", "1", me()), "name one exactly: 1.1.0");
     let purge = ToolRequest { action: "remove".into(), purge: true, ..all };
     toolchain(&go(), &host, &purge, 0, &quiet).1.unwrap();
     assert!(!exists(&store("1.1.0")) && exists(&store("1.2.0")), "a purge deletes only the unused shared copy");
