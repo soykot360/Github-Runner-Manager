@@ -5,6 +5,7 @@
 #
 #   ci.sh box HOST STEP   in the sandbox: run STEP in the container of ubuntu-26.04[-arm], ubuntu-24.04[-arm], fedora or playwright
 #   ci.sh STEP            run one step here
+#   ci.sh summary COMMAND run COMMAND and add what it prints to the job's summary
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -272,7 +273,8 @@ toolchain_update() {
 }
 
 case "${1:-}" in
+    summary) shift; "$@" | tee -a "$GITHUB_STEP_SUMMARY" ;;
     box) [ $# = 3 ] || exit 2; box "$2" "$3" ;;
     formatting|frontend|desktop|cli|official-runner|notices|sbom|ubuntu|ubuntu-tests|fedora|security|ui|toolchain-update) "${1//-/_}" ;;
-    *) echo "usage: ci.sh box HOST STEP | STEP" >&2; exit 2 ;;
+    *) echo "usage: ci.sh box HOST STEP | summary COMMAND | STEP" >&2; exit 2 ;;
 esac

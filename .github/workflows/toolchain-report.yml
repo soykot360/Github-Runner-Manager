@@ -28,7 +28,7 @@ jobs:
         env:
           CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
-        run: exec scripts/ci-dind.sh -e GH_TOKEN bash -o pipefail -c 'python3 -B .github/scripts/toolchain_report.py | tee -a "$GITHUB_STEP_SUMMARY"'
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/toolchain_report.py
       - name: Remove the sandbox, its volume and the workspace
         if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
         run: scripts/ci-dind.sh --cleanup
@@ -49,7 +49,7 @@ jobs:
         env:
           CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
-        run: exec scripts/ci-dind.sh -e GH_TOKEN bash -o pipefail -c 'python3 -B .github/scripts/toolchain_report.py | tee -a "$GITHUB_STEP_SUMMARY"'
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/toolchain_report.py
       - name: Propose verified toolchain and container updates
         shell: bash
         env:
@@ -57,8 +57,8 @@ jobs:
           POLICY_SHA: ${{ github.sha }}
           NODE_VERSION: '26.15.1'
         run: >-
-          exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA -e NODE_VERSION bash -o pipefail -c
-          'bash .github/scripts/ci.sh box ubuntu-24.04 toolchain-update | tee -a "$GITHUB_STEP_SUMMARY"'
+          exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA -e NODE_VERSION
+          bash .github/scripts/ci.sh summary bash .github/scripts/ci.sh box ubuntu-24.04 toolchain-update
       - name: Remove the sandbox, its volume and the workspace
         if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
         run: scripts/ci-dind.sh --cleanup

@@ -37,7 +37,7 @@ jobs:
         env:
           CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
-        run: exec scripts/ci-dind.sh -e GH_TOKEN bash -c 'python3 -B .github/scripts/dependency_maintenance.py >> "$GITHUB_STEP_SUMMARY"'
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/dependency_maintenance.py
       - name: Remove the sandbox, its volume and the workspace
         if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
         run: scripts/ci-dind.sh --cleanup
@@ -61,7 +61,7 @@ jobs:
           CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ github.sha }}
-        run: exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA bash -o pipefail -c 'python3 -B .github/scripts/dependency_maintenance.py --apply | tee -a "$GITHUB_STEP_SUMMARY"'
+        run: exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA bash .github/scripts/ci.sh summary python3 -B .github/scripts/dependency_maintenance.py --apply
       - name: Remove the sandbox, its volume and the workspace
         if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
         run: scripts/ci-dind.sh --cleanup
