@@ -10,6 +10,7 @@ from dependency_maintenance import (
     bot_pull,
     checks_pass,
     delete_merged_branch,
+    release_pending,
     verified_bot_commit,
 )
 
@@ -186,6 +187,17 @@ class PolicyTests(unittest.TestCase):
         with patch("dependency_maintenance.subprocess.check_output",
                    side_effect=subprocess.CalledProcessError(1, "gh")):
             delete_merged_branch("dependabot/go_modules/x")
+
+    def test_merges_wait_for_a_release(self):
+        def pending(releases, status):
+            with patch("dependency_maintenance.repo_api", side_effect=[releases, {"workflow_runs": [{"status": status}]}]), \
+                    patch("dependency_maintenance.Path.read_text", return_value="## GitHub Runner Manager 0.2.0-beta.1\n"):
+                return release_pending()
+        published = [{"tag_name": "v0.2.0-beta.1", "draft": False}]
+        self.assertIn("v0.2.0-beta.1", pending([], "completed"))
+        self.assertIn("v0.2.0-beta.1", pending([{**published[0], "draft": True}], "completed"))
+        self.assertTrue(pending(published, "waiting"))
+        self.assertEqual(pending(published, "completed"), "")
 
     def test_trusted_identities_and_exact_required_results(self):
         repo = "soykot360/Github-Runner-Manager"

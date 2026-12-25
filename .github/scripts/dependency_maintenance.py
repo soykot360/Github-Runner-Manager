@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 from urllib.request import Request, urlopen
@@ -749,6 +750,17 @@ def base_tip():
     return repo_api("git/ref/heads/production")["object"]["sha"]
 
 
+def release_pending():
+    """Why automatic merges wait: a release publishes only from the tip it was built from."""
+    notes = Path(__file__).resolve().parents[2] / "docs" / "release-notes.md"
+    tag = "v" + notes.read_text().split("\n", 1)[0].split()[-1]
+    # shortcut: a stable version is covered only once Package release runs, when stable builds collide too
+    if not any(item["tag_name"] == tag and not item["draft"] for item in repo_api("releases?per_page=100")):
+        return f"{tag} is not published yet"
+    runs = repo_api("actions/workflows/release.yml/runs?per_page=10")["workflow_runs"]
+    return "a release is being published" if any(run["status"] != "completed" for run in runs) else ""
+
+
 def latest_runs(sha):
     runs = {}
     for workflow in REQUIRED_WORKFLOWS:
@@ -932,6 +944,9 @@ def main():
         raise RuntimeError("invalid production commit")
     if args.apply and os.environ.get("POLICY_SHA") != base:
         print("Production moved after the workflow started. A fresh run will use the new policy.")
+        return
+    if args.apply and (reason := release_pending()):
+        print(f"Automatic merges wait: {reason}.")
         return
     if not validate_production(base, not args.apply):
         print("Production requires successful CI and CodeQL before another automated merge.")

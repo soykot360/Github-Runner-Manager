@@ -1,4 +1,4 @@
-## GitHub Runner Manager 0.1.1-beta.10
+## GitHub Runner Manager 0.1.1-beta.11
 
 This prerelease lets you rename runners, wait for a job instead of cancelling it, bring
 back a runner GitHub deleted, and hear about problems while the window is closed.
@@ -47,7 +47,7 @@ download with the published SHA-256 checksums and `gh attestation verify`,
 then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
 Keep Gatekeeper and SmartScreen on. This is a prerelease.
 
-Compare: [v0.1.1-beta.9...v0.1.1-beta.10](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.10).
+Compare: [v0.1.1-beta.9...v0.1.1-beta.11](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.11).
 
 ## GitHub Runner Manager 0.1.1-beta.8
 
