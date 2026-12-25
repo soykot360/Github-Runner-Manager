@@ -155,6 +155,8 @@ async fn a_dropped_connection_does_not_kill_a_change() {
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
     while output.next_line().await.unwrap().unwrap() != "Welcome to build-host" {}
     drop(output);
+    // A program another test starts right now holds a copy of the closed end until it runs.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let question = json!({"v": PROTOCOL, "method": "Version", "args": []});
     child.stdin.as_mut().unwrap().write_all(format!("{question}\n").as_bytes()).await.unwrap();
     assert_eq!(child.wait().await.unwrap().code(), Some(1), "it must see that the answer could not be written, not be killed");
