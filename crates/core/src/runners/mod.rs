@@ -49,8 +49,13 @@ pub use care::{clean_host, plan_clean, plan_register, register_host, when_idle};
 pub use fleet::{FleetChange, apply_fleet, export_fleet, parse_fleet, plan_fleet};
 pub use host::{Account, DockerInfo, Host, ServiceState};
 pub use ipc::{HelperRequest, HelperResult, UNATTENDED, serve, set_helper_command};
+#[cfg(unix)]
+pub(crate) use ipc::unattended;
 pub use lifecycle::{clone_request, plan_update};
 pub use native::host as native_host;
+#[cfg(windows)]
+pub(crate) use native::known_folder;
+pub(crate) use paths::resolve;
 pub use preflight::{Check, Disk, Health, Memory, host_health, preflight};
 pub use rbac::{AccessGrant, AccessPolicy, AccessView};
 pub use record::{

@@ -11,7 +11,7 @@ pub use gh::{CliSession, cli_sessions};
 
 use crate::errors::join;
 use crate::githubapi::{AppInfo, Client, Installation, User, removed_host};
-use crate::platform;
+use crate::platform::{self, lock_file, private_folder};
 use crate::state::{Account, Db};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
@@ -19,11 +19,11 @@ use base64::engine::general_purpose::STANDARD_NO_PAD;
 use keychain::Native;
 use regex::Regex;
 use std::fmt;
-use std::fs::{self, File, TryLockError};
-use std::path::{Path, PathBuf};
+use std::fs::{self, File};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -87,29 +87,13 @@ pub struct Profiles {
 
 impl Profiles {
     pub async fn open() -> Result<Profiles> {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| cfg!(windows) && p.is_absolute());
-        let root = match local {
-            Some(dir) => dir,
-            None => platform::config_dir()?,
-        };
-        Profiles::open_in(&root.join("GitHubRunnerManager"), Box::new(Native::new(SERVICE)), Box::new(GitHub)).await
+        Profiles::open_in(&platform::app_dir()?, Box::new(Native::new(SERVICE)), Box::new(GitHub)).await
     }
 
     async fn open_in(dir: &Path, vault: Box<dyn Vault>, github: Box<dyn Identity>) -> Result<Profiles> {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(dir)?;
-        let info = fs::symlink_metadata(dir)?;
-        #[cfg(unix)]
-        let private = std::os::unix::fs::PermissionsExt::mode(&info.permissions()) & 0o077 == 0;
-        #[cfg(not(unix))]
-        let private = true;
-        if !info.is_dir() || !private {
-            bail!("account state requires a private directory");
-        }
-        let lock = lock(&dir.join("state.lock")).await?;
+        private_folder(dir, "account state requires a private directory")?;
+        let lock = lock_file(&dir.join("state.lock"), Duration::from_secs(5)).await.context("lock account state")?;
+        let lock = lock.context("account state is locked by another process")?;
         let db = open_database(&dir.join("state.db"), &*vault)?;
         Ok(Profiles { db, vault, github, _lock: lock })
     }
@@ -241,23 +225,6 @@ pub fn name_valid(name: &str) -> bool {
 }
 
 /// Waits up to five seconds for another process to finish with the accounts.
-async fn lock(path: &Path) -> Result<File> {
-    let mut options = File::options();
-    options.read(true).write(true).create(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = options.open(path).context("lock account state")?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::Error(e)) => return Err(anyhow!(e).context("lock account state")),
-            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => bail!("account state is locked by another process"),
-            Err(TryLockError::WouldBlock) => tokio::time::sleep(Duration::from_millis(25)).await,
-        }
-    }
-}
-
 fn new_key() -> Result<Zeroizing<[u8; 32]>> {
     let mut key = Zeroizing::new([0; 32]);
     getrandom::fill(&mut key[..])?;

@@ -157,7 +157,7 @@ pub(super) fn helper_command(program: &str, socket: &str) -> Vec<String> {
 /// for no password.
 pub static UNATTENDED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn unattended() -> bool {
+pub fn unattended() -> bool {
     UNATTENDED.load(Ordering::Relaxed)
 }
 

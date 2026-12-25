@@ -1,5 +1,6 @@
 //! Everything the CLI and the Desktop app share.
 pub mod accounts;
+pub mod appupdate;
 mod archive;
 pub mod errors;
 pub mod githubapi;
@@ -14,3 +15,7 @@ mod testserver;
 pub mod toolchain;
 pub mod vault;
 mod web;
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}

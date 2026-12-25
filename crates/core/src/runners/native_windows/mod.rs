@@ -3,6 +3,7 @@ mod acl;
 mod ipc;
 mod services;
 mod winapi;
+pub(crate) use winapi::known_folder;
 
 use super::care::{ENV_FILE, private_file};
 use super::host::{Account, AclRecord, AclSnapshot, DockerInfo, Host, ServiceState};
@@ -32,7 +33,7 @@ use std::ptr::{null, null_mut};
 use std::sync::{LazyLock, OnceLock};
 use tokio_util::sync::CancellationToken;
 use winapi::{
-    PrivateDesktop, Sid, account_rights, add_rights, check, elevated, is, known_folder, local_groups, logon_service, logon_sid, lookup_name, lookup_sid,
+    PrivateDesktop, Sid, account_rights, add_rights, check, elevated, is, local_groups, logon_service, logon_sid, lookup_name, lookup_sid,
     open_process, owned, process_image, registry_key, registry_text, remove_rights, start_with_token, text_in, wide,
 };
 use windows_sys::Win32::Foundation::{
@@ -105,7 +106,7 @@ pub(super) fn system_roots() -> Vec<String> {
     let folders = [&FOLDERID_Windows, &FOLDERID_ProgramFiles, &FOLDERID_ProgramFilesX86, &FOLDERID_ProgramData];
     let drive = std::env::var("SystemDrive").ok().filter(|d| d.len() == 2 && d.ends_with(':')).unwrap_or_else(|| "C:".into());
     let on_drive = ["$Recycle.Bin", "System Volume Information", "Recovery", "Boot", r"Users\Default", r"Users\All Users"];
-    folders.into_iter().filter_map(|f| known_folder(f)).chain(on_drive.map(|p| format!(r"{drive}\{p}"))).collect()
+    folders.into_iter().filter_map(known_folder).chain(on_drive.map(|p| format!(r"{drive}\{p}"))).collect()
 }
 
 /// The home folder a path is in, and its last part.

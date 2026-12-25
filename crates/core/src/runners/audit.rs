@@ -62,15 +62,11 @@ pub(super) fn audit_file() -> String {
     join(&audit_dir(), "audit.log")
 }
 
-pub(super) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 impl AuditEntry {
     fn digest(&self) -> Result<String> {
         let mut data = format!("{}\n", self.prev).into_bytes();
         data.extend(json::encode(&AuditEntry { hash: String::new(), ..self.clone() })?);
-        Ok(hex(digest(&SHA256, &data).as_ref()))
+        Ok(crate::hex(digest(&SHA256, &data).as_ref()))
     }
 }
 

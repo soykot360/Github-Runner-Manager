@@ -1,4 +1,4 @@
-use super::audit::hex;
+use crate::hex;
 use super::host::AclSnapshot;
 use super::native;
 use super::paths::is_clean;

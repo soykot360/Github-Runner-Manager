@@ -2,7 +2,16 @@
 use anyhow::{Context, Result, bail};
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::fs::{File, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The release this program was built as.
+pub const VERSION: &str = match option_env!("GHRUNNER_VERSION") {
+    Some(version) => version,
+    None => "development",
+};
 
 /// The system's name as releases, records and JSON output spell it.
 pub fn os() -> &'static str {
@@ -39,6 +48,48 @@ pub fn config_dir() -> Result<PathBuf> {
     }
     let home = PathBuf::from(set("HOME").context("neither $XDG_CONFIG_HOME nor $HOME are defined")?);
     Ok(home.join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" }))
+}
+
+/// The folder for everything this app keeps for the person.
+pub fn app_dir() -> Result<PathBuf> {
+    let local = set("LOCALAPPDATA").map(PathBuf::from).filter(|p| cfg!(windows) && p.is_absolute());
+    Ok(local.map_or_else(config_dir, Ok)?.join("GitHubRunnerManager"))
+}
+
+/// Creates folder if it is missing, and refuses one that others can open.
+pub fn private_folder(folder: &Path, refusal: &'static str) -> Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder)?;
+    let info = fs_err::symlink_metadata(folder)?;
+    #[cfg(unix)]
+    let private = std::os::unix::fs::PermissionsExt::mode(&info.permissions()) & 0o077 == 0;
+    #[cfg(not(unix))]
+    let private = true;
+    if !info.is_dir() || !private {
+        bail!(refusal);
+    }
+    Ok(())
+}
+
+/// Locks the file at path until the result is dropped; None after limit.
+pub async fn lock_file(path: &Path, limit: Duration) -> io::Result<Option<File>> {
+    let mut options = File::options();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path)?;
+    let deadline = Instant::now() + limit;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::Error(e)) => return Err(e),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => return Ok(None),
+            Err(TryLockError::WouldBlock) => tokio::time::sleep(Duration::from_millis(25)).await,
+        }
+    }
 }
 
 /// A program was found only through a relative entry in PATH, so whoever

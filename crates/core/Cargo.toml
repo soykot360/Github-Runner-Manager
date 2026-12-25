@@ -20,15 +20,20 @@ flate2 = "1"
 fs-err = "3"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
+html5gum = "0.9"
 jiff = { version = "1", features = ["serde"] }
 pkcs8 = "0.11"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "stream"] }
 rustls-pki-types = "1"
 rusqlite = { version = "0.44", features = ["bundled-sqlcipher-vendored-openssl"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
+sigstore-trust-root = "0.18"
+sigstore-types = "0.18"
+sigstore-verify = "0.18"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
@@ -49,6 +54,7 @@ rustix = { version = "1", features = ["fs", "process", "system"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
+    "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_NetManagement",

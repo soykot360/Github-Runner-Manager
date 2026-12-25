@@ -85,6 +85,16 @@ impl Web {
         })
     }
 
+    /// Without any proxy.
+    #[cfg(target_os = "linux")]
+    pub fn direct() -> Result<Web> {
+        Ok(Web {
+            http: reqwest::Client::builder().no_proxy().redirect(redirect::Policy::none()).build()?,
+            #[cfg(test)]
+            server: None,
+        })
+    }
+
     #[cfg(test)]
     pub fn to(server: &crate::testserver::Server) -> Web {
         Web { server: Some(server.url.clone()), ..Web::new().unwrap() }
