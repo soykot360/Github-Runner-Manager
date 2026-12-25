@@ -1,8 +1,8 @@
-import { Browser } from '@wailsio/runtime';
-import { useEffect, useRef, useState } from 'react';
+import { Browser, Events } from '@wailsio/runtime';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Checkbox, InlineLoading, PasswordInput, RadioButton, RadioButtonGroup } from '@carbon/react';
 import { api, authorizes, jobAtRisk, needsForce, onComputer } from './backend';
-import type { LocalRunner, ReviewItem, RunnerRequest } from './backend';
+import type { LocalRunner, ReviewItem, RunnerRequest, SetupStep } from './backend';
 import { Dialog, ErrorNotice, StepList, TextInput, message, settingsURL, useProgress } from './ui';
 
 // What a change does about a running job: leave the runner as it is, wait for the job, or cancel it.
@@ -19,16 +19,31 @@ export function JobChoice({ id, value, onChange, cancelText, leaveText, canWait 
   </RadioButtonGroup>;
 }
 
-// Follows a call that first waits for a job, so that the person can stop waiting.
+// Follows a call that first waits for a job. Only while it waits can the person stop it: the change
+// itself runs to its end. Give id to the call; leaving the page stops waiting too.
 export function useWaiting() {
+  const id = useId();
   const call = useRef<{ cancel: () => void } | undefined>(undefined);
+  const stopped = useRef(false);
   const [waiting, setWaiting] = useState(false);
-  async function follow<T>(pending: Promise<T> & { cancel: () => void }, wait: boolean) {
+  const now = useRef(false);
+  const show = (value: boolean) => { now.current = value; setWaiting(value); };
+  const stop = () => { if (now.current) { stopped.current = true; call.current?.cancel(); } };
+  useEffect(() => {
+    const off = Events.On('runner:progress', (event: { data: { runner: string; step: SetupStep } }) => {
+      if (event.data?.runner === id && event.data.step.name === 'wait') show(event.data.step.status === 'running');
+    });
+    return () => { off(); stop(); };
+  }, [id]);
+  async function follow<T>(pending: Promise<T> & { cancel: () => void }) {
     call.current = pending;
-    setWaiting(wait);
-    try { return await pending; } finally { setWaiting(false); }
+    stopped.current = false;
+    try { return await pending; } catch (failure) {
+      if (stopped.current) throw new Error('Stopped waiting for the job.');
+      throw failure;
+    } finally { show(false); }
   }
-  return { waiting, follow, stop: () => call.current?.cancel() };
+  return { id, waiting, follow, stop };
 }
 
 // Variables and limits as they are typed.
@@ -39,12 +54,15 @@ export const jobSettingsOf = (request?: RunnerRequest): JobSettings => ({
   memory: request?.memory_mb ? String(request.memory_mb / 1024) : '',
 });
 export const jobSettingsRequest = ({ env, cpus, memory }: JobSettings) => ({
-  env: env.length ? Object.fromEntries(env.map(({ name, value }) => [name.trim(), value.trim()])) : undefined,
+  env: env.length ? Object.fromEntries(env.map(({ name, value }) => [name.trim(), value])) : undefined,
   cpu_percent: Math.round(Number(cpus) * 100) || undefined,
   memory_mb: Math.round(Number(memory) * 1024) || undefined,
 });
+// The same rules as checkEnv in internal/runners.
+const maxEnv = 50;
 const envProblem = (env: JobSettings['env'], index: number) => {
   const name = env[index].name.trim();
+  if (/^(PATH$|GITHUB_|RUNNER_|ACTIONS_RUNNER_INPUT_)/i.test(name)) return 'The runner sets this one itself.';
   if (name && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return 'Use letters, digits and underscores, not starting with a digit.';
   return name && env.findIndex((item) => item.name.trim() === name) !== index ? 'This name is already in the list.' : '';
 };
@@ -55,17 +73,19 @@ export const jobSettingsValid = ({ env, cpus, memory }: JobSettings) =>
 export function JobSettingsFields({ id, value, onChange, linux }: { id: string; value: JobSettings; onChange: (value: JobSettings) => void; linux: boolean }) {
   const setEnv = (index: number, part: Partial<JobSettings['env'][number]>) =>
     onChange({ ...value, env: value.env.map((item, i) => i === index ? { ...item, ...part } : item) });
+  const add = useRef<HTMLButtonElement>(null); // takes the focus of a removed row
   const limitHelp = (text: string) => linux ? text : 'Needs Linux.';
   return <>
     <fieldset className="stack-tight"><legend className="cds--label">Variables for every job, such as a proxy</legend>
       {value.env.map((item, index) => <div className="form-row" key={index}>
         <div className="field"><TextInput id={`${id}-env-name-${index}`} labelText={`Variable ${index + 1} name`} placeholder="HTTPS_PROXY" value={item.name}
-          invalid={!!envProblem(value.env, index)} invalidText={envProblem(value.env, index)} onChange={(event) => setEnv(index, { name: event.target.value })} /></div>
-        <div className="field"><TextInput id={`${id}-env-value-${index}`} labelText={`Variable ${index + 1} value`} placeholder="http://proxy.example:3128" value={item.value}
+          maxLength={100}
+          helperText={item.name.trim() ? '' : 'Enter a name, or remove this variable.'} invalid={!!envProblem(value.env, index)} invalidText={envProblem(value.env, index)} onChange={(event) => setEnv(index, { name: event.target.value })} /></div>
+        <div className="field"><TextInput id={`${id}-env-value-${index}`} labelText={`Variable ${index + 1} value`} placeholder="http://proxy.example:3128" value={item.value} maxLength={4096}
           onChange={(event) => setEnv(index, { value: event.target.value })} /></div>
-        <Button kind="ghost" size="md" onClick={() => onChange({ ...value, env: value.env.filter((_, i) => i !== index) })}>Remove variable {index + 1}</Button>
+        <Button kind="ghost" size="md" onClick={() => { onChange({ ...value, env: value.env.filter((_, i) => i !== index) }); add.current?.focus(); }}>Remove variable {index + 1}</Button>
       </div>)}
-      <div><Button kind="tertiary" size="sm" onClick={() => onChange({ ...value, env: [...value.env, { name: '', value: '' }] })}>Add variable</Button></div>
+      <div><Button ref={add} kind="tertiary" size="sm" disabled={value.env.length >= maxEnv} onClick={() => onChange({ ...value, env: [...value.env, { name: '', value: '' }] })}>Add variable</Button></div>
       <p className="description">HTTPS_PROXY, HTTP_PROXY and NO_PROXY are also used by the runner itself. Values are kept in plain text and every job can read them: put secrets in GitHub’s secrets.</p>
     </fieldset>
     <fieldset className="stack-tight"><legend className="cds--label">Limits for the runner and its jobs together</legend>
@@ -81,7 +101,7 @@ export function JobSettingsFields({ id, value, onChange, linux }: { id: string; 
 }
 
 // GitHub deletes a runner that stays offline for long; this registers it again and keeps everything else.
-export function RegisterRunner({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: (changed: boolean) => void }) {
+export function RegisterRunner({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: (done: boolean, changed?: boolean) => void }) {
   const { name, target } = runner.record.request;
   const [plan, setPlan] = useState<ReviewItem[]>();
   const [token, setToken] = useState('');
@@ -112,7 +132,7 @@ export function RegisterRunner({ runner, account, onClose }: { runner: LocalRunn
   }
   return <Dialog hasScrollingContent danger={force} modalHeading={'Register ' + name + ' again' + onComputer()} modalLabel={target.name}
     primaryButtonText="Register again" secondaryButtonText="Cancel" primaryButtonDisabled={busy || !plan || (!account && !token.trim()) || (risky && !force)}
-    onRequestClose={() => { if (!busy) onClose(steps.length > 0); }} onRequestSubmit={() => void submit()}>
+    onRequestClose={() => { if (!busy) onClose(false, steps.length > 0); }} onRequestSubmit={() => void submit()}>
     <div className="stack">
       <p>For a runner GitHub no longer has. GitHub deletes one that stays offline for long, and an administrator can delete it there. {authorizes()}</p>
       {plan && <dl className="details-list" aria-label="What this changes">

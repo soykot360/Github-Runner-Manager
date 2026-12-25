@@ -134,6 +134,9 @@ func comparable(r Request) Request {
 	if len(r.Folders) == 0 {
 		r.Folders = nil
 	}
+	if len(r.Env) == 0 {
+		r.Env = nil
+	}
 	r.Adopt = "" // only matters the first time
 	return r
 }

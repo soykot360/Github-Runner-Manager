@@ -160,6 +160,7 @@ Desktop then lets you choose:
   the CLI) leaves everything as it is.
 - **Cancel the running job and continue** (`--force`).
 
+Labels and the runner group change on GitHub at once, also when the rest of the settings waits.
 Removing, renaming and registering again can't wait, because their tokens
 expire after an hour. `--dry-run` shows whether a job is running without changing
 anything:
@@ -243,7 +244,8 @@ ghrunner runner rename NAME NEW --yes
 
 GitHub deletes a runner that has been offline for long, and an administrator can
 delete one there. The runner then says **Not on GitHub**. Registering it again
-keeps its name, files, work folder, user, access and settings.
+keeps its name, files, work folder, user, access and settings. If GitHub refuses, for
+example because of a mistyped token, the runner stays as it was.
 
 Desktop: **Register again…** in the list or on the runner's page. Without an account you
 paste a registration token.
@@ -267,7 +269,8 @@ ghrunner runner clean NAME --dry-run     # what it deletes and keeps
 ghrunner runner clean NAME --yes --wait  # after the running job
 ```
 
-A work folder that existed before setup is never cleaned.
+A work folder that existed before setup, or that another runner uses too, is never cleaned;
+on Windows only the default work folder is.
 
 ## Run several jobs at the same time
 

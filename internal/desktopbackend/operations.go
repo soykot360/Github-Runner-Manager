@@ -22,15 +22,24 @@ func (c *Console) ReconfigureRunner(ctx context.Context, want runners.Request, a
 	return runners.ReconfigureHost(ctx, want, force, c.progress(want.Name))
 }
 
+type waitID struct{}
+
+// whenIdle makes the calls made with it wait for a job, and reports under id
+// when waiting starts and ends.
+func (c *Console) whenIdle(ctx context.Context, id string) context.Context {
+	return context.WithValue(runners.WhenIdle(ctx, c.progress(id)), waitID{}, id)
+}
+
 // WhenIdle runs one of the calls that change a runner once its job has
-// finished. Cancelling the call stops waiting.
-func (c *Console) WhenIdle(ctx context.Context, method string, args []json.RawMessage) (any, error) {
+// finished. Cancelling the call stops waiting; progress under id tells when
+// it is waiting.
+func (c *Console) WhenIdle(ctx context.Context, id, method string, args []json.RawMessage) (any, error) {
 	call, ok := map[string]any{"ControlRunner": c.ControlRunner, "RepairRunner": c.RepairRunner, "UpdateRunner": c.UpdateRunner,
 		"BulkRunners": c.BulkRunners, "ReconfigureRunner": c.ReconfigureRunner, "CleanRunner": c.CleanRunner}[method]
 	if !ok {
 		return nil, errors.New("this cannot wait for a running job")
 	}
-	return invoke(runners.WhenIdle(ctx), call, args)
+	return invoke(c.whenIdle(ctx, id), call, args)
 }
 
 // PlanRunnerRegister lists what registering a runner again changes.

@@ -658,7 +658,7 @@ function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRun
   const [policy, setPolicy] = useState<JobPolicy>(jobUnknown(runner) ? '' : 'wait');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { waiting: waitingForJob, follow, stop } = useWaiting();
+  const { id: waitID, waiting: waitingForJob, follow, stop } = useWaiting();
   const [refused, setRefused] = useState(false); // a job started after the list was read
   const risky = jobAtRisk(runner) || refused;
   async function review() {
@@ -668,8 +668,7 @@ function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRun
   useEffect(() => { if (rollback || target) void review(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   async function apply() {
     setBusy(true); setError('');
-    const wait = risky && policy === 'wait';
-    try { await follow(api.updateRunner(name, version.trim(), rollback, risky && policy === 'cancel', wait), wait); onClose(true); } catch (failure) {
+    try { await follow(api.updateRunner(name, version.trim(), rollback, risky && policy === 'cancel', risky && policy === 'wait' ? waitID : '')); onClose(true); } catch (failure) {
       setError(message(failure));
       setRefused(refused || needsForce(message(failure)));
       setBusy(false);
@@ -677,7 +676,7 @@ function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRun
   }
   const heading = (rollback ? 'Roll back ' + name : target ? `Update ${name} to ${target}` : 'Change the runner version of ' + name) + onComputer();
   return <Dialog modalHeading={heading} primaryButtonText={rollback ? 'Roll back' : target ? 'Update runner' : 'Switch version'} secondaryButtonText={waitingForJob ? 'Stop waiting' : 'Cancel'}
-    primaryButtonDisabled={busy || !plan || (risky && !policy)} onRequestClose={() => { if (waitingForJob) stop(); if (waitingForJob || !busy) onClose(waitingForJob); }} onRequestSubmit={() => void apply()}>
+    primaryButtonDisabled={busy || !plan || (risky && !policy)} onRequestClose={() => { stop(); if (waitingForJob || !busy) onClose(false); }} onRequestSubmit={() => void apply()}>
     <div className="stack">
       <p>Current version: {installedVersion(runner) || 'unknown'}{runner.record.runner_version && installedVersion(runner) !== runner.record.runner_version ? ` (it updated itself from ${runner.record.runner_version}, the version saved here)` : ''}. The replaced version stays beside the new one, so you can roll back.</p>
       {!rollback && !target && <div className="toolbar">
@@ -726,7 +725,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
   const name = runner.record.request.name;
   const [plan, setPlan] = useState<ReviewItem[]>();
   const [policy, setPolicy] = useState<JobPolicy>(jobUnknown(runner) ? '' : 'wait');
-  const { waiting: waitingForJob, follow, stop } = useWaiting();
+  const { id: waitID, waiting: waitingForJob, follow, stop } = useWaiting();
   const [refused, setRefused] = useState(false); // a job started after the list was read
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -740,11 +739,11 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
     setBusy(true);
     setError('');
     try {
-      const wait = risky && policy === 'wait';
+      const wait = risky && policy === 'wait' ? waitID : '';
       const force = risky && policy === 'cancel';
-      const detail = verb === 'clean' ? await follow(api.cleanRunner(name, force, wait), wait) : undefined;
-      if (verb === 'repair') await follow(api.repairRunner(name, force, wait), wait);
-      else if (verb !== 'clean') await follow(api.controlRunner(name, verb, force, wait), wait);
+      const detail = verb === 'clean' ? await follow(api.cleanRunner(name, force, wait)) : undefined;
+      if (verb === 'repair') await follow(api.repairRunner(name, force, wait));
+      else if (verb !== 'clean') await follow(api.controlRunner(name, verb, force, wait));
       onClose(true, detail);
     } catch (failure) {
       setError(message(failure));
@@ -754,7 +753,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
   }
   return <Dialog size="sm" danger={verb === 'clean' || (risky && policy === 'cancel')} modalHeading={verbs[verb].title + ' ' + name + onComputer()} modalLabel={runner.record.request.target.name}
     primaryButtonText={verbs[verb].button} secondaryButtonText={waitingForJob ? 'Stop waiting' : 'Cancel'} primaryButtonDisabled={busy || !plan || (risky && !policy)}
-    onRequestClose={() => { if (waitingForJob) stop(); if (waitingForJob || !busy) onClose(waitingForJob); }} onRequestSubmit={() => void apply()}>
+    onRequestClose={() => { stop(); if (waitingForJob || !busy) onClose(false); }} onRequestSubmit={() => void apply()}>
     <div className="stack">
       {!plan && !error && <InlineLoading description="Reading what this changes…" />}
       {plan && <dl className="details-list" aria-label="What this changes">
@@ -777,7 +776,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
 function BulkRunners({ runners: selected, action, version, onClose }: { runners: LocalRunner[]; action: BulkAction; version?: string; onClose: (changed: boolean) => void }) {
   const [policy, setPolicy] = useState<JobPolicy>('leave');
   const force = policy === 'cancel';
-  const { waiting: waitingForJob, follow, stop } = useWaiting();
+  const { id: waitID, waiting: waitingForJob, follow, stop } = useWaiting();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [results, setResults] = useState<{ name: string; error: string; text?: string }[]>();
@@ -794,16 +793,15 @@ function BulkRunners({ runners: selected, action, version, onClose }: { runners:
     setBusy(true);
     setError('');
     try {
-      const wait = policy === 'wait';
-      const reply = await follow(api.bulkRunners(action, names, force, '', wait), wait);
+      const reply = await follow(api.bulkRunners(action, names, force, '', policy === 'wait' ? waitID : ''));
       setResults(names.map((name, i) => ({ name, text: reply?.[i]?.text, error: reply?.[i] ? reply[i].error ?? '' : 'No result was reported' })));
     } catch (failure) {
-      setError(message(failure));
+      setError(message(failure) + (policy === 'wait' ? ' Runners changed before that stay changed; the list shows them.' : ''));
     } finally {
       setBusy(false);
     }
   }
-  const close = () => { if (waitingForJob) stop(); if (waitingForJob || !busy) onClose(Boolean(waitingForJob || results || error)); };
+  const close = () => { if (waitingForJob) stop(); else if (!busy) onClose(Boolean(results || error)); };
   return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}${onComputer()}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
     secondaryButtonText={results ? '' : waitingForJob ? 'Stop waiting' : 'Cancel'} primaryButtonDisabled={busy || !names.length} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
     <div className="stack">
@@ -1192,7 +1190,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
       if (!to) return;
       if (to === from) reload(); else renamed(from, to, problem ?? `Renamed ${from} to ${to}.`);
     }} />}
-    {action?.kind === 'register' && <RegisterRunner runner={action.runner} account={hiddenFromAccount(action.runner) ? '' : profile} onClose={closed('Registered again')} />}
+    {action?.kind === 'register' && <RegisterRunner runner={action.runner} account={hiddenFromAccount(action.runner) ? '' : profile} onClose={(done, changed) => closed(done ? 'Registered again' : undefined)(done || Boolean(changed))} />}
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
     {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
     {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'} target={action.target}

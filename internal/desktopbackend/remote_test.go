@@ -210,3 +210,25 @@ func TestRenameAndScaleOnTheOtherComputer(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitingOnTheOtherComputer(t *testing.T) {
+	fakeSSH(t, "serve")
+	wait := func(method string, args ...string) error {
+		inner := []json.RawMessage{}
+		for _, a := range args {
+			inner = append(inner, json.RawMessage(a))
+		}
+		id, _ := json.Marshal("wait-1")
+		name, _ := json.Marshal(method)
+		list, _ := json.Marshal(inner)
+		_, err := (&Console{}).OnComputer(context.Background(), "laptop", "WhenIdle", []json.RawMessage{id, name, list})
+		return err
+	}
+	// The other computer unpacks the call and runs it: its own check answers.
+	if err := wait("ControlRunner", `"../etc"`, `"stop"`, `false`); err == nil || strings.Contains(err.Error(), "invalid request") || strings.Contains(err.Error(), "SSH") {
+		t.Fatalf("a waiting change did not reach the other computer: %v", err)
+	}
+	if err := wait("Accounts"); err == nil {
+		t.Fatal("another computer was asked for accounts")
+	}
+}

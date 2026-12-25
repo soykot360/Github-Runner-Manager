@@ -124,8 +124,8 @@ const on = (address: string, method: string, ...args: unknown[]) => {
 // Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
 const host = (method: string, ...args: unknown[]) => on(computer, method, ...args);
 
-// With wait, the change starts once the runner's job has finished; cancelling the call stops waiting.
-const change = (wait: boolean, method: string, ...args: unknown[]) => wait ? host('WhenIdle', method, args) : host(method, ...args);
+// With wait (an id from useWaiting), the change starts once the runner's job has finished; cancelling the call stops waiting.
+const change = (wait: string, method: string, ...args: unknown[]) => wait ? host('WhenIdle', wait, method, args) : host(method, ...args);
 
 export const api = {
   probeCredential: (token: string, scope: string, owner: string, repo: string) =>
@@ -184,17 +184,17 @@ export const api = {
   addRunner: (request: RunnerRequest, accountID: string, token: string) =>
     host('AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
   localRunners: (accountID: string) => host('LocalRunners', accountID) as Promise<LocalRunner[]>,
-  controlRunner: (name: string, action: string, force: boolean, wait = false) => change(wait, 'ControlRunner', name, action, force) as NativeCall<void>,
-  repairRunner: (name: string, force: boolean, wait = false) => change(wait, 'RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  controlRunner: (name: string, action: string, force: boolean, wait = '') => change(wait, 'ControlRunner', name, action, force) as NativeCall<void>,
+  repairRunner: (name: string, force: boolean, wait = '') => change(wait, 'RepairRunner', name, force) as NativeCall<RunnerRecord>,
   // Deletes what jobs left in the work folder and says what that freed.
   planRunnerClean: (name: string) => host('PlanRunnerClean', name) as Promise<ReviewItem[]>,
-  cleanRunner: (name: string, force: boolean, wait = false) => change(wait, 'CleanRunner', name, force) as NativeCall<string>,
+  cleanRunner: (name: string, force: boolean, wait = '') => change(wait, 'CleanRunner', name, force) as NativeCall<string>,
   planRunnerRegister: (name: string) => host('PlanRunnerRegister', name) as Promise<ReviewItem[]>,
   registerRunner: (name: string, accountID: string, token: string, force: boolean) => host('RegisterRunner', name, accountID, token, force) as NativeCall<RunnerRecord>,
   // Describes start, stop, restart, enable, disable or repair before it runs; changes nothing.
   planRunnerControl: (name: string, action: string) => host('PlanRunnerControl', name, action) as Promise<ReviewItem[]>,
   planRunnerUpdate: (name: string, version: string, rollback: boolean) => host('PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
-  updateRunner: (name: string, version: string, rollback: boolean, force: boolean, wait = false) => change(wait, 'UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
+  updateRunner: (name: string, version: string, rollback: boolean, force: boolean, wait = '') => change(wait, 'UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
   planRunnerRemoval: (name: string, options: RemoveOptions) => host('PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
     host('RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
@@ -209,7 +209,7 @@ export const api = {
     Call.ByName(service + '.SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
   runnerJobs: (accountID: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, repository, runner) as Promise<Job[]>,
-  reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean, wait = false) =>
+  reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean, wait = '') =>
     change(wait, 'ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
   planRunnerRename: (name: string, to: string) => host('PlanRunnerRename', name, to) as Promise<ReviewItem[]>,
   // An account requests both tokens; without one they are pasted from GitHub.
@@ -218,7 +218,7 @@ export const api = {
   planRunnerScale: (name: string, jobs: number) => host('PlanRunnerScale', name, jobs) as Promise<RunnerScale>,
   cloneRunnerRequest: (source: string, name: string) => host('CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
   adoptRunnerRequest: (folder: string, accountID: string) => host('AdoptRunnerRequest', folder, accountID) as Promise<AdoptCandidate>,
-  bulkRunners: (action: string, names: string[], force: boolean, version: string, wait = false) =>
+  bulkRunners: (action: string, names: string[], force: boolean, version: string, wait = '') =>
     change(wait, 'BulkRunners', action, names, force, version) as NativeCall<HelperResult[]>,
   // What the app on this computer does while its window is closed.
   background: () => Call.ByName(service + '.Background') as Promise<Background>,

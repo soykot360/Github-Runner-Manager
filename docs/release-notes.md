@@ -26,8 +26,8 @@ back a runner GitHub deleted, and hear about problems while the window is closed
   `runner jit --force`; `runner register`, `runner clean`, `--wait`, `--env`, `--cpus` and
   `--memory`. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 
-Install this version on every computer you manage from the Desktop: renaming and
-changing the number of jobs need it there too.
+Install this version on every computer you manage from the Desktop: different versions
+no longer work together, so that no setting is lost. **Computers → Update all…** does it.
 
 See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
 

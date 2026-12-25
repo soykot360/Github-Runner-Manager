@@ -11,8 +11,10 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
@@ -110,6 +112,16 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		Hidden: background,
 	})
 	problems := keepRunning(app, window)
+	if background { // without an icon nothing would show that it runs; at sign-in the icon can come late
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			time.AfterFunc(time.Minute, func() {
+				if !trayShown() && !window.IsVisible() {
+					window.Show()
+					window.Minimise()
+				}
+			})
+		})
+	}
 	fitScreen(app, window, width, height)
 	if runtime.GOOS == "darwin" {
 		menu := app.NewMenu()

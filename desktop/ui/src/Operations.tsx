@@ -70,9 +70,9 @@ function WhileClosed() {
     <h3 className="section-heading">While the window is closed</h3>
     <p>The app checks this computer’s runners every minute and shows their state in the menu bar or notification area. Other computers are not checked.</p>
     {value && <fieldset className="stack-tight"><legend className="cds--label">Background</legend>
-      <Checkbox id="background-notify" labelText="Notify me when a runner stops, or disk space or memory runs low" checked={value.notify} disabled={!!op.busy}
+      <Checkbox id="background-notify" labelText="Notify me when a runner stops, or disk space or memory runs low" checked={value.notify}
         onChange={(_, { checked }) => void save({ ...value, notify: checked })} />
-      <Checkbox id="background-login" labelText="Start the app when I sign in" checked={value.at_login} disabled={!!op.busy}
+      <Checkbox id="background-login" labelText="Start the app when I sign in" checked={value.at_login}
         helperText="So that it can notify you. Runners start with the computer either way." onChange={(_, { checked }) => void save({ ...value, at_login: checked })} />
     </fieldset>}
     <Status {...op} />

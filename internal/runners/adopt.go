@@ -73,13 +73,16 @@ func readPlain(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New(filepath.Base(path) + " is not a regular file")
 	}
-	f, err := os.Open(path)
+	f, err := openPlain(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	if actual, err := f.Stat(); err != nil || !os.SameFile(info, actual) {
 		return nil, errors.New(filepath.Base(path) + " changed while it was read")
+	}
+	if linked(info) { // another name of a file that this user could not read
+		return nil, errors.New(filepath.Base(path) + " has more than one hard link")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err == nil && int64(len(data)) > limit {

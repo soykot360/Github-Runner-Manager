@@ -21,13 +21,34 @@ import (
 
 type waitKey struct{}
 
+const stepWait = "wait"
+
 // WhenIdle makes the operation called with ctx wait until the runner's job has
 // finished instead of being refused. The helper waits, so the authorization is
-// asked for at once and not when the job ends.
-func WhenIdle(ctx context.Context) context.Context { return context.WithValue(ctx, waitKey{}, true) }
+// asked for at once and not when the job ends. follow, which may be nil, hears
+// when waiting starts and ends: only then can stopping leave a change half done.
+func WhenIdle(ctx context.Context, follow Progress) context.Context {
+	return context.WithValue(ctx, waitKey{}, follow)
+}
 
 // Waits reports whether ctx came from WhenIdle.
-func Waits(ctx context.Context) bool { w, _ := ctx.Value(waitKey{}).(bool); return w }
+func Waits(ctx context.Context) bool { _, ok := ctx.Value(waitKey{}).(Progress); return ok }
+
+// followWait adds the follower of WhenIdle to progress.
+func followWait(ctx context.Context, progress Progress) Progress {
+	follow, _ := ctx.Value(waitKey{}).(Progress)
+	if follow == nil {
+		return progress
+	}
+	return func(s Step) {
+		if s.Name == stepWait {
+			follow(s)
+		}
+		if progress != nil {
+			progress(s)
+		}
+	}
+}
 
 // waitable operations can wait for a job. The others carry tokens that expire
 // after an hour, or never disturb a job.
@@ -49,15 +70,18 @@ func waitIdle(ctx context.Context, h Host, name string, owner int, progress Prog
 			return fmt.Errorf("runner %s belongs to another user of this computer", name)
 		}
 		if err := guardJob(h, rec, false, "this has to wait"); !errors.Is(err, errJobRunning) {
+			if said && progress != nil {
+				progress(Step{Name: stepWait, Status: Done, Detail: "The job has finished"})
+			}
 			return err
 		}
 		if !said {
-			note(progress, "wait", "Waiting for the running job to finish")
+			note(progress, stepWait, "Waiting for the running job to finish")
 			said = true
 		}
 		select {
 		case <-ctx.Done():
-			return errors.New("stopped waiting for the job; nothing was changed")
+			return errors.New("stopped waiting for the job; the runner was not changed")
 		case <-time.After(idlePoll):
 		}
 	}
@@ -70,7 +94,10 @@ func Reregister(ctx context.Context, h Host, name, token string, owner int, forc
 	if token == "" {
 		return nil, errors.New("registering again needs a registration token or a connected account")
 	}
-	rec, _, unlock, err := lifecycleStart(ctx, h, name, owner, force, "registering again restarts its service")
+	if rec, err := LoadRecord(name); err == nil && !rec.Installed && rec.removal() == removalNone {
+		return Install(ctx, h, rec.Request, token, owner, progress) // an earlier try stopped partway
+	}
+	rec, acct, unlock, err := lifecycleStart(ctx, h, name, owner, force, "registering again restarts its service")
 	if err != nil {
 		return nil, err
 	}
@@ -86,21 +113,62 @@ func Reregister(ctx context.Context, h Host, name, token string, owner int, forc
 	if err := rec.Request.Target.Supported(); err != nil {
 		return nil, err
 	}
-	if err := h.RemoveService(ServiceName(name)); err != nil {
+	service := ServiceName(name)
+	before, err := h.ServiceState(service)
+	if err != nil {
 		return nil, err
 	}
-	removeRegistration(name)
+	was := *rec
+	was.Steps = slices.Clone(rec.Steps)
+	if err := h.RemoveService(service); err != nil {
+		return nil, err
+	}
+	// Kept until GitHub accepts the new registration: a mistyped token must not cost a working runner.
+	restore := func() error {
+		removeRegistration(name)
+		var err error
+		for _, f := range registrationFiles {
+			p := filepath.Join(InstallDir(name), f)
+			if rerr := os.Rename(p+".old", p); !errors.Is(rerr, fs.ErrNotExist) {
+				err = errors.Join(err, rerr)
+			}
+		}
+		err = errors.Join(err, was.save())
+		if before.Installed {
+			err = errors.Join(err, h.InstallService(&was, acct))
+			if !before.Running {
+				err = errors.Join(err, h.ControlService(service, "stop"))
+			}
+		}
+		return err
+	}
+	for _, f := range registrationFiles {
+		p := filepath.Join(InstallDir(name), f)
+		if err := os.Rename(p, p+".old"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.Join(err, restore())
+		}
+	}
 	rec.Request.Adopt = "" // its own registration from now on
 	rec.Registered, rec.Installed, rec.Replace = false, false, true
 	for _, s := range []string{StepRegister, StepService, StepVerify} {
 		rec.step(s).Status = Pending
 	}
-	if err := rec.save(); err != nil {
-		return rec, err
+	err = rec.save()
+	if err == nil {
+		err = run(ctx, rec, installSteps, progress, func(step string) (string, error) {
+			return installStep(ctx, h, rec, step, token)
+		})
 	}
-	return rec, finish(rec, run(ctx, rec, installSteps, progress, func(step string) (string, error) {
-		return installStep(ctx, h, rec, step, token)
-	}))
+	if err != nil && !rec.Registered {
+		if rerr := restore(); rerr != nil {
+			return rec, errors.Join(err, fmt.Errorf("putting the old registration back: %w", rerr))
+		}
+		return &was, fmt.Errorf("%w. The runner is as it was before", err)
+	}
+	for _, f := range registrationFiles {
+		_ = os.Remove(filepath.Join(InstallDir(name), f+".old"))
+	}
+	return rec, finish(rec, err)
 }
 
 // PlanRegister lists what Reregister changes, without changing anything.
@@ -132,16 +200,12 @@ func RegisterHost(ctx context.Context, name, token string, force bool, progress 
 // downloaded actions and temporary files. The tool cache stays, because the
 // manager's toolchains and setup-* actions use it. The next job starts fresh.
 func Clean(ctx context.Context, h Host, name string, owner int, force bool, progress Progress) (freed int64, err error) {
-	rec, _, unlock, err := lifecycleStart(ctx, h, name, owner, force, "cleaning stops its service")
+	rec, acct, unlock, err := lifecycleStart(ctx, h, name, owner, force, "cleaning stops its service")
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
-	ws := firstSet(rec.Workspace, rec.Request.WorkspaceFor())
-	if !rec.WorkspaceCreated {
-		return 0, fmt.Errorf("%s existed before setup and may hold files that no job made; clean it by hand", ws)
-	}
-	entries, err := os.ReadDir(ws)
+	ws, err := cleanable(rec)
 	if err != nil {
 		return 0, err
 	}
@@ -157,17 +221,25 @@ func Clean(ctx context.Context, h Host, name string, owner int, force bool, prog
 		}
 		defer func() { err = errors.Join(err, h.ControlService(service, "start")) }()
 	}
+	root, err := openWorkspace(ws, acct)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return 0, err
+	}
 	note(progress, "clean", "Deleting job files in "+ws)
 	for _, e := range entries {
 		if ctx.Err() != nil {
-			return freed, errors.New("stopped; the files deleted so far are gone")
+			return freed, errors.Join(err, errors.New("stopped; the files deleted so far are gone"))
 		}
 		if e.Name() == filepath.Base(toolCache(rec)) {
 			continue
 		}
-		p := filepath.Join(ws, e.Name())
-		size := folderSize(p)
-		if rerr := os.RemoveAll(p); rerr != nil {
+		size := folderSize(root, e.Name())
+		if rerr := root.RemoveAll(e.Name()); rerr != nil {
 			err = errors.Join(err, rerr)
 			continue
 		}
@@ -176,8 +248,51 @@ func Clean(ctx context.Context, h Host, name string, owner int, force bool, prog
 	return freed, err
 }
 
-func folderSize(root string) (size int64) {
-	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+// cleanable returns the work folder if everything in it came from this runner's jobs.
+func cleanable(rec *Record) (string, error) {
+	ws := firstSet(rec.Workspace, rec.Request.WorkspaceFor())
+	if !rec.WorkspaceCreated {
+		return "", fmt.Errorf("%s existed before setup and may hold files that no job made; clean it by hand", ws)
+	}
+	if runtime.GOOS == "windows" && rec.Request.Workspace != "" {
+		// shortcut: a job could swap a folder outside the app's own for a link; lift this once its owner is checked there too.
+		return "", fmt.Errorf("%s is a folder of your choice; on Windows clean it by hand", ws)
+	}
+	all, err := ListStrict()
+	if err != nil {
+		return "", err
+	}
+	for _, r := range all {
+		other := firstSet(r.Workspace, r.Request.WorkspaceFor())
+		if r.Request.Name != rec.Request.Name && !r.removed() && (within(other, ws) || within(ws, other)) {
+			return "", fmt.Errorf("%s is shared with the runner %s, which may be using it; clean it by hand", ws, r.Request.Name)
+		}
+	}
+	return ws, nil
+}
+
+// openWorkspace opens a work folder to delete in it with administrator rights.
+// The runner user may be able to put a link in its place or above it, so
+// everything goes through one handle, on a folder that is that user's own.
+func openWorkspace(ws string, acct Account) (*os.Root, error) {
+	root, err := os.OpenRoot(ws)
+	if err != nil {
+		return nil, err
+	}
+	info, err := root.Stat(".")
+	entry, lerr := os.Lstat(ws)
+	if err = errors.Join(err, lerr); err == nil && (!entry.IsDir() || !os.SameFile(entry, info) || !ownFolder(info, acct)) {
+		err = fmt.Errorf("%s is not the work folder that setup created; nothing was deleted", ws)
+	}
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func folderSize(root *os.Root, name string) (size int64) {
+	_ = fs.WalkDir(root.FS(), name, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // only a report: count what can be read
 		}
@@ -195,9 +310,9 @@ func PlanClean(name string) ([]ReviewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws := firstSet(rec.Workspace, rec.Request.WorkspaceFor())
-	if !rec.WorkspaceCreated {
-		return nil, fmt.Errorf("%s existed before setup and may hold files that no job made; clean it by hand", ws)
+	ws, err := cleanable(rec)
+	if err != nil {
+		return nil, err
 	}
 	return []ReviewItem{
 		jobState(NativeHost(), rec),
@@ -338,6 +453,8 @@ func writeEnv(rec *Record, acct Account) error {
 }
 
 // useProxy lets this process download through the proxy the runner was given.
+// shortcut: Go reads the proxy once, so one bulk update of runners with different
+// proxies uses the first one's; give each download its own transport if that is ever needed.
 func useProxy(r *Request) {
 	for k, v := range r.Env {
 		switch k := strings.ToUpper(k); k {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"syscall"
 )
 
 func defaultBase() string { return "/opt/github-runner-manager" }
@@ -60,6 +61,20 @@ func ownedByAdminOr(_ string, info fs.FileInfo, owner *user.User) bool {
 var sharedOwner = 0
 
 func giveTo(path string, a Account) error { return os.Chown(path, a.UID, a.GID) }
+
+// openPlain opens a file somebody else controls: never through a link, and
+// without waiting for the other end if it became a pipe.
+func openPlain(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
+func linked(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return !ok || st.Nlink > 1
+}
+
+// ownFolder reports whether a folder belongs to the runner user.
+func ownFolder(info fs.FileInfo, a Account) bool { return ownerOf(info) == a.UID }
 
 func giveFile(f *os.File, a Account) error { return f.Chown(a.UID, a.GID) }
 

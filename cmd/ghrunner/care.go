@@ -18,7 +18,7 @@ func canWait(c *cobra.Command) *cobra.Command {
 	run := c.RunE
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if wait {
-			cmd.SetContext(runners.WhenIdle(cmd.Context()))
+			cmd.SetContext(runners.WhenIdle(cmd.Context(), nil))
 		}
 		return run(cmd, args)
 	}

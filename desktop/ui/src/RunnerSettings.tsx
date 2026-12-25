@@ -180,7 +180,9 @@ export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenam
   const [folders, setFolders] = useState<FolderGrant[]>([]);
   const [jobSettings, setJobSettings] = useState(() => jobSettingsOf(current));
   const [policy, setPolicy] = useState<JobPolicy>('wait');
-  const { waiting, follow: followJob, stop } = useWaiting();
+  const { id: waitID, waiting, follow: followJob, stop } = useWaiting();
+  // Consent to cancel covers the job it was given for, not a later one.
+  useEffect(() => setPolicy('wait'), [runner.service.busy]);
   const [cloneName, setCloneName] = useState('');
   const [cloneUser, setCloneUser] = useState('');
   // Follows the saved settings, not each refresh of the list: that would discard what is being typed.
@@ -201,8 +203,7 @@ export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenam
     follow();
     const want = { ...current, labels: labelList(labels), group, start_at_boot: boot, docker, docker_rootful: docker && !!current.docker_rootful,
       folders: folders.map((grant) => ({ ...grant, path: grant.path.trim() })), outbound: web ? 'web' as const : '' as const, ...jobSettingsRequest(jobSettings) };
-    const wait = risky && choice === 'wait';
-    await followJob(api.reconfigureRunner(want, profile, risky && choice === 'cancel', wait), wait);
+    await followJob(api.reconfigureRunner(want, profile, risky && choice === 'cancel', risky && choice === 'wait' ? waitID : ''));
     setPolicy('wait');
     setDone(name + ' was reconfigured.');
     onChanged();
@@ -235,11 +236,11 @@ export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenam
       <div><Button kind="tertiary" size="sm" onClick={() => setFolders([...folders, { path: '', access: 'read' }])}>Add folder</Button></div>
     </fieldset>
     <JobSettingsFields id="life" value={jobSettings} onChange={setJobSettings} linux={linux} />
-    {risky && <><p className="helper">Saving restarts the service.</p>
+    {risky && <><p className="helper">Saving restarts the service. New labels and the runner group apply on GitHub at once, also when the rest waits.</p>
       <JobChoice id="life-job" value={choice} onChange={setPolicy} canWait={!jobUnknown(runner)} disabled={!!op.busy} cancelText="Cancel a running job and save now" /></>}
     <div className="toolbar">
       <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim()) || !jobSettingsValid(jobSettings) || (risky && !choice)} onClick={reconfigure}>Save changes</Button>
-      {waiting && <><InlineLoading description="Waiting for the job to finish…" /><Button size="sm" kind="tertiary" onClick={stop}>Stop waiting</Button></>}
+      {waiting && <><InlineLoading description="Waiting for the job to finish… Leaving this page stops waiting." /><Button size="sm" kind="tertiary" onClick={stop}>Stop waiting</Button></>}
     </div>
     <h2 className="section-heading">Clone</h2>
     <p>Sets up another runner with these settings under a name of your choice.</p>

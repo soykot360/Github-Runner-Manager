@@ -123,6 +123,10 @@ export const localRunners = [
   },
 ];
 
+// What the helper reports while a call made with WhenIdle waits, under the id that call was given.
+export const waitStep = (page: Page, id: unknown, status: 'running' | 'done') => page.evaluate(([runner, state]) =>
+  (window as unknown as { _wails: { dispatchWailsEvent: (event: unknown) => void } })._wails.dispatchWailsEvent({ name: 'runner:progress', data: { runner, step: { name: 'wait', status: state } } }), [id, status] as const);
+
 // A runner without a job, and one GitHub has deleted.
 export const idleRunner = { ...localRunners[0], service: { ...localRunners[0].service, busy: false } };
 export const droppedRunner = { ...idleRunner, github: undefined, problem: 'GitHub: GitHub has no runner named linux-build-01 at https://github.com/' + longRepository };
@@ -138,7 +142,7 @@ export async function mockBackend(page: Page, overrides: Overrides = {}) {
     // A call for another computer carries the method and arguments it stands for.
     if (name === 'OnComputer' && !handlers.OnComputer) [, name, args] = args as [string, string, unknown[]];
     // So does a call that first waits for a job.
-    if (name === 'WhenIdle' && !handlers.WhenIdle) [name, args] = args as [string, unknown[]];
+    if (name === 'WhenIdle' && !handlers.WhenIdle) [, name, args] = args as [string, string, unknown[]];
     const handler = handlers[name];
     if (!handler) return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
     try {

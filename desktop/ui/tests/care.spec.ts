@@ -1,8 +1,9 @@
-import { axe, droppedRunner, expect, idleRunner, localRunners, mockBackend, openView, test } from './fixtures';
+import { axe, droppedRunner, expect, idleRunner, localRunners, mockBackend, openView, test, waitStep } from './fixtures';
 
 test('a change waits for the running job, and waiting can be stopped', async ({ page }) => {
   const calls: unknown[][] = [];
   let finish = () => {};
+  let asked = 0;
   await mockBackend(page, { WhenIdle: (args) => { calls.push(args); return new Promise((resolve) => { finish = () => resolve(null); }); } });
   await page.goto('/');
   const open = async () => {
@@ -10,13 +11,19 @@ test('a change waits for the running job, and waiting can be stopped', async ({ 
     await page.getByRole('menuitem', { name: 'Restart…' }).click();
     await axe(page, 'job choice');
     await page.getByRole('button', { name: 'Restart service' }).click();
+    await expect.poll(() => calls.length).toBe(++asked);
+    await expect(page.getByRole('button', { name: 'Stop waiting' })).toHaveCount(0); // not before it waits
+    await waitStep(page, calls.at(-1)![0], 'running');
     await expect(page.getByText('Waiting for the job to finish…')).toBeVisible();
   };
   await open();
   await page.getByRole('button', { name: 'Stop waiting' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Restarted: linux-build-01')).toHaveCount(0); // nothing happened
   await open();
-  expect(calls.at(-1)).toEqual(['ControlRunner', ['linux-build-01', 'restart', false]]);
+  expect(calls.at(-1)!.slice(1)).toEqual(['ControlRunner', ['linux-build-01', 'restart', false]]);
+  await waitStep(page, calls.at(-1)![0], 'done');
+  await expect(page.getByRole('button', { name: 'Stop waiting' })).toHaveCount(0); // the restart itself isn't cut off
   finish();
   await expect(page.getByText('Restarted: linux-build-01')).toBeVisible();
 });
@@ -34,7 +41,44 @@ test('several runners can wait for their jobs', async ({ page }) => {
   await axe(page, 'bulk clean dialog');
   await dialog.getByRole('button', { name: 'Apply to 1 runner' }).click();
   await expect(dialog.getByText('Done · Freed 3.2 GiB')).toBeVisible();
-  expect(calls).toEqual([['BulkRunners', ['clean', ['linux-build-01'], false, '']]]);
+  expect(calls.map((args) => args.slice(1))).toEqual([['BulkRunners', ['clean', ['linux-build-01'], false, '']]]);
+});
+
+test('stopping a wait for several runners says that some may have changed', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { WhenIdle: (args) => { calls.push(args); return new Promise(() => {}); } });
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: 'Select linux-build-01' }).check({ force: true });
+  await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'Restart…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Wait until the job finishes, then go ahead').click();
+  await dialog.getByRole('button', { name: 'Apply to 1 runner' }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  await waitStep(page, calls[0][0], 'running');
+  await dialog.getByRole('button', { name: 'Stop waiting' }).click();
+  await expect(dialog.getByText('Stopped waiting for the job. Runners changed before that stay changed; the list shows them.')).toBeVisible();
+});
+
+test('a wait in Settings can be stopped, and consent to cancel ends with its job', async ({ page }) => {
+  const calls: unknown[][] = [];
+  let runner: typeof idleRunner = localRunners[0];
+  await mockBackend(page, { LocalRunners: () => [runner], WhenIdle: (args) => { calls.push(args); return new Promise(() => {}); } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  await waitStep(page, calls[0][0], 'running');
+  await page.getByRole('button', { name: 'Stop waiting' }).click();
+  await expect(page.getByText('Stopped waiting for the job.')).toBeVisible();
+
+  await page.getByText('Cancel a running job and save now').click();
+  runner = idleRunner;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('radio', { name: 'Cancel a running job and save now' })).toHaveCount(0);
+  runner = localRunners[0];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('radio', { name: /Wait until the job finishes/ })).toBeChecked();
 });
 
 test('when the app can’t tell whether a job runs, only cancelling it is offered', async ({ page }) => {
@@ -92,6 +136,20 @@ test('without an account, a runner is registered again with a pasted token', asy
   await expect.poll(() => calls.at(-1)).toEqual(['linux-build-01', '', 'AAAATESTTOKEN', false]);
 });
 
+test('a refused registration is not reported as done', async ({ page }) => {
+  await mockBackend(page, { LocalRunners: () => [droppedRunner], RegisterRunner: () => { throw new Error('GitHub registration failed: Not Found. The runner is as it was before'); } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Register again…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Register linux-build-01 again' });
+  await dialog.getByRole('button', { name: 'Register again' }).click();
+  await expect(dialog.getByText(/The runner is as it was before/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Register again' })).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { _wails: { dispatchWailsEvent: (event: unknown) => void } })._wails.dispatchWailsEvent({ name: 'runner:progress', data: { runner: 'linux-build-01', step: { name: 'register', status: 'failed' } } }));
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Registered again: linux-build-01')).toHaveCount(0);
+});
+
 test('variables and limits are checked, saved and shown', async ({ page }) => {
   const saved: Record<string, unknown>[] = [];
   const runner = { ...idleRunner, record: { ...idleRunner.record, request: { ...idleRunner.record.request, env: { NO_PROXY: 'localhost' }, cpu_percent: 50 } } };
@@ -106,6 +164,12 @@ test('variables and limits are checked, saved and shown', async ({ page }) => {
   await expect(save).toBeDisabled();
   await page.getByLabel('Variable 2 name').fill('NO_PROXY');
   await expect(page.getByText('This name is already in the list.')).toBeVisible();
+  await page.getByLabel('Variable 2 name').fill('github_token');
+  await expect(page.getByText('The runner sets this one itself.')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove variable 2' }).click();
+  await expect(page.getByRole('button', { name: 'Add variable' })).toBeFocused();
+  await page.getByRole('button', { name: 'Add variable' }).click();
+  await expect(page.getByText('Enter a name, or remove this variable.')).toBeVisible();
   await page.getByLabel('Variable 2 name').fill('HTTPS_PROXY');
   await page.getByLabel('Variable 2 value').fill('http://proxy.example:3128');
   await page.getByLabel('Most processors').fill('none');

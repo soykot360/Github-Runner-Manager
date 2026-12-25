@@ -28,7 +28,7 @@ import (
 // exits. GitHub accounts stay here; at most a one-hour runner token is sent.
 
 // remoteProtocol changes whenever hostCalls or its types change incompatibly.
-const remoteProtocol = 1
+const remoteProtocol = 2
 
 // anyVersion calls work between any two versions, so an older computer can be
 // brought up to date from here. Their arguments and results must not change.
@@ -64,8 +64,8 @@ func (c *Console) hostCalls(product string) map[string]any {
 		"PlanRunnerControl": c.PlanRunnerControl, "PlanRunnerUpdate": c.PlanRunnerUpdate, "PlanRunnerRemoval": c.PlanRunnerRemoval,
 		"PlanRunnerRename": c.PlanRunnerRename, "PlanRunnerScale": c.PlanRunnerScale, "PlanRunnerRegister": c.PlanRunnerRegister, "PlanRunnerClean": c.PlanRunnerClean,
 		"ControlRunner": c.ControlRunner, "RepairRunner": c.RepairRunner, "UpdateRunner": c.UpdateRunner, "BulkRunners": c.BulkRunners, "CleanRunner": c.CleanRunner,
-		"WhenIdle": func(ctx context.Context, method string, args []json.RawMessage) (json.RawMessage, error) {
-			return invoke(runners.WhenIdle(ctx), c.hostCalls(product)[method], args)
+		"WhenIdle": func(ctx context.Context, id, method string, args []json.RawMessage) (json.RawMessage, error) {
+			return invoke(c.whenIdle(ctx, id), c.hostCalls(product)[method], args)
 		},
 		"Register": func(ctx context.Context, name, token string, force bool) (*runners.Record, error) {
 			return runners.RegisterHost(ctx, name, token, force, c.progress(name))
@@ -210,15 +210,15 @@ func (c *Console) callHost(ctx context.Context, computer string, out any, method
 		req.Args = append(req.Args, raw)
 	}
 	if runners.Waits(ctx) {
-		raw, err := json.Marshal(method)
-		if err != nil {
-			return err
+		wrapped := []json.RawMessage{}
+		for _, a := range []any{ctx.Value(waitID{}), method, req.Args} {
+			raw, err := json.Marshal(a)
+			if err != nil {
+				return err
+			}
+			wrapped = append(wrapped, raw)
 		}
-		rest, err := json.Marshal(req.Args)
-		if err != nil {
-			return err
-		}
-		req.Method, req.Args = "WhenIdle", []json.RawMessage{raw, rest}
+		req.Method, req.Args = "WhenIdle", wrapped
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -397,10 +397,10 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 		return deleteLeftOver(ctx, rec, opts, account), nil
 	case "WhenIdle":
 		var inner []json.RawMessage
-		if err := decode(args, &name, &inner); err != nil {
+		if err := decode(args, &token, &name, &inner); err != nil {
 			return nil, err
 		}
-		return c.OnComputer(runners.WhenIdle(ctx), computer, name, inner)
+		return c.OnComputer(c.whenIdle(ctx, token), computer, name, inner)
 	case "RegisterRunner":
 		if err := decode(args, &name, &account, &token, &force); err != nil {
 			return nil, err
