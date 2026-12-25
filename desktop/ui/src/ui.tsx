@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState, type ComponentProps, type Reac
 import { ComboBox, InlineLoading, InlineNotification, Modal, Tag, TextInput as CarbonTextInput } from '@carbon/react';
 import { Events } from '@wailsio/runtime';
 import { createPortal } from 'react-dom';
-import type { RunnerTarget, SetupStep } from './backend';
+import { watchFinished, type RunnerTarget, type SetupStep } from './backend';
 
 export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -147,6 +147,7 @@ const stepTitles: Record<string, string> = {
   user: 'Operating-system user', directories: 'Runner and work folders', package: 'Verified runner package',
   dependencies: 'Runner libraries', folders: 'Extra folder access', docker: 'Docker access', register: 'GitHub registration',
   service: 'Service', verify: 'Checks as the runner user',
+  isolation: 'Login and network limits', rename: 'Rename', wait: 'Running job', clean: 'Work folder', 'remove: isolation': 'Login and network limits',
   'remove: stop service': 'Stop and uninstall the service', 'remove: unregister': 'Remove from GitHub',
   'remove: docker access': 'Revoke Docker access', 'remove: folder access': 'Revoke folder access',
   'remove: runner files': 'Delete runner files', 'remove: workspace': 'Work folder', 'remove: user': 'Runner user',
@@ -186,6 +187,18 @@ export function StepList({ steps, label }: { steps: SetupStep[]; label: string }
 }
 
 // One operation at a time per panel, with its error.
+// Refreshes the section on screen after every change, and again while services and GitHub catch up with it.
+export function useAfterChange(refresh: () => void) {
+  const latest = useRef(refresh);
+  useEffect(() => { latest.current = refresh; });
+  useEffect(() => {
+    let timers: number[] = [];
+    const stop = () => timers.forEach((timer) => window.clearTimeout(timer));
+    const unwatch = watchFinished(() => { stop(); timers = [0, 3, 10, 25].map((seconds) => window.setTimeout(() => latest.current(), seconds * 1000)); });
+    return () => { unwatch(); stop(); };
+  }, []);
+}
+
 export function useOperation() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');

@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.1.1-beta.12] - 2026-12-25
+
+### Changed
+
+- After every action the Desktop refreshes the section you are in by itself and shows the
+  result, also when the action failed partway, and again while the service and GitHub catch
+  up. This covers the runner list and page with recent jobs, **Runners on GitHub**,
+  **Computers** and **Health**. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+
+### Fixed
+
+- **Linux:** deleting a runner's user could kill processes in containers. Setup gave the
+  user the first free system ID, often 999, which database images such as PostgreSQL,
+  MariaDB and Redis use too, and the removal ended every process with that ID. It now ends
+  only processes outside containers, and new users get an ID from 500 to 899 that nothing
+  uses. All earlier versions are affected. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+- **Rename…** starts with the runner's current name instead of an empty field, and the
+  terminal manager shows it. Renaming an account shows the GitHub login an empty name
+  stands for. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+
+## [0.1.1-beta.11] - 2026-12-25
+
+There is no 0.1.1-beta.10 release: `production` moved on before it was published.
+
+### Added
+
+- **Rename…** gives a runner a new name here and on GitHub, in the Desktop, the terminal
+  manager and with `ghrunner runner rename`. Its files, work folder, user, access and
+  toolchains stay. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Removal can be forced: it cancels a running job, goes on when a step fails and lists
+  what it left behind. The Desktop offers it after a failure, also for several runners at
+  once. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- A runner whose saved record is damaged can be removed. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- `ghrunner runner scale NAME JOBS` sets the number of jobs at the same time, and
+  `ghrunner runner bulk remove` removes several runners. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Adding a runner can replace one that already has its name on GitHub (**Replace a runner
+  that already has this name on GitHub**, `--replace`). [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Stop, restart, repair, update, roll back, clean and saving settings can wait for the
+  running job and then go ahead (**Wait until the job finishes**, `--wait`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Register again…** brings back a runner that GitHub deleted, with its files, user and
+  settings (`ghrunner runner register`). Such a runner says **Not on GitHub**. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Clean work folder…** deletes what jobs left to free disk space, also for several runners
+  (`ghrunner runner clean`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- Variables for every job, such as a proxy, and processor and memory limits (Linux), when
+  adding a runner and later (`--env`, `--cpus`, `--memory`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- The Desktop notifies you when a runner stops or disk space or memory runs low, shows
+  problems in its menu bar or tray icon, and can start when you sign in. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Copy logs** in the Desktop. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- Saving settings in the Desktop, lowering the number of jobs and `runner jit` can cancel a
+  running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
+### Changed
+
+- A dialog for a runner with a job waits for the job unless you choose to cancel it. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- With several jobs at the same time the runner itself is renamed to `NAME-1`, next to its
+  copies `NAME-2`, `NAME-3` and so on. Clear the choice, or pass `--keep-name`, to keep its
+  name. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Lowering the number of jobs works without an account, with a removal token. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
+### Fixed
+
+- A removed runner whose work folder or user was kept says **Removed** instead of **Not set
+  up**, and removing it again clears its entry. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Changing the version of a runner that had updated itself keeps the version **Roll back**
+  needs. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Screen readers read the results of a change to several runners as a list. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
 ## [0.1.1-beta.9] - 2026-12-25
 
 ### Added
@@ -222,4 +289,6 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[0.1.1-beta.12]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.11...v0.1.1-beta.12
+[0.1.1-beta.11]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.11
 [0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9

@@ -18,6 +18,7 @@ type Runner struct {
 	Ephemeral *bool         `json:"ephemeral,omitempty"`
 	Version   string        `json:"version,omitempty"`
 	Labels    []RunnerLabel `json:"labels"`
+	GroupID   int64         `json:"runner_group_id,omitempty"`
 }
 
 type RunnerLabel struct {

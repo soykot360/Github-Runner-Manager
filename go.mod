@@ -21,6 +21,7 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
+	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -40,8 +41,8 @@ require (
 	github.com/go-openapi/jsonpointer v1.0.4 // indirect
 	github.com/go-openapi/jsonreference v1.0.4 // indirect
 	github.com/go-openapi/loads v0.27.0 // indirect
-	github.com/go-openapi/runtime v0.34.1 // indirect
-	github.com/go-openapi/runtime/server-middleware v0.34.1 // indirect
+	github.com/go-openapi/runtime v0.35.0 // indirect
+	github.com/go-openapi/runtime/server-middleware v0.35.0 // indirect
 	github.com/go-openapi/spec v1.0.4 // indirect
 	github.com/go-openapi/strfmt v0.28.1 // indirect
 	github.com/go-openapi/swag/conv v0.31.0 // indirect
@@ -53,7 +54,7 @@ require (
 	github.com/go-openapi/swag/stringutils v0.31.0 // indirect
 	github.com/go-openapi/swag/typeutils v0.31.0 // indirect
 	github.com/go-openapi/swag/yamlutils v0.31.0 // indirect
-	github.com/go-openapi/validate v1.0.7 // indirect
+	github.com/go-openapi/validate v1.1.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/google/go-containerregistry v0.22.1 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0 // indirect

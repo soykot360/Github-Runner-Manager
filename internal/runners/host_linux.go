@@ -33,7 +33,11 @@ func (h linuxHost) CreateUser(name, home string) (Account, error) {
 	if err := os.MkdirAll(filepath.Dir(home), 0o755); err != nil {
 		return Account{}, err
 	}
-	if _, err := command(context.Background(), "/usr/sbin/useradd", "--system", "--user-group", "--create-home",
+	uid, err := unusedUID(context.Background())
+	if err != nil {
+		return Account{}, err
+	}
+	if _, err := command(context.Background(), "/usr/sbin/useradd", "--system", "--uid", strconv.Itoa(uid), "--user-group", "--create-home",
 		"--home-dir", home, "--shell", "/usr/sbin/nologin", "--comment", "GitHub Actions runner", name); err != nil {
 		return Account{}, fmt.Errorf("could not create user %s: %w", name, err)
 	}
@@ -44,13 +48,33 @@ func (h linuxHost) CreateUser(name, home string) (Account, error) {
 	return a, err
 }
 
+// unusedUID picks a system user ID. useradd starts at 999, which database images also use for their own user:
+// jobs would then share an ID with those containers and could signal their processes and read their files.
+func unusedUID(ctx context.Context) (int, error) {
+	for uid := 899; uid >= 500; uid-- {
+		id := strconv.Itoa(uid)
+		_, user := command(ctx, "/usr/bin/getent", "passwd", id)
+		_, group := command(ctx, "/usr/bin/getent", "group", id)
+		_, process := command(ctx, "/usr/bin/pgrep", "-u", id)
+		if user != nil && group != nil && process != nil { // each fails when it finds nothing
+			return uid, nil
+		}
+	}
+	return 0, errors.New("no user ID from 500 to 899 is free for the runner user")
+}
+
+// processesOf makes pgrep and pkill match a user's processes, but not those of containers whose user has the same ID.
+func processesOf(a Account) []string {
+	return []string{"-u", strconv.Itoa(a.UID), "--ns", strconv.Itoa(os.Getpid()), "--nslist", "pid"}
+}
+
 func (linuxHost) DeleteUser(a Account) error {
 	if !strings.HasPrefix(a.Home, Base+"/home/") {
 		return fmt.Errorf("refusing to delete %s: its home is not one the manager created", a.Name)
 	}
 	ctx := context.Background()
 	_, _ = command(ctx, "/usr/bin/loginctl", "terminate-user", a.Name) // leftover user services would block userdel
-	_, _ = command(ctx, "/usr/bin/pkill", "-KILL", "-u", fmt.Sprint(a.UID))
+	_, _ = command(ctx, "/usr/bin/pkill", append([]string{"-KILL"}, processesOf(a)...)...)
 	if _, err := command(ctx, "/usr/sbin/userdel", "--remove", a.Name); err != nil {
 		return err
 	}
@@ -448,8 +472,8 @@ func (linuxHost) DisableRootless(ctx context.Context, a Account, undo RootlessSt
 	// usermod refuses to change the ID ranges of a user who still has processes.
 	_, _ = command(ctx, "/usr/bin/loginctl", "terminate-user", a.Name)
 	for range 20 { // SIGKILL is not instant: wait until the user has no process left
-		_, _ = command(ctx, "/usr/bin/pkill", "-KILL", "-u", strconv.Itoa(a.UID))
-		if _, err := command(ctx, "/usr/bin/pgrep", "-u", strconv.Itoa(a.UID)); err != nil {
+		_, _ = command(ctx, "/usr/bin/pkill", append([]string{"-KILL"}, processesOf(a)...)...)
+		if _, err := command(ctx, "/usr/bin/pgrep", processesOf(a)...); err != nil {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -1056,10 +1080,10 @@ WorkingDirectory=%s
 KillMode=process
 KillSignal=SIGTERM
 TimeoutStopSec=5min
-%s%s
+%s%s%s
 [Install]
 WantedBy=multi-user.target
-`, r.Request.Name, deps, script, a.Name, dir, env, strings.Join(append(props, ""), "\n"))
+`, r.Request.Name, deps, script, a.Name, dir, env, limitLines(&r.Request), strings.Join(append(props, ""), "\n"))
 	name := ServiceName(r.Request.Name)
 	if err := os.WriteFile(unitPath(name), []byte(unit), 0o644); err != nil {
 		return err
@@ -1075,6 +1099,19 @@ WantedBy=multi-user.target
 	}
 	_, err = command(ctx, "/usr/bin/systemctl", "start", name)
 	return err
+}
+
+// limitLines are the unit's processor and memory limits. A job over the memory
+// limit is ended without taking the runner down with it.
+func limitLines(r *Request) string {
+	lines := ""
+	if r.CPUPercent != 0 {
+		lines += fmt.Sprintf("CPUQuota=%d%%\n", r.CPUPercent)
+	}
+	if r.MemoryMB != 0 {
+		lines += fmt.Sprintf("MemoryMax=%dM\nOOMPolicy=continue\n", r.MemoryMB)
+	}
+	return lines
 }
 
 func (linuxHost) RemoveService(name string) error {

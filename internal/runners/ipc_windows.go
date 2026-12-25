@@ -29,6 +29,7 @@ var pipeName = regexp.MustCompile(`^\\\\\.\\pipe\\ghrunner-helper-[0-9a-f]{32}$`
 // that only this account and elevated administrators can open, and only
 // after checking that the other end is the very process UAC started.
 func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResult, error) {
+	req.Wait, progress = req.Wait || Waits(ctx), followWait(ctx, progress)
 	req.Version = helperProtocol
 	if privileged() {
 		return Dispatch(ctx, NativeHost(), req, currentOwner(), progress), nil
@@ -61,6 +62,14 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 	}
 	conn := os.NewFile(uintptr(pipe), name)
 	defer conn.Close()
+	// This program may not end an elevated one, and ending it could leave a change
+	// half done: the event asks the helper to stop before its next step.
+	e, _ := windows.UTF16PtrFromString(cancelEvent(name))
+	cancelled, err := windows.CreateEvent(&sa, 1, 0, e)
+	if err != nil {
+		return HelperResult{}, err
+	}
+	defer windows.CloseHandle(cancelled)
 
 	args := HelperCommand(exe, name)[1:]
 	for i, a := range args {
@@ -117,12 +126,15 @@ func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResu
 		_ = windows.TerminateProcess(process, 1)
 		return HelperResult{}, errors.New("the helper connection did not come from the authorized process; nothing was changed")
 	}
-	stop := context.AfterFunc(ctx, func() { _ = windows.TerminateProcess(process, 1); _ = conn.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = windows.SetEvent(cancelled) })
 	defer stop()
 	result, err := exchange(conn, req, progress)
 	<-exited
 	return result, err
 }
+
+// cancelEvent names the event that goes with a helper pipe.
+func cancelEvent(pipe string) string { return `Local\` + strings.TrimPrefix(pipe, `\\.\pipe\`) }
 
 // Serve is the helper entry point. It runs elevated, connects to the
 // requester's pipe and acts for the account that created the pipe.
@@ -170,7 +182,13 @@ func Serve(ctx context.Context, name string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stop, err := watchRequester(server, cancel)
+	e, _ := windows.UTF16PtrFromString(cancelEvent(name))
+	cancelled, err := windows.OpenEvent(windows.SYNCHRONIZE, false, e)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(cancelled)
+	stop, err := watchRequester(server, cancel, cancelled)
 	if err != nil {
 		return err
 	}
@@ -182,11 +200,11 @@ func Serve(ctx context.Context, name string) error {
 }
 
 // watchRequester calls cancel when the process pid exits, so a requester that
-// quits cancels the operation. It watches the process, not the pipe: on the
+// quits cancels the operation, or when one of the events is set. It watches the process, not the pipe: on the
 // synchronous pipe handle a pending read would hold back every write, and the
 // reply could never be sent. stop ends the watch, waits for the watcher to
 // return and only then closes its handles; calling it again does nothing.
-func watchRequester(pid uint32, cancel context.CancelFunc) (stop func(), err error) {
+func watchRequester(pid uint32, cancel context.CancelFunc, events ...windows.Handle) (stop func(), err error) {
 	requester, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
 	if err != nil {
 		return nil, fmt.Errorf("watching the requesting process: %w", err)
@@ -199,7 +217,7 @@ func watchRequester(pid uint32, cancel context.CancelFunc) (stop func(), err err
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
-		if event, err := windows.WaitForMultipleObjects([]windows.Handle{requester, done}, false, windows.INFINITE); err != nil || event == windows.WAIT_OBJECT_0 {
+		if event, err := windows.WaitForMultipleObjects(append([]windows.Handle{requester, done}, events...), false, windows.INFINITE); err != nil || event != windows.WAIT_OBJECT_0+1 {
 			cancel()
 		}
 	}()

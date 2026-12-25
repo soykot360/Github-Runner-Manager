@@ -58,6 +58,25 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
       restart: 'Stop and start the service', enable: 'Start at boot; the service keeps its current running state',
       disable: 'Do not start at boot; the service keeps running until stopped', repair: 'Reapply user, folders, access and the service' }[String(action)] ?? String(action) },
   ],
+  PlanRunnerRename: ([name, to]) => [
+    { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
+    { title: 'GitHub', detail: `Registers ${to} and removes ${name} there. GitHub gives it a new runner ID; earlier jobs keep the old name` },
+    { title: 'User and access', detail: `ghr-${name} stays, with its folders, Docker access and tools` },
+  ],
+  RenameRunner: () => ({ steps: [] }),
+  PlanRunnerClean: ([name]) => [
+    { title: 'Running job', detail: 'None' },
+    { title: 'Deleted', detail: `Checkouts, downloaded actions and temporary files in /opt/github-runner-manager/work/${name}`, risk: 'Files a job left there on purpose are deleted too' },
+    { title: 'Kept', detail: `The tool cache in /opt/github-runner-manager/work/${name}/_tool, the registration and all settings` },
+  ],
+  CleanRunner: () => 'Freed 3.2 GiB',
+  PlanRunnerRegister: ([name]) => [
+    { title: 'Running job', detail: 'None' },
+    { title: 'Register', detail: `${name} registers again with https://github.com/octo/app; a runner GitHub still has under this name is replaced` },
+    { title: 'Kept', detail: 'Files, work folder, user, access and settings' },
+  ],
+  RegisterRunner: () => ({ steps: [] }),
+  Background: () => ({ notify: true, at_login: false }),
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {
     const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));
@@ -104,6 +123,14 @@ export const localRunners = [
   },
 ];
 
+// What the helper reports while a call made with WhenIdle waits, under the id that call was given.
+export const waitStep = (page: Page, id: unknown, status: 'running' | 'done') => page.evaluate(([runner, state]) =>
+  (window as unknown as { _wails: { dispatchWailsEvent: (event: unknown) => void } })._wails.dispatchWailsEvent({ name: 'runner:progress', data: { runner, step: { name: 'wait', status: state } } }), [id, status] as const);
+
+// A runner without a job, and one GitHub has deleted.
+export const idleRunner = { ...localRunners[0], service: { ...localRunners[0].service, busy: false } };
+export const droppedRunner = { ...idleRunner, github: undefined, problem: 'GitHub: GitHub has no runner named linux-build-01 at https://github.com/' + longRepository };
+
 type Overrides = Record<string, (args: unknown[]) => unknown>;
 
 export async function mockBackend(page: Page, overrides: Overrides = {}) {
@@ -114,6 +141,8 @@ export async function mockBackend(page: Page, overrides: Overrides = {}) {
     let args = body.args?.args ?? [];
     // A call for another computer carries the method and arguments it stands for.
     if (name === 'OnComputer' && !handlers.OnComputer) [, name, args] = args as [string, string, unknown[]];
+    // So does a call that first waits for a job.
+    if (name === 'WhenIdle' && !handlers.WhenIdle) [, name, args] = args as [string, string, unknown[]];
     const handler = handlers[name];
     if (!handler) return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
     try {

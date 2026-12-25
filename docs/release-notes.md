@@ -1,23 +1,48 @@
-## GitHub Runner Manager 0.1.1-beta.9
+## GitHub Runner Manager 0.1.1-beta.12
 
-This prerelease keeps the Desktop running until you quit it, and fits lists and
-windows of any size.
+**Important fix for Linux computers that also run containers.** In all earlier versions,
+removing a runner together with its user could kill database containers on the same
+computer: the user could get the same ID (often 999) as the user inside PostgreSQL,
+MariaDB or Redis images. Update before you remove a runner. `id -u ghr-NAME` shows a
+runner user's ID and `ps -u ID` what runs under it; if containers are listed, jobs of that
+runner share their ID, so remove the runner with this version and add it again. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
 
-- **Runs until you quit.** The app has an icon in the macOS menu bar, the Windows
-  notification area or the Linux top bar. Closing the window hides it; **Quit** in the
-  icon's menu ends the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **One copy.** On Windows and Linux, opening the app again shows the running
-  window. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Short rows.** Long errors, labels and names show two lines and **Show all**. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Any window size.** Tables use the whole width of large monitors, and the window can
-  be as small as 600 × 400. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Windows:** no console window opens beside the app any more. Closing it used to end
-  the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+**Also new since 0.1.1-beta.11:**
 
-Linux desktops that show no such icons, such as Fedora's GNOME without the
-AppIndicator extension, still quit the app when the window closes. After an update made
-outside the app, with APT or the CLI, quit the app from its icon and open it again; on
-Windows and Linux the app offers that restart itself.
+- **Results show by themselves.** After every action the section you are in refreshes and
+  shows the result, also when the action failed partway. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+- **Rename shows the current name,** so you can see and edit it. The field used to be
+  empty. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+
+Like 0.1.1-beta.11, this prerelease lets you rename runners, wait for a job instead of cancelling it, bring
+back a runner GitHub deleted, and hear about problems while the window is closed.
+
+- **Rename a runner.** Choose **Rename…** in its menu, or `ghrunner runner rename`. GitHub
+  can't rename a runner, so it is registered again; its files, user and access stay. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Wait for the job.** Restart, update, repair and other changes can start when the
+  running job finishes; you approve them now. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Notifications.** The app tells you when a runner stops or disk space runs low, also
+  with its window closed, and can start when you sign in. Not tested on Windows ARM64,
+  where the test machine shows no notifications. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Register again.** A runner GitHub deleted comes back with its files, user and
+  settings. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Clean work folder.** Free the disk space jobs left behind. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Proxy, variables and limits.** Give every job variables such as a proxy, and limit
+  the runner's processors and memory on Linux. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Force removal.** Removal can go on when a step fails, and lists what it left
+  behind. A runner with a damaged record can be removed too. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Removed means removed.** A runner whose work folder or user you kept says
+  **Removed**, and removing it again clears it from the list. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Numbered copies.** With several jobs at the same time, the runner itself becomes
+  `NAME-1`, next to `NAME-2`, `NAME-3` and so on. You can keep its name. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Force elsewhere.** Saving settings and lowering the number of jobs can cancel a
+  running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **CLI:** `runner scale`, `runner bulk remove`, `runner add --replace` and
+  `runner jit --force`; `runner register`, `runner clean`, `--wait`, `--env`, `--cpus` and
+  `--memory`. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
+Install this version on every computer you manage from the Desktop: different versions
+no longer work together, so that no setting is lost. **Computers → Update all…** does it.
 
 See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
 
@@ -36,7 +61,7 @@ download with the published SHA-256 checksums and `gh attestation verify`,
 then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
 Keep Gatekeeper and SmartScreen on. This is a prerelease.
 
-Compare: [v0.1.1-beta.8...v0.1.1-beta.9](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9).
+Compare: [v0.1.1-beta.9...v0.1.1-beta.12](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.12).
 
 ## GitHub Runner Manager 0.1.1-beta.8
 

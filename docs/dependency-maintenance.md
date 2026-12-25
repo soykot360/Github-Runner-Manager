@@ -37,7 +37,10 @@ one PR onto the current `production` tip and dispatches CI, CodeQL and Privacy
 so macOS runners do not contend. Once both `CI passed` and `CodeQL` succeed for
 the exact PR head and `production` itself is green, the workflow squash-merges
 the PR through the protected GitHub merge API, dispatches validation on the
-new `production` commit and deletes the merged branch. Major upgrades, new direct Go dependencies, unapproved
+new `production` commit and deletes the merged branch. Automatic merges wait while
+`docs/release-notes.md` names a version that is not published yet and while
+**Package release** runs, because a release publishes only from the tip it was
+built from. Major upgrades, new direct Go dependencies, unapproved
 licenses, and any unverified or out-of-policy changes stay open for maintainer
 review. Application releases follow the separate [release policy](release-policy.md).
 

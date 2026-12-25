@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, fixtures, legacyAccount, legacyRunner, localRunners, mockBackend, openView, viewports } from './fixtures';
+import { droppedRunner, expect, fixtures, idleRunner, legacyAccount, legacyRunner, localRunners, mockBackend, openView, test, viewports } from './fixtures';
 
 // Review screenshots of every screen and state, written to GALLERY_DIR. They are evidence for design
 // review, not baselines: nothing is compared. Run with GALLERY_DIR=/some/dir npx playwright test gallery.
@@ -48,6 +48,41 @@ const screens: Record<string, Screen> = {
   'runner-stop': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Stop…' }).click(); } },
   'runner-disable': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); await page.getByRole('tab', { name: 'Settings' }).click(); await page.getByRole('button', { name: 'Don’t start at boot…' }).click(); } },
   'remove-runner': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Remove…' }).click(); } },
+  'remove-runner-failed': { overrides: { RemoveRunner: () => { throw new Error('remove: folder access: setfacl failed'); } }, open: async (page) => {
+    await menu(page, 'Actions for shared-runner');
+    await page.getByRole('menuitem', { name: 'Remove…' }).click();
+    await page.getByRole('button', { name: 'Remove runner' }).click();
+    await expect(page.getByRole('button', { name: 'Force removal' })).toBeVisible();
+  } },
+  'runner-rename': { open: async (page) => {
+    await menu(page, 'Actions for shared-runner');
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    await page.getByLabel('New name').fill('web-build');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await expect(page.getByRole('button', { name: 'Rename runner' })).toBeEnabled();
+  } },
+  'runner-jobs': { overrides: { PlanRunnerScale: () => ({ add: [2, 3].map((n) => ({ ...localRunners[0].record.request, name: 'linux-build-01-' + n })), remove: [], rename: 'linux-build-01-1',
+    review: [{ title: 'Add', detail: 'linux-build-01-2, linux-build-01-3, with the settings of linux-build-01 and a work folder each' }, { title: 'Rename', detail: 'linux-build-01 becomes linux-build-01-1, registered again under that name' }] }) }, open: async (page) => {
+    await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('spinbutton', { name: 'Jobs at the same time' }).fill('3');
+    await page.getByRole('button', { name: 'Review change' }).click();
+    await expect(page.getByRole('button', { name: 'Add 2 runners' })).toBeVisible();
+  } },
+  'runner-wait': { open: async (page) => {
+    await menu(page, 'Actions for linux-build-01');
+    await page.getByRole('menuitem', { name: 'Restart…' }).click();
+    await expect(page.getByRole('button', { name: 'Restart service' })).toBeEnabled();
+  } },
+  'runner-clean': { overrides: { LocalRunners: () => [idleRunner] }, open: async (page) => {
+    await menu(page, 'Actions for linux-build-01');
+    await page.getByRole('menuitem', { name: 'Clean work folder…' }).click();
+    await expect(page.getByRole('button', { name: 'Delete job files' })).toBeEnabled();
+  } },
+  'runner-register': { overrides: { LocalRunners: () => [droppedRunner] }, open: async (page) => {
+    await page.getByRole('button', { name: 'Register again…' }).click();
+    await expect(page.getByRole('button', { name: 'Register again', exact: true })).toBeEnabled();
+  } },
   'add-runner-target': { open: async (page) => { await page.getByRole('button', { name: 'Add runner' }).first().click(); } },
   'add-runner-user': { open: async (page) => {
     await page.getByRole('button', { name: 'Add runner' }).first().click();
@@ -63,7 +98,7 @@ const screens: Record<string, Screen> = {
     await dialog.getByText('Paste a registration token from GitHub').click();
     await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
     await dialog.getByRole('button', { name: 'Next' }).click();
-    await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
+    await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
   } },
   'accounts': { open: accounts },
   'accounts-checked': { overrides: { VerifyAccount: ([id]) => { if (!String(id).endsWith('1')) throw new Error('GitHub API HTTP 401: credential is invalid, expired or revoked'); return { login: 'octo-operator', id: 1 }; } }, open: async (page) => {

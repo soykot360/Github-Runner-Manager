@@ -3,9 +3,9 @@ import {
   Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
-import { api } from './backend';
+import { api, jobAtRisk } from './backend';
 import type { LocalRunner, UpdateResult } from './backend';
-import { jobUnknown, summary, updateFor } from './Runners';
+import { summary, updateFor } from './Runners';
 import { Dialog, ErrorNotice, LongText, TextInput, message } from './ui';
 
 const key = 'grm.computers';
@@ -100,6 +100,11 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     }
     put({ loading: false });
   }
+  // An updated runner needs a few seconds to connect to GitHub again.
+  function readAfterChange(target: string) {
+    void read(target);
+    window.setTimeout(() => { if (reads.current.has(target)) void read(target); }, 10_000);
+  }
   // Read whenever the page is shown, because runners change on other pages, and when a computer is added.
   // The account tells which version a runner that updated itself has.
   useEffect(() => {
@@ -133,7 +138,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   }
   const offered = updating?.targets.flatMap(tasksFor) ?? [];
   const chosenTasks = offered.filter((task) => !updating?.skipped.includes(taskKey(task)));
-  const busyRunners = chosenTasks.flatMap((task) => task.kind === 'runners' ? outdatedRunners(infos.get(task.address)).filter((runner) => runner.service.busy || jobUnknown(runner))
+  const busyRunners = chosenTasks.flatMap((task) => task.kind === 'runners' ? outdatedRunners(infos.get(task.address)).filter((runner) => jobAtRisk(runner))
     .map((runner) => `${nameOf(task.address) || 'This computer'} · ${runner.record.request.name}`) : []).join(', ');
   const force = updating?.forced === busyRunners; // asked again when other runners are busy
   async function perform(task: Task, force: boolean) {
@@ -168,7 +173,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
       const done = await Promise.all(targets.map(async (target) => {
         const lines = [];
         for (const task of tasks.filter((item) => item.address === target)) lines.push(...await perform(task, force));
-        void read(target);
+        readAfterChange(target);
         return lines;
       }));
       setResults(done.flat());
@@ -201,7 +206,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     setMissing(undefined);
     void run(`${product === 'installed' ? 'Updating' : 'Installing'} GitHub Runner Manager on ${nameOf(target)}. This can take a few minutes…`, async () => {
       const version = await api.installOnComputer(target, product);
-      if (add) addToList(target, label); else void read(target);
+      if (add) addToList(target, label); else readAfterChange(target);
       setNotice(`${product === 'installed' ? 'Updated GitHub Runner Manager to' : 'Installed GitHub Runner Manager'} ${version} on ${label || nameOf(target)}${add ? ' and added it' : ''}.`);
     });
   }
@@ -254,7 +259,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
     setUpdate(undefined);
     void run(`Updating ${nameOf(target)}. This can take a few minutes…`, async () => {
       await api.installComputerUpdate(target, found.version ?? '', found.source_commit ?? '', found.artifact?.sha256 ?? '');
-      void read(target);
+      readAfterChange(target);
       setNotice(`${nameOf(target)} now runs GitHub Runner Manager ${found.version}.`);
     });
   }

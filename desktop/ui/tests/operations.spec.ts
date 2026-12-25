@@ -22,6 +22,27 @@ test('memory the system did not report is shown as not available, not as 0 bytes
   await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
 });
 
+test('health and the preflight on screen follow a change', async ({ page }) => {
+  let installed = false;
+  await mockBackend(page, {
+    HostHealth: () => installed ? { ...health, alerts: [] } : health,
+    Preflight: () => [{ name: 'Dependencies', ok: installed, detail: installed ? 'All present' : 'libicu is missing' }],
+    RunnerDependencies: () => installed ? [] : ['libicu'],
+    InstallRunnerDependencies: () => { installed = true; return 'Installed libicu.'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Health and backup');
+  await page.getByLabel('Repository or organization URL').fill('https://github.com/octo/demo');
+  await page.getByRole('button', { name: 'Run preflight' }).click();
+  await expect(page.getByText('libicu is missing')).toBeVisible();
+  await page.getByRole('button', { name: 'Check runner libraries' }).click();
+  await page.getByRole('button', { name: 'Install missing libraries…' }).click();
+  await page.getByRole('dialog', { name: 'Install runner libraries?' }).getByRole('button', { name: 'Install' }).click();
+  await expect(page.getByText('All present', { exact: true })).toBeVisible();
+  await expect(page.getByText('No alerts')).toBeVisible();
+  await expect(page.getByText('Installed libicu.')).toBeVisible();
+});
+
 test('runner state backup asks for a confirmed passphrase and restore shows each runner', async ({ page }) => {
   const calls: unknown[][] = [];
   await mockBackend(page, {
@@ -111,18 +132,21 @@ test('clone without an account asks for a one-time registration token and the CL
   expect([account, token]).toEqual(['', 'AAAATESTTOKEN']);
 });
 
-test('the number of jobs at the same time adds copies of a runner and removes them again', async ({ page }) => {
+test('the number of jobs at the same time adds numbered copies, renames the runner and removes the copies again', async ({ page }) => {
   const source = { ...localRunners[0], record: { ...localRunners[0].record, request: { ...localRunners[0].record.request, name: 'build' } } };
   const named = (name: string, change = {}) => ({ ...source, record: { ...source.record, registered: true, request: { ...source.record.request, name, ...change } } });
   // build-2 has other labels, so it is no copy; its name is still taken.
   let all = [source, named('build-2', { labels: ['other'] })];
   const removed: unknown[][] = [];
+  const renames: unknown[][] = [];
   let refuse = true;
   await mockBackend(page, {
     LocalRunners: () => all,
-    CloneRunnerRequest: ([, name]) => named(String(name)).record.request,
+    PlanRunnerScale: ([name, jobs]) => jobs === 3
+      ? { add: ['build-3', 'build-4'].map((copy) => named(copy).record.request), remove: [], rename: 'build-1', review: [{ title: 'Rename', detail: `${name} becomes build-1` }] }
+      : { add: [], remove: ['build-4', 'build-3'], review: [{ title: 'Remove', detail: 'build-4, build-3, from GitHub too' }] },
     AddRunner: ([request]) => { all = [...all, named((request as { name: string }).name)]; return { steps: [] }; },
-    PlanRunnerRemoval: ([name]) => [{ title: 'User', detail: `${name}’s user is deleted` }],
+    RenameRunner: (args) => { renames.push(args); all = all.map((item) => item.record.request.name === args[0] ? named(String(args[1])) : item); return { steps: [] }; },
     RemoveRunner: (args) => { if (refuse) { refuse = false; throw new Error('a job is running'); } removed.push(args); all = all.filter((item) => item.record.request.name !== args[0]); return { steps: [] }; },
   });
   await page.setViewportSize(viewports.minimum);
@@ -140,31 +164,37 @@ test('the number of jobs at the same time adds copies of a runner and removes th
   await review.click();
   const dialog = page.getByRole('dialog', { name: 'Up to 3 jobs at the same time' });
   await expect(dialog.getByText('Adds build-3, build-4.')).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: 'Rename build to build-1' })).toBeChecked();
   await axe(page, 'jobs at the same time');
   await dialog.getByRole('button', { name: 'Add 2 runners' }).click();
-  await expect(page.getByText('Takes up to 3 jobs at the same time.')).toBeVisible();
-  await expect(page.getByText('Copies: build-3, build-4.')).toBeVisible();
+  await expect(page.getByText('Takes up to 3 jobs at the same time. Renamed build to build-1.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'build-1' })).toBeVisible();
+  expect(renames).toEqual([['build', 'build-1', '0a1b2c3d-0000-4000-8000-000000000001', '', '', false]]);
 
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.getByText('Copies: build-3, build-4.')).toBeVisible();
   await jobs.fill('1');
   await review.click();
   await page.getByRole('button', { name: 'Remove 2 runners' }).click();
   await expect(page.getByText(/^Stopped at build-4; .*a job is running$/)).toBeVisible();
   expect(removed).toEqual([]);
   await review.click();
-  await expect(page.getByText('build-3’s user is deleted')).toBeVisible();
+  await page.getByText('Force: cancel running jobs and go on if a step fails').click();
   await page.getByRole('button', { name: 'Remove 2 runners' }).click();
   await expect(page.getByText('Takes one job at a time.', { exact: true })).toBeVisible();
-  expect(removed.map(([name, options]) => [name, (options as { force: boolean }).force])).toEqual([['build-4', false], ['build-3', false]]);
+  expect(removed.map(([name, options]) => [name, options])).toEqual(['build-4', 'build-3'].map((name) => [name, { unregister: true, delete_workspace: true, delete_user: true, force: true }]));
 });
 
-test('more jobs on a runner the chosen account can’t see ask for a registration token', async ({ page }) => {
+test('more jobs on a runner the chosen account can’t see ask for the tokens they need', async ({ page }) => {
   const added: unknown[][] = [];
+  const renames: unknown[][] = [];
   const base = localRunners[0];
   const source = { ...base, github: undefined, problem: 'GitHub: this account can\'t read the runners of octo/app; choose one with access to it: GitHub API HTTP 404: resource is missing or hidden from this credential' };
   await mockBackend(page, {
     LocalRunners: () => [source],
-    CloneRunnerRequest: ([, name]) => ({ ...base.record.request, name }),
+    PlanRunnerScale: () => ({ add: [{ ...base.record.request, name: 'linux-build-01-2' }], remove: [], rename: 'linux-build-01-1', review: [] }),
     AddRunner: (args) => { added.push(args); return { steps: [] }; },
+    RenameRunner: (args) => { renames.push(args); return { steps: [] }; },
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
@@ -172,10 +202,28 @@ test('more jobs on a runner the chosen account can’t see ask for a registratio
   await page.getByRole('spinbutton', { name: 'Jobs at the same time' }).fill('2');
   await page.getByRole('button', { name: 'Review change' }).click();
   const dialog = page.getByRole('dialog', { name: 'Up to 2 jobs at the same time' });
+  const apply = dialog.getByRole('button', { name: 'Add 1 runner' });
   await dialog.getByLabel('Registration token').fill('AAAATESTTOKEN');
-  await dialog.getByRole('button', { name: 'Add 1 runner' }).click();
+  await expect(apply).toBeDisabled(); // the rename also needs a removal token
+  await dialog.getByText('Rename linux-build-01 to linux-build-01-1').click();
+  await expect(dialog.getByLabel('Removal token')).toHaveCount(0);
+  await apply.click();
   await expect.poll(() => added.length).toBe(1);
   expect(added[0].slice(1)).toEqual(['', 'AAAATESTTOKEN']);
+  await expect(page.getByText('Takes up to 2 jobs at the same time.')).toBeVisible();
+  expect(renames).toEqual([]);
+});
+
+test('saving settings of a busy runner can be forced', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { ReconfigureRunner: (args) => { calls.push(args); return null; } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByText('Cancel a running job and save now').click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0][2]).toBe(true);
 });
 
 test('adopting a busy runner needs consent and sends the chosen user, profile and Docker', async ({ page }) => {

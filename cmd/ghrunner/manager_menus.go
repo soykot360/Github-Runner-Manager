@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,6 +195,8 @@ func (m *manager) runnerMenu(name string) error {
 		if r.Registered {
 			items = append(items, entry("Repair", "reinstall the service, reapply user, folders and access", "", func() error {
 				return m.apply("runner repair", []string{name}, change{canSkip: true})
+			}), entry("Register again", "when GitHub no longer has this runner", map[bool]string{true: onGitHub}[old], func() error {
+				return m.apply("runner register", []string{name}, m.withTokens(req, true, false, change{canSkip: true, ask: "Register " + name + " again?"}))
 			}))
 		} else {
 			why := ""
@@ -201,6 +206,9 @@ func (m *manager) runnerMenu(name string) error {
 			items = append(items, entry("Finish setup", "continue from the failed step with the same settings", why, func() error { return m.resume(req) }))
 		}
 		items = append(items,
+			entry("Clean work folder", "delete what jobs left there to free disk space", "", func() error {
+				return m.apply("runner clean", []string{name}, change{canSkip: true, ask: "Delete these files?"})
+			}),
 			entry("Logs", "service and runner diagnostics, secrets removed", "", func() error { return m.show("runner logs", name) }),
 			entry("Recent jobs", "", firstNonEmpty(onGitHub, notRepo), func() error { return m.show("runner jobs", req.Target.Name, name) }),
 			entry("Edit labels", "custom labels on GitHub", onGitHub, func() error {
@@ -220,8 +228,37 @@ func (m *manager) runnerMenu(name string) error {
 			entry("Roll back version", "to "+firstNonEmpty(r.PreviousVersion, "the version the last update replaced"), map[bool]string{true: "no earlier version is kept"}[r.PreviousVersion == ""], func() error {
 				return m.apply("runner rollback", []string{name}, change{canSkip: true})
 			}),
-			entry("Reconfigure", "labels, group, boot, Docker, outbound, extra folders", "", func() error { return m.reconfigure(req) }),
+			entry("Reconfigure", "labels, group, boot, Docker, outbound, folders, variables, limits", "", func() error { return m.reconfigure(req) }),
 			entry("Clone", "new runner with these settings", "", func() error { return m.clone(req) }),
+			entry("Rename", "here and on GitHub; it registers again", map[bool]string{true: onGitHub}[old], func() error {
+				to, err := m.required("New name (now "+name+")", "")
+				if err != nil {
+					return err
+				}
+				if err := m.apply("runner rename", []string{name, to}, m.withTokens(req, !req.JIT, r.Registered, change{canSkip: true, ask: "Rename " + name + " to " + to + "?",
+					anyway: "Rename it anyway? If GitHub keeps the old name, delete it there."})); err != nil {
+					return err
+				}
+				return m.leftFor(name)
+			}),
+			entry("Jobs at the same time", "adds or removes numbered copies of this runner", map[bool]string{true: "a just-in-time runner takes one job at a time"}[req.JIT], func() error {
+				jobs, err := m.required("How many jobs at the same time (1 to "+strconv.Itoa(runners.MaxJobs)+")", "")
+				if err != nil {
+					return err
+				}
+				n, convErr := strconv.Atoi(jobs)
+				if convErr != nil {
+					return errors.New("enter a number")
+				}
+				plan, err := runners.PlanScale(name, n)
+				if err != nil {
+					return err
+				}
+				if err := m.apply("runner scale", []string{name, jobs}, m.withTokens(req, len(plan.Add) > 0 || plan.Rename != "", len(plan.Remove) > 0 || plan.Rename != "", change{canSkip: true})); err != nil {
+					return err
+				}
+				return m.leftFor(name)
+			}),
 		)
 		if req.JIT {
 			items = append(items, entry("Serve just-in-time jobs", "registers a single-use runner per job; Ctrl-C stops", m.needAccount(), func() error {
@@ -229,20 +266,44 @@ func (m *manager) runnerMenu(name string) error {
 				if err != nil {
 					return err
 				}
-				return m.apply("runner jit", []string{name, "--jobs", jobs}, change{note: "It runs here until the jobs are done or you press Ctrl-C."})
+				return m.apply("runner jit", []string{name, "--jobs", jobs}, change{canSkip: true, note: "It runs here until the jobs are done or you press Ctrl-C."})
 			}))
 		}
 		items = append(items, entry("Remove from this computer", "local cleanup; optionally unregister on GitHub", "", func() error {
 			if err := m.remove(s); err != nil {
 				return err
 			}
-			if _, err := m.find(name); err != nil {
-				return errLeave // it is gone
-			}
-			return nil
+			return m.leftFor(name)
 		}))
 		return items, nil
 	})
+}
+
+// leftFor leaves the runner's menu when the runner no longer has that name.
+func (m *manager) leftFor(name string) error {
+	if _, err := m.find(name); err != nil {
+		return errLeave
+	}
+	return nil
+}
+
+// withTokens asks for the one-hour tokens a change needs when no account is chosen.
+func (m *manager) withTokens(r runners.Request, registration, removal bool, c change) change {
+	if m.account != "" || (!registration && !removal) {
+		return c
+	}
+	c.flags = []string{"--tokens-stdin"}
+	c.note = "Without an account, copy a removal token from " + r.Target.URL() + "/settings/actions/runners (Remove on the runner); you'll paste it after the review."
+	c.secret = "Removal token"
+	if registration {
+		c.note = "Without an account, copy a registration token from " + r.Target.SettingsURL() + "; you'll paste it after the review."
+		c.secret = "Registration token"
+	}
+	if registration && removal {
+		c.note = "Without an account, copy a registration token from " + r.Target.SettingsURL() + " and a removal token from " + r.Target.URL() + "/settings/actions/runners (Remove on the runner); you'll paste them after the review."
+		c.secret2 = "Removal token"
+	}
+	return c
 }
 
 func (m *manager) editLabels(scope, target, id string, current []string) error {
@@ -256,8 +317,13 @@ func (m *manager) editLabels(scope, target, id string, current []string) error {
 func (m *manager) remove(s runners.Status) error {
 	r := s.Record
 	name := r.Request.Name
+	if r.Request.Target == (runners.Target{}) {
+		fmt.Fprintln(m.out, "Its record is damaged, so only its service and files can be removed.")
+		return m.apply("runner remove", []string{name, "--force"}, change{ask: "Remove what is left of " + name + "?"})
+	}
 	unregister := false
-	c := change{canSkip: true, ask: "Remove " + name + " from this computer?"}
+	c := change{canSkip: true, ask: "Remove " + name + " from this computer?",
+		anyway: "Remove it anyway? Steps that fail are skipped and listed, and the runner is no longer managed here."}
 	if r.Registered && !legacy(r.Request.Target) {
 		var err error
 		if unregister, err = m.yesNo("Also remove it from GitHub (unregister)?", true); err != nil {
@@ -300,7 +366,8 @@ func (m *manager) remove(s runners.Status) error {
 // request collects add settings; flags turns them into runner add flags.
 type request struct {
 	url, name, labels, group, user, existing, profile, workspace, docker, outbound string
-	reads, writes                                                                  []string
+	reads, writes, env                                                             []string
+	cpus, memory                                                                   int // percent and MB
 	jit, ephemeral, noUpdate, noBoot, token                                        bool
 }
 
@@ -319,6 +386,15 @@ func (q request) flags() []string {
 	add("--profile", q.profile)
 	add("--workspace", q.workspace)
 	add("--outbound", q.outbound)
+	for _, v := range q.env {
+		f = append(f, "--env", v)
+	}
+	if q.cpus != 0 {
+		f = append(f, "--cpus", cpuText(q.cpus))
+	}
+	if q.memory != 0 {
+		f = append(f, "--memory", strconv.Itoa(q.memory))
+	}
 	for _, p := range q.reads {
 		f = append(f, "--read", p)
 	}
@@ -337,9 +413,21 @@ func (q request) flags() []string {
 	return f
 }
 
+func cpuText(percent int) string {
+	return strconv.FormatFloat(float64(percent)/100, 'f', -1, 64)
+}
+
+func envPairs(env map[string]string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
 func fromRequest(r runners.Request) request {
 	q := request{url: r.Target.URL(), name: r.Name, labels: strings.Join(r.Labels, ","), group: r.Group, profile: r.Profile,
-		workspace: r.Workspace, outbound: r.Outbound, jit: r.JIT, ephemeral: r.Ephemeral, noUpdate: r.DisableUpdate, noBoot: !r.StartAtBoot}
+		workspace: r.Workspace, outbound: r.Outbound, jit: r.JIT, ephemeral: r.Ephemeral, noUpdate: r.DisableUpdate, noBoot: !r.StartAtBoot, env: envPairs(r.Env), cpus: r.CPUPercent, memory: r.MemoryMB}
 	if r.CreateUser {
 		q.user = r.User
 	} else {
@@ -690,6 +778,41 @@ func (m *manager) reconfigure(r runners.Request) error {
 			args = append(args, "--no-folders")
 		}
 	}
+	fmt.Fprintf(m.out, "Variables for jobs now: %s\n", firstNonEmpty(strings.Join(envPairs(r.Env), "; "), "none"))
+	if edit, err = m.yesNo("Replace the variables?", false); err != nil {
+		return err
+	}
+	if edit {
+		var pairs []string
+		for {
+			pair, err := m.ask("NAME=VALUE, such as HTTPS_PROXY=http://proxy:3128 (empty: done)", "")
+			if err != nil {
+				return err
+			}
+			if pair == "" {
+				break
+			}
+			pairs = append(pairs, "--env", pair)
+		}
+		if len(pairs) == 0 {
+			pairs = []string{"--no-env"}
+		}
+		args = append(args, pairs...)
+	}
+	if runtime.GOOS == "linux" {
+		for _, limit := range []struct{ question, flag, current string }{
+			{"Most processors, such as 1.5 (0: no limit)", "--cpus", cpuText(r.CPUPercent)},
+			{"Most memory in MB (0: no limit)", "--memory", strconv.Itoa(r.MemoryMB)},
+		} {
+			value, err := m.ask(limit.question, limit.current)
+			if err != nil {
+				return err
+			}
+			if value != limit.current {
+				args = append(args, limit.flag, value)
+			}
+		}
+	}
 	if len(args) == 1 {
 		fmt.Fprintln(m.out, "Nothing to change.")
 		return nil
@@ -1020,7 +1143,7 @@ func (m *manager) operations() error {
 				return m.apply("runner deps", nil, change{note: "Installs the packages that provide: " + strings.Join(check.Missing, ", ") + " (apt-get, from this computer's package sources).",
 					ask: "Install them?"})
 			}},
-			{label: "Change several runners", detail: "start, stop, restart, boot, repair or update together", do: m.bulk},
+			{label: "Change several runners", detail: "start, stop, restart, boot, repair, update or remove together", do: m.bulk},
 			{label: "Toolchains", detail: "Node.js, Python, Go, Java, .NET for runners", do: m.toolchains},
 			{label: "Fleet file", detail: "export, plan and apply", do: m.fleet},
 			{label: "Workflow runs", detail: "list, dispatch, cancel, re-run", why: m.needAccount(), do: m.workflows},
@@ -1094,7 +1217,7 @@ func (m *manager) pickRunners() ([]string, error) {
 }
 
 func (m *manager) bulk() error {
-	actions := []string{"start", "stop", "restart", "enable", "disable", "repair", "update"}
+	actions := []string{"start", "stop", "restart", "enable", "disable", "repair", "update", "remove"}
 	i, err := m.pick("Action for several runners", actions)
 	if err != nil {
 		return err
@@ -1110,6 +1233,23 @@ func (m *manager) bulk() error {
 	args := append([]string{actions[i]}, names...)
 	if force {
 		args = append(args, "--force")
+	}
+	if actions[i] == "remove" {
+		for _, q := range []struct{ question, flag string }{
+			{"Also remove them from GitHub (needs an account)?", "--unregister"}, {"Also delete the work folders setup created?", "--delete-workspace"},
+			{"Also delete the users setup created?", "--delete-user"},
+		} {
+			if q.flag == "--unregister" && m.account == "" {
+				continue
+			}
+			ok, err := m.yesNo(q.question, false)
+			if err != nil {
+				return err
+			}
+			if ok {
+				args = append(args, q.flag)
+			}
+		}
 	}
 	return m.apply("runner bulk", args, change{note: "One authorization; each runner is checked and recorded on its own."})
 }

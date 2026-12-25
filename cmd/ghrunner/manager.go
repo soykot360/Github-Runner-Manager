@@ -391,25 +391,28 @@ func (m *manager) show(path string, rest ...string) error {
 }
 
 // flagsOf tells whether a command has --dry-run and --yes.
-func flagsOf(path string) (dry, yes bool) {
+func flagsOf(path string) (dry, yes, wait bool) {
 	c, _, err := command().Find(strings.Fields(path))
 	if err != nil {
-		return false, false
+		return false, false, false
 	}
-	return c.Flags().Lookup("dry-run") != nil, c.Flags().Lookup("yes") != nil
+	return c.Flags().Lookup("dry-run") != nil, c.Flags().Lookup("yes") != nil, c.Flags().Lookup("wait") != nil
 }
 
 type change struct {
-	note    string // shown after the review
-	ask     string // the question; default "Apply this change?"
-	secret  string // asked hidden after the person agrees, and passed on standard input (a --…-stdin flag)
-	canSkip bool   // a running job can be cancelled with --force
+	note    string   // shown after the review
+	ask     string   // the question; default "Apply this change?"
+	secret  string   // asked hidden after the person agrees, and passed on standard input (a --…-stdin flag)
+	canSkip bool     // a running job can be cancelled with --force
+	flags   []string // added after the review, for the run itself
+	secret2 string   // asked after secret and passed on the next line
+	anyway  string   // asked after a failure: what --force goes on without
 }
 
 // apply reviews a change, asks, and then runs it.
 func (m *manager) apply(path string, rest []string, c change) error {
 	args := m.args(path, rest...)
-	dry, yes := flagsOf(path)
+	dry, yes, wait := flagsOf(path)
 	busy := false
 	if dry {
 		var out bytes.Buffer
@@ -425,12 +428,12 @@ func (m *manager) apply(path string, rest []string, c change) error {
 		fmt.Fprintln(m.out, c.note)
 	}
 	if busy && c.canSkip {
-		ok, err := m.yesNo("A job is running. Cancel it and go ahead?", false)
-		if err != nil || !ok {
+		flag, err := m.jobChoice("A job is running, or may be.", wait)
+		if err != nil || flag == "" {
 			fmt.Fprintln(m.out, "Nothing was changed.")
 			return err
 		}
-		args = append(args, "--force")
+		args = append(args, flag)
 	}
 	question := c.ask
 	if question == "" {
@@ -444,6 +447,7 @@ func (m *manager) apply(path string, rest []string, c change) error {
 	if yes {
 		args = append(args, "--yes")
 	}
+	args = append(args, c.flags...)
 	forced := busy && c.canSkip
 	for {
 		stdin := m.stdin()
@@ -453,7 +457,15 @@ func (m *manager) apply(path string, rest []string, c change) error {
 				fmt.Fprintln(m.out, "Nothing was changed.")
 				return err
 			}
-			stdin = strings.NewReader(value + "\n")
+			second := ""
+			if c.secret2 != "" {
+				if second, err = m.secret(c.secret2); err != nil {
+					fmt.Fprintln(m.out, "Nothing was changed.")
+					return err
+				}
+				second += "\n"
+			}
+			stdin = strings.NewReader(value + "\n" + second)
 		}
 		fmt.Fprintln(m.out, "Working… (Ctrl-C stops after the current step)")
 		out, err := m.action(stdin, args)
@@ -463,17 +475,55 @@ func (m *manager) apply(path string, rest []string, c change) error {
 			return nil
 		}
 		// Some reviews can't see a running job (reconfigure, adopt, fleet apply); the command refuses, and asking here avoids a dead end.
-		if forced || !c.canSkip || !strings.Contains(err.Error(), "force") {
+		if forced || !c.canSkip {
 			return err
 		}
-		fmt.Fprintln(m.out, "Refused: "+err.Error())
-		ok, askErr := m.yesNo("Cancel the running job and go ahead?", false)
-		if askErr != nil || !ok {
-			fmt.Fprintln(m.out, "Nothing was changed.")
+		refused := strings.Contains(err.Error(), "force")
+		question := ""
+		switch {
+		case refused:
+			fmt.Fprintln(m.out, "Refused: "+err.Error())
+		case c.anyway != "":
+			m.problem(err)
+			question = c.anyway
+		default:
+			return err
+		}
+		flag := ""
+		var askErr error
+		if question == "" {
+			flag, askErr = m.jobChoice("A job is in the way.", wait)
+		} else if ok, err := m.yesNo(question, false); err != nil {
+			askErr = err
+		} else if ok {
+			flag = "--force"
+		}
+		if askErr != nil || flag == "" {
+			if refused {
+				fmt.Fprintln(m.out, "Nothing was changed.")
+			}
 			return askErr
 		}
-		args, forced = append(args, "--force"), true
+		args, forced = append(args, flag), true
 	}
+}
+
+// jobChoice asks what to do about a running job: "" leaves everything as it is.
+func (m *manager) jobChoice(what string, wait bool) (string, error) {
+	if wait {
+		ok, err := m.yesNo(what+" Wait until it finishes, then go ahead?", true)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return "--wait", nil
+		}
+	}
+	ok, err := m.yesNo(what+" Cancel the job and go ahead?", false)
+	if err != nil || !ok {
+		return "", err
+	}
+	return "--force", nil
 }
 
 func redactArgs(args []string) []string {

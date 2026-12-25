@@ -52,6 +52,8 @@ export type RunnerRequest = {
   target: RunnerTarget; name: string; labels?: string[]; group?: string; ephemeral?: boolean; disable_update?: boolean;
   user: string; create_user: boolean; workspace?: string; folders?: FolderGrant[]; docker?: boolean; start_at_boot: boolean;
   profile?: '' | 'restricted' | 'standard'; docker_rootful?: boolean; outbound?: '' | 'web'; jit?: boolean; adopt_from?: string;
+  env?: Record<string, string>; cpu_percent?: number; memory_mb?: number; // the limits need Linux
+  replace?: boolean; // take over the name from a runner GitHub already has; never saved
 };
 export type DockerInfo = {installed: boolean; mode: string; grant: string; supported: boolean; reason?: string; rootless: boolean; rootless_reason?: string};
 export type Isolation = {name: string; available: boolean; enforced: boolean; detail: string};
@@ -65,6 +67,7 @@ export type RunnerRecord = {
   grants?: {path: string; access: string; traverse?: string[]}[]; docker_group_added?: boolean;
   rootless?: {subids?: string; linger?: boolean}; controls?: Isolation[];
   registered: boolean; installed: boolean; runner_version?: string; previous_runner_version?: string; steps: SetupStep[]; updated: string;
+  left?: string[]; // what a forced removal could not undo
 };
 export type LocalRunner = {
   record: RunnerRecord;
@@ -73,6 +76,8 @@ export type LocalRunner = {
   problem?: string;
 };
 export type RemoveOptions = {unregister: boolean; delete_workspace: boolean; delete_user: boolean; force: boolean};
+// The copies to add or remove for a number of jobs at the same time, and the numbered name for the runner itself.
+export type RunnerScale = {add: RunnerRequest[]; remove: string[]; rename?: string; review: ReviewItem[]};
 export type Job = {id: number; name: string; status: string; conclusion?: string; workflow_name?: string; head_branch?: string; started_at?: string; completed_at?: string; html_url?: string};
 
 export type Check = {name: string; ok: boolean; detail: string};
@@ -80,6 +85,7 @@ export type Health = {
   time: string; memory: {total_bytes: number; available_bytes: number; unavailable?: string}; load_1m: number; cpus: number;
   disks: {path: string; free_bytes: number; total_bytes: number}[]; runners: LocalRunner[]; alerts: Check[];
 };
+export type Background = {notify: boolean; at_login: boolean};
 export type HelperResult = {error?: string; text?: string};
 export type RestoreReport = {format: string; restored: string[] | null; skipped?: Record<string, string>; access_policy: string};
 export type RunnerStateResult = {path: string; runners?: number; report?: RestoreReport};
@@ -98,25 +104,37 @@ export const onComputer = () => computer && ' on ' + computerName;
 export const authorizes = () => computer ? `Changes are made on ${computerName} as root or with sudo.` : 'You authorize as an administrator.';
 
 // While a change runs the computer can't be switched, so its result and progress stay on screen.
-const changes = new Set(['AddRunner', 'RemoveRunner', 'ReconfigureRunner', 'ControlRunner', 'RepairRunner', 'UpdateRunner', 'BulkRunners',
+const changes = new Set(['AddRunner', 'RemoveRunner', 'ReconfigureRunner', 'ControlRunner', 'RepairRunner', 'UpdateRunner', 'BulkRunners', 'RenameRunner', 'RegisterRunner', 'CleanRunner', 'WhenIdle',
   'InstallRunnerDependencies', 'RunnerState']);
 let changing = 0;
 const watchers = new Set<() => void>();
 export const watchChanges = (update: () => void) => { watchers.add(update); return () => { watchers.delete(update); }; };
 export const isChanging = () => changing > 0;
+// Told when a change finishes or fails, because one that fails may have changed something too.
+const finished = new Set<() => void>();
+export const watchFinished = (refresh: () => void) => { finished.add(refresh); return () => { finished.delete(refresh); }; };
+const announce = () => finished.forEach((refresh) => refresh());
 function count(step: number) { changing += step; watchers.forEach((update) => update()); }
 
 const on = (address: string, method: string, ...args: unknown[]) => {
   const call = address ? Call.ByName(service + '.OnComputer', address, method, args) : Call.ByName(service + '.' + method, ...args);
   if (changes.has(method)) {
     count(1);
-    const done = () => count(-1);
+    const done = () => { count(-1); announce(); };
     call.then(done, done);
   }
   return call;
 };
+const changeOnGitHub = (method: string, ...args: unknown[]) => {
+  const call = Call.ByName(service + '.' + method, ...args);
+  call.then(announce, announce);
+  return call;
+};
 // Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
 const host = (method: string, ...args: unknown[]) => on(computer, method, ...args);
+
+// With wait (an id from useWaiting), the change starts once the runner's job has finished; cancelling the call stops waiting.
+const change = (wait: string, method: string, ...args: unknown[]) => wait ? host('WhenIdle', wait, method, args) : host(method, ...args);
 
 export const api = {
   probeCredential: (token: string, scope: string, owner: string, repo: string) =>
@@ -175,12 +193,17 @@ export const api = {
   addRunner: (request: RunnerRequest, accountID: string, token: string) =>
     host('AddRunner', request, accountID, token) as NativeCall<RunnerRecord>,
   localRunners: (accountID: string) => host('LocalRunners', accountID) as Promise<LocalRunner[]>,
-  controlRunner: (name: string, action: string, force: boolean) => host('ControlRunner', name, action, force) as Promise<void>,
-  repairRunner: (name: string, force: boolean) => host('RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  controlRunner: (name: string, action: string, force: boolean, wait = '') => change(wait, 'ControlRunner', name, action, force) as NativeCall<void>,
+  repairRunner: (name: string, force: boolean, wait = '') => change(wait, 'RepairRunner', name, force) as NativeCall<RunnerRecord>,
+  // Deletes what jobs left in the work folder and says what that freed.
+  planRunnerClean: (name: string) => host('PlanRunnerClean', name) as Promise<ReviewItem[]>,
+  cleanRunner: (name: string, force: boolean, wait = '') => change(wait, 'CleanRunner', name, force) as NativeCall<string>,
+  planRunnerRegister: (name: string) => host('PlanRunnerRegister', name) as Promise<ReviewItem[]>,
+  registerRunner: (name: string, accountID: string, token: string, force: boolean) => host('RegisterRunner', name, accountID, token, force) as NativeCall<RunnerRecord>,
   // Describes start, stop, restart, enable, disable or repair before it runs; changes nothing.
   planRunnerControl: (name: string, action: string) => host('PlanRunnerControl', name, action) as Promise<ReviewItem[]>,
   planRunnerUpdate: (name: string, version: string, rollback: boolean) => host('PlanRunnerUpdate', name, version, rollback) as Promise<ReviewItem[]>,
-  updateRunner: (name: string, version: string, rollback: boolean, force: boolean) => host('UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
+  updateRunner: (name: string, version: string, rollback: boolean, force: boolean, wait = '') => change(wait, 'UpdateRunner', name, version, rollback, force) as NativeCall<RunnerRecord>,
   planRunnerRemoval: (name: string, options: RemoveOptions) => host('PlanRunnerRemoval', name, options) as Promise<ReviewItem[]>,
   removeRunner: (name: string, options: RemoveOptions, accountID: string, token: string) =>
     host('RemoveRunner', name, options, accountID, token) as NativeCall<RunnerRecord>,
@@ -188,19 +211,27 @@ export const api = {
   runnerDependencies: () => host('RunnerDependencies') as Promise<string[] | null>,
   installRunnerDependencies: () => host('InstallRunnerDependencies') as Promise<string>,
   setRunnerLabels: (accountID: string, scope: string, target: string, runnerID: string, labels: string[]) =>
-    Call.ByName(service + '.SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
+    changeOnGitHub('SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
   deleteRemoteRunner: (accountID: string, scope: string, target: string, runnerID: string) =>
-    Call.ByName(service + '.DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
+    changeOnGitHub('DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
   setRunnerGroup: (accountID: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
-    Call.ByName(service + '.SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
+    changeOnGitHub('SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
   runnerJobs: (accountID: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, repository, runner) as Promise<Job[]>,
-  reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean) =>
-    host('ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
+  reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean, wait = '') =>
+    change(wait, 'ReconfigureRunner', request, accountID, force) as NativeCall<RunnerRecord>,
+  planRunnerRename: (name: string, to: string) => host('PlanRunnerRename', name, to) as Promise<ReviewItem[]>,
+  // An account requests both tokens; without one they are pasted from GitHub.
+  renameRunner: (name: string, to: string, accountID: string, registration: string, removal: string, force: boolean) =>
+    host('RenameRunner', name, to, accountID, registration, removal, force) as NativeCall<RunnerRecord>,
+  planRunnerScale: (name: string, jobs: number) => host('PlanRunnerScale', name, jobs) as Promise<RunnerScale>,
   cloneRunnerRequest: (source: string, name: string) => host('CloneRunnerRequest', source, name) as Promise<RunnerRequest>,
   adoptRunnerRequest: (folder: string, accountID: string) => host('AdoptRunnerRequest', folder, accountID) as Promise<AdoptCandidate>,
-  bulkRunners: (action: string, names: string[], force: boolean, version: string) =>
-    host('BulkRunners', action, names, force, version) as Promise<HelperResult[]>,
+  bulkRunners: (action: string, names: string[], force: boolean, version: string, wait = '') =>
+    change(wait, 'BulkRunners', action, names, force, version) as NativeCall<HelperResult[]>,
+  // What the app on this computer does while its window is closed.
+  background: () => Call.ByName(service + '.Background') as Promise<Background>,
+  setBackground: (value: Background) => Call.ByName(service + '.SetBackground', value) as Promise<void>,
   hostHealth: (accountID: string) => host('HostHealth', accountID) as Promise<Health>,
   preflight: (url: string, workspace: string) => host('Preflight', url, workspace) as Promise<Check[]>,
 };
@@ -210,5 +241,21 @@ export const api = {
 export const legacyHost = (host?: string) => Boolean(host) && host !== 'github.com';
 export const legacyAccount = (account: Account) => legacyHost(account.host);
 export const legacyTarget = (target: RunnerTarget) => legacyHost(target.host) || target.scope === 'enterprise';
+// A runner whose saved record can't be read: only its name is known, so it can only be removed.
+export const damaged = (runner: LocalRunner) => !runner.record.request.target.host;
+// Removed, but still listed for the work folder or user it kept.
+export const removed = ({ record }: LocalRunner) => {
+  const steps = record.steps?.filter((step) => step.name.startsWith('remove: ')) ?? [];
+  return !record.installed && steps.length > 0 && steps.every((step) => step.status === 'done' || step.status === 'skipped');
+};
+// Whether an action now could cancel a job: one runs, or the app can't tell.
+export const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
+// GitHub answered that it doesn't have this runner any more. Matches FindRemote in internal/runners.
+export const droppedByGitHub = (runner: LocalRunner) => runner.record.registered && !runner.record.request.jit && /GitHub has no runner named/.test(runner.problem ?? '');
+export const jobAtRisk = (runner: LocalRunner) => runner.service.busy || jobUnknown(runner);
+// The app refused because a job started, or may have, after the list was read.
+export const needsForce = (error: string) => /or force it/.test(error);
+// The name a runner has after a rename that stopped once its files had moved.
+export const renamedTo = (error: string) => / is now named (\S+), but/.exec(error)?.[1];
 export const accountLabel = (account: Account) => account.display_name ? account.display_name + ' (' + account.login + ')' : account.login;
 export const migrationGuide = 'https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/migration.md';

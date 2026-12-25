@@ -4,10 +4,15 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
+	"log"
 	"runtime"
+	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
+	"github.com/soykot360/Github-Runner-Manager/internal/desktopbackend"
+	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -22,9 +27,12 @@ func show(window *application.WebviewWindow) {
 }
 
 // keepRunning puts the app in the menu bar or notification area: closing the
-// window only hides it, and Quit there (or Cmd+Q) ends the app.
-func keepRunning(app *application.App, window *application.WebviewWindow) {
+// window only hides it, and Quit there (or Cmd+Q) ends the app. The returned
+// function shows the runners' problems there.
+func keepRunning(app *application.App, window *application.WebviewWindow) func([]runners.Check) {
 	menu := app.NewMenu()
+	state := menu.Add(trayState(nil)).SetEnabled(false)
+	menu.AddSeparator()
 	menu.Add("Open GitHub Runner Manager").OnClick(func(*application.Context) { show(window) })
 	menu.AddSeparator()
 	menu.Add("Quit GitHub Runner Manager").OnClick(func(*application.Context) { app.Quit() })
@@ -43,6 +51,39 @@ func keepRunning(app *application.App, window *application.WebviewWindow) {
 		}
 		event.Cancel()
 		window.Hide()
+	})
+	shown := trayState(nil)
+	return func(problems []runners.Check) {
+		text := trayState(problems)
+		if text == shown {
+			return
+		}
+		shown = text
+		application.InvokeSync(func() { state.SetLabel(text) })
+		tray.SetTooltip("GitHub Runner Manager: " + text)
+	}
+}
+
+func trayState(problems []runners.Check) string {
+	switch len(problems) {
+	case 0:
+		return "No problems found"
+	case 1:
+		return problems[0].Name + ": " + problems[0].Detail
+	}
+	return fmt.Sprintf("%d problems; see Health and backup", len(problems))
+}
+
+// watchRunners checks this computer's runners every minute, also while the
+// window is hidden, and tells about new problems.
+func watchRunners(app *application.App, window *application.WebviewWindow, console *desktopbackend.Console, problems func([]runners.Check)) {
+	notify := newNotifier(app, window)
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go desktopbackend.Watch(app.Context(), console, time.Minute, problems, func(problem runners.Check) {
+			if err := notify(problem.Name, problem.Detail); err != nil {
+				log.Print("could not show a notification: ", err)
+			}
+		})
 	})
 }
 

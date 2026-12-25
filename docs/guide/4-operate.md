@@ -16,8 +16,8 @@ manage only the runners they set up, unless an administrator gives them a
 | **Service** | **Running**, **Running a job**, **Stopped** or **Not installed**, and whether it starts at boot |
 | **GitHub** | **Online**, **Busy** (running a job), **Offline** or **Not registered**, as GitHub reports it. Without a chosen account it says **Choose an account** |
 
-The list refreshes by itself, at least every 30 seconds with a few runners and
-less often with many; **Refresh** reads it at once.
+The list refreshes by itself: after every change, and otherwise at least every 30
+seconds with a few runners and less often with many. **Refresh** reads it at once.
 
 A runner whose setup did not finish says **Setup did not finish. Retry or
 remove it** under its name: choose **Finish setup…**, or remove it.
@@ -107,8 +107,11 @@ Each runner in **Runners** has one status, from its service and from GitHub:
 | **Stopped** | Takes no jobs | **Start…** |
 | **Not connected** | The service runs, but GitHub reports it offline | See [diagnostics](5-diagnostics.md) |
 | **Just in time** | Gets a new registration for each job | Serve jobs with `ghrunner runner jit NAME` |
+| **Not on GitHub** | GitHub no longer has it: it deletes a runner that stays offline for long, and an administrator can delete one | [**Register again…**](#register-again) |
 | **Service missing** | Registered, but its service is gone | **Repair…** |
 | **Not set up** | Setup did not finish | **Finish setup…**, or remove it |
+| **Removed** | Removed, but its work folder or user was kept | [Remove it again](7-remove.md#remove-a-runner) to delete them or clear the entry, or set it up again |
+| **Record damaged** | The app can't read what it saved about this runner | [Remove it](7-remove.md#when-removal-fails) and set it up again |
 | **Needs attention** | Something else is wrong; the reason is below the status | Follow the reason shown |
 
 ## Runner details
@@ -121,7 +124,7 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 | **Overview** | Target, service, GitHub status and ID, labels, runner version; under **Access and security** the runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
 | **Jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels and access](#change-settings-in-place), clone; **Maintenance**: start at boot, repair, runner version and the last setup step by step; removal |
+| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels, access, variables and limits](#change-settings-in-place), clone; **Maintenance**: start at boot, [rename](#rename-a-runner), [register again](#register-again), [clean work folder](#free-disk-space), repair, runner version and the last setup step by step; removal |
 
 ![Runner details: overview](images/runner-details.png)
 
@@ -149,13 +152,22 @@ Desktop: the button or the **Actions** menu in the runner's row, or the runner's
 Each Desktop action shows what it changes before it runs.
 
 **A running job is protected.** Stop, restart, repair, update and removal
-refuse while the runner is running a job, or when the app can't tell. Wait
-for the job, or confirm in the Desktop (or pass `--force` in the CLI) to
-cancel the job. `--dry-run` shows whether a job is running without changing
+refuse while the runner is running a job, or when the app can't tell. The
+Desktop then lets you choose:
+
+- **Wait until the job finishes, then go ahead** (`--wait`): you approve now, and
+  the change follows as soon as the runner is free. **Stop waiting** (Ctrl-C in
+  the CLI) leaves everything as it is.
+- **Cancel the running job and continue** (`--force`).
+
+Labels and the runner group change on GitHub at once, also when the rest of the settings waits.
+Removing, renaming and registering again can't wait, because their tokens
+expire after an hour. `--dry-run` shows whether a job is running without changing
 anything:
 
 ```sh
 ghrunner runner stop NAME --dry-run
+ghrunner runner restart NAME --wait
 ```
 
 ![Stop: what it changes, and the running job](images/runner-stop.png)
@@ -185,16 +197,80 @@ ghrunner runner reconfigure NAME --no-folders                # removes every ext
 ghrunner runner reconfigure NAME --outbound web              # only DNS, HTTP and HTTPS out
 ghrunner runner reconfigure NAME --start-at-boot=false
 ghrunner runner reconfigure NAME --group builders            # organization runners
+ghrunner runner reconfigure NAME --env HTTPS_PROXY=http://proxy:3128 --env NO_PROXY=localhost   # replaces the variables
+ghrunner runner reconfigure NAME --no-env                    # removes every variable
+ghrunner runner reconfigure NAME --cpus 2 --memory 4096      # Linux: at most 2 processors and 4 GiB; 0 is no limit
 ```
 
-Desktop: open the runner, then **Settings → Labels and access**.
+Desktop: open the runner, then **Settings → Labels and access**. Saving restarts
+the service, so while a job runs you choose whether to wait for it or cancel it.
+
+- **Variables** are given to every job. The runner itself also uses `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY`, so this is how a runner works behind a proxy; you
+  can set them when you add it, too. Every job can read them and they are saved in
+  plain text: put secrets in GitHub's secrets.
+- **Limits** are for the runner and its jobs together, on Linux. A job that needs
+  more memory is ended. Docker containers run outside the service and aren't limited.
 
 The runner user, work folder, profile and registration can't change in place.
 Make a new runner with them instead, then remove the old one:
 
 ```sh
-ghrunner runner clone NAME --name NAME-2 --yes
+ghrunner runner clone NAME --name NEW --yes
 ```
+
+## Rename a runner
+
+GitHub can't rename a runner, so the app registers it again under the new name
+and removes the old one. Its files, work folder, user, folder and Docker access and
+toolchains stay. GitHub gives it a new runner ID, and earlier jobs keep the old name.
+
+Desktop: **Rename…** in the runner's **Actions** menu, or on its page under
+**Settings → Maintenance**. Change the name, choose **Review**, then **Rename runner**.
+
+```sh
+ghrunner runner rename NAME NEW --dry-run
+ghrunner runner rename NAME NEW --yes
+```
+
+- The service restarts, so a running job is protected. **Force** (`--force`) cancels
+  it, and goes on if GitHub doesn't remove the old name.
+- Without a saved account you paste two one-hour tokens from GitHub: a registration
+  token and a removal token.
+- The runner's user keeps its name, for example `ghr-NAME`.
+- Workflows choose runners by label, so they don't notice a new name.
+
+## Register again
+
+GitHub deletes a runner that has been offline for long, and an administrator can
+delete one there. The runner then says **Not on GitHub**. Registering it again
+keeps its name, files, work folder, user, access and settings. If GitHub refuses, for
+example because of a mistyped token, the runner stays as it was.
+
+Desktop: **Register again…** in the list or on the runner's page. Without an account you
+paste a registration token.
+
+```sh
+ghrunner runner register NAME --dry-run
+ghrunner runner register NAME --yes
+```
+
+## Free disk space
+
+Jobs leave checkouts, downloaded actions and temporary files in the work folder.
+Cleaning deletes them and keeps the tool cache, the registration and all settings;
+the next job makes a fresh checkout. The service stops meanwhile.
+
+Desktop: **Clean work folder…** in the runner's **Actions** menu, or under **More** for
+several runners.
+
+```sh
+ghrunner runner clean NAME --dry-run     # what it deletes and keeps
+ghrunner runner clean NAME --yes --wait  # after the running job
+```
+
+A work folder that existed before setup, or that another runner uses too, is never cleaned;
+on Windows only the default work folder is.
 
 ## Run several jobs at the same time
 
@@ -203,24 +279,27 @@ runners with the same labels; GitHub gives each waiting job to a free one.
 
 Desktop: open the runner, then **Settings → Jobs at the same time**. Enter a
 number from 1 to 16 and choose **Review change**. The app adds copies named
-`NAME-2`, `NAME-3` and so on, each with its own work folder. A lower number
-removes the highest-numbered copies, with their work folders and dedicated
-users, and unregisters them; a copy that is running a job is not removed.
+`NAME-2`, `NAME-3` and so on, each with its own work folder, and
+[renames](#rename-a-runner) the runner itself to `NAME-1`. Clear that choice to
+keep its name. A lower number removes the highest-numbered copies, with their work
+folders and dedicated users, and unregisters them. A copy that is running a job is not
+removed unless you choose **Force**, which cancels the job and goes on if a step fails.
 
 - If you gave the runner's user a name of your own, or chose an existing user,
   the copies run as that same user and can read each other's files. A user the
   app named after the runner is not shared: each copy gets its own.
 - The copies share the computer's processor, memory and disk, so raise the
   number in small steps.
-- Without a saved account, adding asks for one registration token; removing
-  needs an account.
+- Without a saved account, adding asks for a registration token, removing for a
+  removal token, and renaming for both.
 - Copies are found by their name, target, group and labels. Later changes to
   the first runner don't reach them, so change several runners one by one.
 - Your computer may ask for administrator approval for each runner.
 
 ```sh
-ghrunner runner clone NAME --name NAME-2 --yes   # one more job at a time
-ghrunner runner remove NAME-2 --dry-run          # review before removing it again
+ghrunner runner scale NAME 4 --dry-run   # NAME-1 to NAME-4: what it adds and renames
+ghrunner runner scale NAME 4 --yes       # --keep-name leaves NAME as it is
+ghrunner runner scale NAME-1 2 --yes     # removes NAME-4 and NAME-3
 ```
 
 ## Change the runner version
@@ -266,15 +345,16 @@ Desktop: **Repair…** in the runner's menu.
 
 ```sh
 ghrunner runner bulk restart --all --dry-run
-ghrunner runner bulk restart --all              # start, stop, restart, enable, disable, repair or update
+ghrunner runner bulk restart --all              # start, stop, restart, enable, disable, repair, update, clean or remove
 ghrunner runner bulk update build-01 build-02 --version latest
 ```
 
 One administrator approval covers them all; each runner is changed and
 recorded on its own, and one failure does not stop the others. Desktop:
 select the runners in **Runners**, then choose **Start…**, **Stop…**, **Restart…** or
-**Update runner…** above the list. **More** has start at boot, repair, labels and
-**Remove…**. **Runners on GitHub** has labels and **Delete on GitHub…** for several
-runners. A running job is only cancelled when you choose that in the dialog.
+**Update runner…** above the list. **More** has start at boot, repair, clean work folder, labels
+and **Remove…**. **Runners on GitHub** has labels and **Delete on GitHub…** for several
+runners. A running job is only cancelled when you choose that in the
+dialog; you can also wait for the jobs, one runner after the other.
 
 Next: [health check and diagnostics](5-diagnostics.md).

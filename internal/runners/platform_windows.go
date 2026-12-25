@@ -134,6 +134,14 @@ func ownedByAdminOr(path string, _ fs.FileInfo, owner *user.User) bool {
 // giveTo lets the runner user change a folder the manager made, and only them.
 func giveTo(path string, a Account) error { return protectFolder(path, a.SID, maskModify) }
 
+func openPlain(path string) (*os.File, error) { return os.Open(path) }
+
+func linked(fs.FileInfo) bool { return false } // Windows lets nobody link to a file they can't write
+
+func ownFolder(fs.FileInfo, Account) bool { return true } // only folders below the app's own are cleaned
+
+func giveFile(f *os.File, a Account) error { return giveTo(f.Name(), a) }
+
 // handOverTree gives a staged runner to its user; children inherit the change.
 func handOverTree(root string, a Account) error { return giveTo(root, a) }
 

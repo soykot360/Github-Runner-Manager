@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os/user"
 	"path/filepath"
@@ -135,7 +136,7 @@ func Add(ctx context.Context, req Request, token TokenSource, progress Progress)
 		return nil, err
 	}
 	secret := ""
-	if rec, err := LoadRecord(req.Name); req.Adopt == "" && !req.JIT && (err != nil || !rec.Registered) {
+	if rec, err := LoadRecord(req.Name); req.Adopt == "" && !req.JIT && (err != nil || !rec.HasRegistration()) {
 		var err error
 		if secret, err = token(ctx); err != nil {
 			return nil, err
@@ -149,10 +150,10 @@ func Add(ctx context.Context, req Request, token TokenSource, progress Progress)
 // also removes it from GitHub, fetching a removal token only then.
 func Uninstall(ctx context.Context, name string, opts RemoveOptions, token TokenSource, progress Progress) (*Record, error) {
 	rec, err := LoadRecord(name)
-	if err != nil {
+	if err != nil && (!opts.Force || errors.Is(err, fs.ErrNotExist)) {
 		return nil, err
 	}
-	if opts.Unregister && rec.Registered {
+	if err == nil && opts.Unregister && rec.Registered {
 		if err := rec.Request.Target.Supported(); err != nil {
 			return nil, fmt.Errorf("%w; remove it from this computer without unregistering, then delete it on that host's runner settings page", err)
 		}
@@ -160,7 +161,10 @@ func Uninstall(ctx context.Context, name string, opts RemoveOptions, token Token
 			return nil, errors.New("unregistering needs a removal token or a connected account")
 		}
 		if opts.Token, err = token(ctx); err != nil {
-			return nil, err
+			if !opts.Force || ctx.Err() != nil {
+				return nil, err
+			}
+			note(progress, "remove: unregister", "No removal token: "+err.Error())
 		}
 	}
 	res, err := Call(ctx, HelperRequest{Op: "remove", Name: name, Remove: &opts}, progress)
@@ -254,12 +258,43 @@ func Inventory() ([]Status, error) {
 		if !rec.Complete() {
 			st.Problem = "Setup did not finish. Retry or remove it"
 		}
+		if rec.removal() == removalDone {
+			st.Problem = "Removed; kept its " + strings.Join(rec.keptBySetup(), " and ") + ". Remove it again to delete that or to clear this entry, or set it up again"
+		}
 		if err := rec.Request.Target.Supported(); err != nil {
 			st.Problem = strings.TrimSpace(st.Problem + " " + err.Error())
 		}
 		out = append(out, st)
 	}
 	return out, nil
+}
+
+// DeleteLeftOver deletes on GitHub a runner that a forced removal could not
+// unregister. rec is what the removal returned.
+func DeleteLeftOver(ctx context.Context, c *githubapi.Client, rec *Record) error {
+	t := rec.Request.Target
+	found, err := FindRemote(ctx, c, t, rec.Request.Name)
+	if err == nil {
+		err = rec.isRemote(found)
+	}
+	if err == nil {
+		err = c.DeleteRunner(ctx, t.Scope, t.Name, strconv.FormatInt(found.ID, 10))
+	}
+	if err != nil {
+		return err
+	}
+	rec.Registered = false
+	rec.Left = slices.DeleteFunc(rec.Left, func(s string) bool { return strings.HasPrefix(s, "unregister: ") })
+	return nil
+}
+
+// isRemote tells whether found is this runner and not one of another computer
+// that has taken over the name since.
+func (r *Record) isRemote(found *githubapi.Runner) error {
+	if r.RemoteID == 0 || found.ID != r.RemoteID {
+		return errors.New("the runner called " + r.Request.Name + " there could not be confirmed as this one; delete it on GitHub if it is")
+	}
+	return nil
 }
 
 // FindRemote looks up a runner by name at its GitHub target.
@@ -311,14 +346,27 @@ func jobState(h Host, rec *Record) ReviewItem {
 func PlanRemoval(name string, opts RemoveOptions) ([]ReviewItem, error) {
 	rec, err := LoadRecord(name)
 	if err != nil {
+		if opts.Force && !errors.Is(err, fs.ErrNotExist) {
+			return []ReviewItem{
+				{Title: "Service", Detail: "Stop and uninstall " + ServiceName(name), Risk: "A running job is cancelled"},
+				{Title: "Runner files", Detail: "Delete " + InstallDir(name)},
+				{Title: "Everything else", Detail: "Its record is damaged, so its user, work folder, folder access and GitHub registration are unknown and stay"},
+			}, nil
+		}
 		return nil, err
 	}
 	h := NativeHost()
 	others, err := peers(rec)
-	if err != nil {
+	if err != nil && !opts.Force {
 		return nil, err
 	}
 	items := []ReviewItem{jobState(h, rec), {Title: "Service", Detail: "Stop and uninstall " + ServiceName(name)}}
+	if rec.removal() == removalDone {
+		items = append(items, ReviewItem{Title: "Already removed", Detail: "This clears its entry here. What you keep now is yours to delete later"})
+	}
+	if opts.Force {
+		items = append(items, ReviewItem{Title: "Forced", Detail: "Goes on when a step fails, lists what it could not undo and stops managing the runner", Risk: "A running job is cancelled"})
+	}
 	switch {
 	case !rec.Registered:
 		items = append(items, ReviewItem{Title: "GitHub", Detail: "Not registered"})
@@ -438,7 +486,7 @@ func CheckReconfigure(want Request) (*Record, error) {
 		return nil, err
 	}
 	if !reflect.DeepEqual(withMutable(want, rec.Request), rec.Request) {
-		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels, group, variables and limits change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
 	return rec, errors.Join(want.Validate(), rec.Request.Target.Supported())
 }
@@ -494,7 +542,7 @@ func moveToGroup(ctx context.Context, c *githubapi.Client, t Target, group strin
 // SuperviseJIT runs a JIT runner for jobs jobs (0: until cancelled). The
 // account token goes to the helper over its private connection and stays in
 // its memory; an App installation token lasts an hour.
-func SuperviseJIT(ctx context.Context, name string, token TokenSource, jobs int, progress Progress) (*Record, error) {
+func SuperviseJIT(ctx context.Context, name string, token TokenSource, jobs int, force bool, progress Progress) (*Record, error) {
 	rec, err := LoadRecord(name)
 	if err != nil {
 		return nil, err
@@ -506,7 +554,7 @@ func SuperviseJIT(ctx context.Context, name string, token TokenSource, jobs int,
 	if err != nil {
 		return nil, err
 	}
-	return result(Call(ctx, HelperRequest{Op: "jit", Name: name, Token: secret, Lines: jobs}, progress))
+	return result(Call(ctx, HelperRequest{Op: "jit", Name: name, Token: secret, Lines: jobs, Force: force}, progress))
 }
 
 // ChangeToolchain asks the helper to change toolchains; without runners it
@@ -537,8 +585,8 @@ func Batch(ctx context.Context, reqs []HelperRequest, progress Progress) ([]Help
 }
 
 // BulkRequests builds one helper operation per runner for a bulk action:
-// start, stop, restart, enable, disable, repair or update.
-func BulkRequests(action string, names []string, force bool, version string) ([]HelperRequest, error) {
+// start, stop, restart, enable, disable, repair, update, clean or remove.
+func BulkRequests(action string, names []string, force bool, version string, remove RemoveOptions) ([]HelperRequest, error) {
 	var reqs []HelperRequest
 	for _, n := range names {
 		switch action {
@@ -548,8 +596,13 @@ func BulkRequests(action string, names []string, force bool, version string) ([]
 			reqs = append(reqs, HelperRequest{Op: "repair", Name: n, Force: force})
 		case "update":
 			reqs = append(reqs, HelperRequest{Op: "update", Name: n, Runner: version, Force: force})
+		case "clean":
+			reqs = append(reqs, HelperRequest{Op: "clean", Name: n, Force: force})
+		case "remove":
+			opts := remove // each gets a token of its own
+			reqs = append(reqs, HelperRequest{Op: "remove", Name: n, Remove: &opts})
 		default:
-			return nil, errors.New("the action is start, stop, restart, enable, disable, repair or update")
+			return nil, errors.New("the action is start, stop, restart, enable, disable, repair, update, clean or remove")
 		}
 	}
 	return reqs, nil

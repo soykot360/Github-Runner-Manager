@@ -130,6 +130,12 @@ test('labels and removal work on several runners at once, and every runner repor
   await expect(results).toContainText('hiddenDone'); // the failure before it didn't stop it
   await expect(results).toContainText('a job is running');
   expect(calls[0]).toEqual(['one', { unregister: true, delete_workspace: false, delete_user: false, force: false }, account, '']);
+  // What failed can be forced, on its own and once.
+  await axe(page, 'bulk removal results');
+  await remove.getByRole('button', { name: 'Force the 1 that failed' }).click();
+  await expect(remove.getByRole('button', { name: 'Done' })).toBeEnabled();
+  expect(calls).toHaveLength(4);
+  expect(calls[3].slice(0, 2)).toEqual(['two', { unregister: true, delete_workspace: false, delete_user: false, force: true }]);
   await remove.getByRole('button', { name: 'Done' }).click();
 
   // Cancelling running jobs is a choice of its own.
@@ -158,7 +164,10 @@ test('logs and start at boot open from the list', async ({ page }) => {
 
 test('runners are deleted on GitHub together, after review', async ({ page }) => {
   const calls: unknown[][] = [];
-  await mockBackend(page, { DeleteRemoteRunner: (args) => { calls.push(args); return null; } });
+  await mockBackend(page, {
+    DeleteRemoteRunner: (args) => { calls.push(args); return null; },
+    Inventory: (args) => (fixtures.Inventory(args) as { id: number }[]).filter((item) => args[1] !== 'runners' || !calls.some((call) => call[3] === String(item.id))),
+  });
   await page.goto('/');
   await openView(page, 'Runners on GitHub');
   await page.getByRole('combobox', { name: 'Repository' }).fill('lifecycle');
@@ -181,6 +190,10 @@ test('runners are deleted on GitHub together, after review', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Delete runners' }).click();
   await expect(dialog.getByRole('status', { name: 'Results' })).toContainText('runner-3Done');
   expect(calls.map((args) => args[3])).toEqual(['101', '103']);
+  await expect(page.getByText('22 runners ·')).toBeVisible(); // the list shows it before the dialog is closed
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: 'runner-1', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'runner-2', exact: true })).toBeVisible();
 });
 
 test('a job that starts while the bulk dialog is open is named and needs consent again', async ({ page }) => {
@@ -194,7 +207,7 @@ test('a job that starts while the bulk dialog is open is named and needs consent
   await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
   await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'Stop…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Stop: 2 runners' });
-  const consent = dialog.getByRole('checkbox', { name: /Cancel any running job/ });
+  const consent = dialog.getByRole('radio', { name: /Cancel any running job/ });
   await expect(dialog.getByText('build-a: running a job')).toBeVisible();
   await consent.check({ force: true });
   both = true;
@@ -235,6 +248,26 @@ test('runner state refreshes by itself, and a failed refresh keeps the last list
   await expect(page.getByRole('button', { name: 'linux-build-01', exact: true })).toBeVisible();
 });
 
+test('the list shows the result of a change by itself, also when the change fails or takes effect later', async ({ page }) => {
+  let reads = -1; // since the change
+  await mockBackend(page, {
+    ControlRunner: () => { reads = 0; throw new Error('the service manager gave no answer'); },
+    LocalRunners: () => reads >= 0 && ++reads > 1 ? localRunners.map((runner) => ({ ...runner, service: { ...runner.service, running: false, busy: false } })) : localRunners,
+  });
+  await page.goto('/');
+  await openView(page, 'Runners');
+  const row = page.locator('tr', { hasText: 'linux-build-01' });
+  await expect(row).toContainText('Running a job');
+  await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Stop…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stop linux-build-01' });
+  await dialog.getByText('Cancel the running job and continue').click();
+  await dialog.getByRole('button', { name: 'Stop service' }).click();
+  await expect(dialog.getByText('the service manager gave no answer')).toBeVisible();
+  await expect(row).toContainText('Stopped', { timeout: 10_000 });
+  await expect(dialog.getByText('the service manager gave no answer')).toBeVisible(); // the message stays
+});
+
 test('stopping a busy runner shows what it changes and needs consent to cancel the job', async ({ page }) => {
   const calls: unknown[][] = [];
   await mockBackend(page, { ControlRunner: (args) => { calls.push(args); return null; } });
@@ -246,7 +279,7 @@ test('stopping a busy runner shows what it changes and needs consent to cancel t
   await expect(dialog.getByText('Stop the service now; start-at-boot stays as it is')).toBeVisible();
   await expect(dialog.getByText('A job is running', { exact: true })).toBeVisible();
   const stop = dialog.getByRole('button', { name: 'Stop service' });
-  await expect(stop).toBeDisabled();
+  await expect(dialog.getByRole('radio', { name: 'Wait until the job finishes, then go ahead' })).toBeChecked(); // never cancels by itself
   expect(calls).toEqual([]);
   await dialog.getByText('Cancel the running job and continue').click();
   await axe(page, 'stop dialog');
@@ -355,7 +388,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(dialog.getByText('A new dedicated user (recommended)')).toBeVisible();
     await axe(page, 'user options');
     await dialog.getByRole('button', { name: 'Save options' }).click();
-    await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
+    await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
     await dialog.getByRole('button', { name: 'Add folder' }).click();
     await expect(dialog.getByLabel('Folder 1')).toBeVisible();
     await axe(page, 'access options');
@@ -481,7 +514,7 @@ test('repairing a busy runner asks first', async ({ page }) => {
   await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Repair…' }).click();
   const confirm = page.getByRole('dialog', { name: 'Repair linux-build-01' });
-  await expect(confirm.getByText(/Repair now cancels a running job/)).toBeVisible();
+  await expect(confirm.getByText(/Going ahead now cancels a running job/)).toBeVisible();
   expect(calls).toEqual([]);
   await confirm.getByText('Cancel the running job and continue').click();
   await confirm.getByRole('button', { name: 'Repair runner' }).click();
@@ -517,7 +550,7 @@ test('a new runner defaults to the restricted profile without rootful Docker', a
   await folder.fill('');
   await expect(folder).toBeVisible();
   await dialog.getByRole('button', { name: 'Save options' }).click();
-  await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
+  await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
   const docker = dialog.getByLabel('Docker for jobs');
   await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
   await docker.selectOption('rootless');
@@ -559,6 +592,137 @@ test('removing with a pasted removal token can be finished with Done', async ({ 
   expect(removals[0][3]).toBe('AAAAABBBBBCCCCCDDDDDEEEEEFFFF');
 });
 
+test('a failed removal has no accessibility violations', async ({ page }) => {
+  await mockBackend(page, { RemoveRunner: () => { throw new Error('remove: folder access: setfacl failed'); } });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  await page.getByRole('button', { name: 'Remove runner' }).click();
+  await expect(page.getByRole('button', { name: 'Force removal' })).toBeVisible();
+  await axe(page, 'failed removal');
+});
+
+test('a removal that fails can be forced and says what it left behind', async ({ page }) => {
+  const removals: unknown[][] = [];
+  await mockBackend(page, { RemoveRunner: (args) => {
+    removals.push(args);
+    if (!(args[1] as { force: boolean }).force) throw new Error('remove: folder access: setfacl failed');
+    return { steps: [], left: ['folder access: setfacl failed'] };
+  } });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove shared-runner' });
+  await expect(dialog.getByRole('checkbox', { name: 'Force: cancel a running job and go on if a step fails' })).not.toBeChecked();
+  await dialog.getByRole('button', { name: 'Remove runner' }).click();
+  await expect(dialog.getByText('remove: folder access: setfacl failed')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Force removal' }).click();
+  // The pressed button is gone. No axe scan before this: it closes a page of its own, after which WebKit twice focused Close in CI.
+  await expect.poll(() => dialog.evaluate((element) => element === document.activeElement)).toBe(true);
+  await expect(dialog.getByText('Left behind')).toBeVisible();
+  await expect(dialog.getByText('folder access: setfacl failed')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  expect(removals.map((args) => (args[1] as { force: boolean }).force)).toEqual([false, true]);
+});
+
+test('a removed runner that kept its work folder says so and can be cleared', async ({ page }) => {
+  const kept = 'Removed; kept its work folder /work/linux-build-01. Remove it again to delete that or to clear this entry, or set it up again';
+  await mockBackend(page, { LocalRunners: () => [{ ...localRunners[0], github: undefined, problem: kept, service: { installed: false, running: false, start_at_boot: false, busy: false },
+    record: { ...localRunners[0].record, registered: false, installed: false, steps: [{ name: 'remove: runner files', status: 'done' }, { name: 'remove: workspace', status: 'skipped' }] } }] });
+  await page.goto('/');
+  const row = page.getByRole('row', { name: /linux-build-01/ });
+  await expect(row.getByText('Removed', { exact: true })).toBeVisible();
+  await expect(row.getByText(/kept its work folder/)).toBeVisible();
+  await expect(row.getByText('Not set up')).toHaveCount(0);
+});
+
+test('a runner with a damaged record can only be removed', async ({ page }) => {
+  const removals: unknown[][] = [];
+  const broken = { record: { request: { target: { host: '', scope: '', name: '' }, name: 'broken', user: '', create_user: false, start_at_boot: false }, owner_uid: 0, user_created: false,
+    workspace_created: false, registered: false, installed: false, steps: null, updated: '0001-01-01T00:00:00Z' }, service: { installed: false, running: false, start_at_boot: false, busy: false },
+  problem: 'runner dependencies unknown: the journal of broken cannot be read' };
+  await mockBackend(page, { LocalRunners: () => [...localRunners, broken], RemoveRunner: (args) => { removals.push(args); return { steps: [], left: ['its user stays'] }; } });
+  await page.goto('/');
+  const row = page.getByRole('row', { name: /broken/ });
+  await expect(row.getByText('Record damaged')).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Finish setup…' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'broken', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove from this computer…' }).click();
+  await page.getByRole('dialog', { name: 'Remove broken' }).getByRole('button', { name: 'Remove runner' }).click();
+  await expect(page.getByText('its user stays')).toBeVisible();
+  expect(removals[0].slice(0, 2)).toEqual(['broken', { unregister: false, delete_workspace: false, delete_user: false, force: true }]);
+});
+
+test('a runner gets a new name from its page, and a busy one needs consent', async ({ page }) => {
+  const renames: unknown[][] = [];
+  let all = localRunners;
+  await mockBackend(page, {
+    LocalRunners: () => all,
+    PlanRunnerRename: ([, to]) => { if (to === 'shared-runner') throw new Error('a runner named shared-runner is already managed here'); return [{ title: 'Service', detail: 'is replaced' }]; },
+    RenameRunner: (args) => { renames.push(args); all = all.map((item) => item.record.request.name === args[0] ? { ...item, record: { ...item.record, request: { ...item.record.request, name: String(args[1]) } } } : item); return { steps: [] }; },
+  });
+  await page.setViewportSize(viewports.minimum);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename linux-build-01' });
+  await expect(dialog.getByLabel('New name')).toHaveValue('linux-build-01');
+  await expect(dialog.getByRole('button', { name: 'Review' })).toBeDisabled(); // nothing changed yet
+  await dialog.getByLabel('New name').fill('shared-runner');
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByText('is already managed here')).toBeVisible();
+  await dialog.getByLabel('New name').fill('web');
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await axe(page, 'rename');
+  await expect(dialog.getByRole('button', { name: 'Rename runner' })).toBeDisabled();
+  await dialog.getByText('Force: cancel a running job').click();
+  await dialog.getByRole('button', { name: 'Rename runner' }).click();
+  await expect(page.getByText('Renamed linux-build-01 to web.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
+  expect(renames).toEqual([['linux-build-01', 'web', '0a1b2c3d-0000-4000-8000-000000000001', '', '', true]]);
+});
+
+test('a rename that stops after the files moved opens the runner under its new name', async ({ page }) => {
+  let all = localRunners;
+  await mockBackend(page, { LocalRunners: () => all, RenameRunner: ([from, to]) => {
+    all = all.map((item) => item.record.request.name === from ? { ...item, github: undefined, problem: 'Setup did not finish. Retry or remove it', record: { ...item.record, registered: false, steps: null as never, request: { ...item.record.request, name: String(to) } } } : item);
+    throw new Error(`${from} is now named ${to}, but its setup did not finish: the token was refused`);
+  } });
+  await page.goto('/#local/shared-runner');
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename shared-runner' });
+  await dialog.getByLabel('New name').fill('web');
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await dialog.getByRole('button', { name: 'Rename runner' }).click();
+  await expect(dialog.getByText('the token was refused')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Rename runner' })).toHaveCount(0);
+  await dialog.locator('.cds--modal-footer').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finish setup…' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Maintenance' })).toBeVisible();
+});
+
+test('renaming without an account takes both tokens from GitHub', async ({ page }) => {
+  const renames: unknown[][] = [];
+  await mockBackend(page, { Accounts: () => [], RenameRunner: (args) => { renames.push(args); return { steps: [] }; },
+    LocalRunners: () => [{ ...localRunners[0], service: { ...localRunners[0].service, busy: false } }] });
+  await page.goto('/');
+  await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename linux-build-01' });
+  await dialog.getByLabel('New name').fill('web');
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await dialog.getByLabel('Registration token').fill('REG');
+  await expect(dialog.getByRole('button', { name: 'Rename runner' })).toBeDisabled();
+  await dialog.getByLabel('Removal token').fill('RM');
+  await dialog.getByRole('button', { name: 'Rename runner' }).click();
+  await expect.poll(() => renames.length).toBe(1);
+  expect(renames[0]).toEqual(['linux-build-01', 'web', '', 'REG', 'RM', false]);
+});
+
 test('changing the runner version reviews the release, needs consent on a busy runner, and offers rollback', async ({ page }) => {
   const plans: unknown[][] = [];
   const updates: unknown[][] = [];
@@ -578,7 +742,7 @@ test('changing the runner version reviews the release, needs consent on a busy r
   await dialog.getByRole('button', { name: 'Review' }).click();
   await expect(dialog.getByText('2.338.2 → 2.340.0')).toBeVisible();
   expect(plans).toEqual([['linux-build-01', 'latest', false]]);
-  await expect(apply).toBeDisabled(); // the runner is busy
+  await expect(dialog.getByRole('radio', { name: /Wait until the job finishes/ })).toBeChecked(); // the runner is busy
   await dialog.getByText(/Cancel it and switch now/).click();
   await axe(page, 'version dialog');
   await apply.click();

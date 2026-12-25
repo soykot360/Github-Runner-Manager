@@ -15,12 +15,13 @@ import (
 // field a caller could use to run arbitrary programs or write arbitrary files.
 type HelperRequest struct {
 	Version int             `json:"v"`  // helperProtocol; a mismatched helper refuses the request
-	Op      string          `json:"op"` // install, repair, remove, control, logs, deps
+	Op      string          `json:"op"` // install, repair, rename, register, clean, remove, control, logs, deps
 	Request *Request        `json:"request,omitempty"`
 	Token   string          `json:"token,omitempty"`
 	Name    string          `json:"name,omitempty"`
 	Action  string          `json:"action,omitempty"`
 	Force   bool            `json:"force,omitempty"`
+	Wait    bool            `json:"wait,omitempty"` // first wait for the running job to finish
 	Remove  *RemoveOptions  `json:"remove,omitempty"`
 	Lines   int             `json:"lines,omitempty"`
 	Runner  string          `json:"runner_version,omitempty"` // update: the official version to install
@@ -37,6 +38,8 @@ type HelperResult struct {
 	Text    string         `json:"text,omitempty"`
 	Error   string         `json:"error,omitempty"`
 	Results []HelperResult `json:"results,omitempty"` // batch: one per request, in order
+
+	busy bool // refused because a job is running
 }
 
 type message struct {
@@ -45,7 +48,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 6
+const helperProtocol = 8
 
 // maxRequest bounds a helper request. Most are a few kilobytes; a runner
 // state restore carries the whole backup (at most MaxStateBackup).
@@ -112,6 +115,25 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		_ = recordAudit(req, requester, result)
 		return result
 	}
+	if req.Wait && !req.Force {
+		if !waitable[req.Op] {
+			return HelperResult{Error: "this cannot wait for a running job; stop the runner when its job finishes, then try again"}
+		}
+		name := req.Name
+		if req.Request != nil {
+			name = req.Request.Name
+		}
+		for { // a new job can start between the wait and the change
+			if err := waitIdle(ctx, h, name, owner, progress); err != nil {
+				return HelperResult{Error: err.Error()}
+			}
+			now := req
+			now.Wait = false
+			if r := Dispatch(ctx, h, now, requester, progress); !r.busy {
+				return r
+			}
+		}
+	}
 	switch req.Op {
 	case "access":
 		var v AccessView
@@ -143,6 +165,20 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			req.Remove = &RemoveOptions{}
 		}
 		result.Record, err = Remove(ctx, h, req.Name, *req.Remove, owner, progress)
+	case "rename":
+		if req.Request == nil {
+			return HelperResult{Error: "missing runner settings"}
+		}
+		if req.Remove == nil {
+			req.Remove = &RemoveOptions{}
+		}
+		result.Record, err = Rename(ctx, h, req.Name, *req.Request, req.Token, req.Remove.Token, owner, req.Force, progress)
+	case "register":
+		result.Record, err = Reregister(ctx, h, req.Name, req.Token, owner, req.Force, progress)
+	case "clean":
+		var freed int64
+		freed, err = Clean(ctx, h, req.Name, owner, req.Force, progress)
+		result.Text = "Freed " + bytesText(freed)
 	case "control":
 		err = Control(ctx, h, req.Name, req.Action, req.Force, owner)
 	case "update":
@@ -161,7 +197,7 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		data, _ := json.Marshal(st)
 		result.Text = string(data)
 	case "jit":
-		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, progress)
+		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, req.Force, progress)
 	case "rollback":
 		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":
@@ -178,6 +214,7 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		err = errors.New("unknown helper operation")
 	}
 	if err != nil {
+		result.busy = errors.Is(err, errJobRunning)
 		result.Error = Redact(err.Error(), req.Token)
 		if req.Remove != nil {
 			result.Error = Redact(result.Error, req.Remove.Token)
@@ -207,7 +244,7 @@ func dispatchBatch(ctx context.Context, h Host, req HelperRequest, owner int, pr
 			out.Results = append(out.Results, HelperResult{Error: "cancelled before it started"})
 			continue
 		}
-		sub.Version = req.Version
+		sub.Version, sub.Wait = req.Version, sub.Wait || req.Wait
 		label := firstSet(sub.Name, sub.Op)
 		note(progress, "batch", fmt.Sprintf("%d/%d %s %s", i+1, len(req.Batch), sub.Op, label))
 		r := Dispatch(ctx, h, sub, owner, progress)

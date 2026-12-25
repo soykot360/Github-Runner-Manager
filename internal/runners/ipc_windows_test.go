@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,35 @@ func TestWatchRequester(t *testing.T) {
 		}
 		stop()
 		stop() // a second stop does nothing
+	})
+
+	t.Run("the requester's event cancels the operation", func(t *testing.T) {
+		cmd := requester(t)
+		name, _ := windows.UTF16PtrFromString(cancelEvent(`\\.\pipe\ghrunner-helper-` + strings.Repeat("0a", 16)))
+		event, err := windows.CreateEvent(nil, 1, 0, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer windows.CloseHandle(event)
+		helper, err := windows.OpenEvent(windows.SYNCHRONIZE, false, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer windows.CloseHandle(helper)
+		ctx, cancel := context.WithCancel(context.Background())
+		stop, err := watchRequester(uint32(cmd.Process.Pid), cancel, helper)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stop()
+		if err := windows.SetEvent(event); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			t.Fatal("the operation was not cancelled by its event")
+		}
 	})
 
 	t.Run("completion stops the watch without cancelling", func(t *testing.T) {

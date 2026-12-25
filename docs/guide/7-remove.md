@@ -23,6 +23,10 @@ separate, and each only deletes what setup created:
 A user shared with another runner is kept until the last of its runners is
 removed.
 
+If you keep the work folder or user that setup created, the runner stays in the list as
+**Removed**, so you can set it up again or delete them later. Remove it once more to
+clear the entry; what you still keep is then yours to delete.
+
 **Desktop:** the runner's **Actions → Remove…**, pick the choices, then
 **Remove runner**.
 
@@ -44,9 +48,37 @@ gh api -X POST repos/OWNER/REPO/actions/runners/remove-token --jq .token |
 ```
 
 For an organization use `orgs/ORG/actions/runners/remove-token`. Removal
-refuses while a job is running unless you confirm (Desktop) or pass
-`--force`, which cancels the job. If it stops partway, run the same command
-again.
+refuses while a job is running. If it stops partway, run the same command
+again, or force it.
+
+## When removal fails
+
+**Force** cancels a running job and goes on when a step fails, for example when GitHub
+can't be reached, the token expired, or the runner's user is already gone.
+Afterwards the app lists what it left behind, so you can clean it up yourself.
+If the service can't be stopped or the runner's files can't be deleted, the runner stays
+in the list and you can try again.
+
+**Desktop:** choose **Force: cancel a running job and go on if a step fails** in the
+**Remove…** dialog, or **Force removal** after a removal failed.
+
+```sh
+ghrunner runner remove NAME --force --yes                # add --unregister and the others as above
+```
+
+A runner whose saved record is damaged can only be removed this way. The app then
+knows only its name, so it deletes the service and the runner's files, and leaves the
+user, work folder, folder access and GitHub registration.
+
+## Remove several runners
+
+**Desktop:** select them in **Runners**, then **More → Remove…**. Each runner reports
+its own result, and the ones that failed can be forced.
+
+```sh
+ghrunner runner bulk remove NAME1 NAME2 --unregister --dry-run
+ghrunner runner bulk remove NAME1 NAME2 --unregister --delete-workspace --delete-user --yes
+```
 
 ## Remove a runner whose computer is gone
 
@@ -57,6 +89,9 @@ GitHub**, select it, **Delete on GitHub…**, or:
 ghrunner runners repo OWNER/REPO                       # find its ID
 ghrunner runner delete-remote repo OWNER/REPO RUNNER_ID
 ```
+
+To set up a new runner with the same name instead, choose **Replace a runner that
+already has this name on GitHub** when you add it (`ghrunner runner add --replace`).
 
 You can also delete it on GitHub's **Settings → Actions → Runners** page.
 

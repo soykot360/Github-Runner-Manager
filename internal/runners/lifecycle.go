@@ -35,6 +35,7 @@ func UpdateRunner(ctx context.Context, h Host, name, version string, owner int, 
 		return nil, err
 	}
 	defer unlock()
+	useProxy(&rec.Request)
 	asset, err := releaseFor(ctx, version)
 	if err != nil {
 		return rec, err
@@ -138,6 +139,33 @@ func renameSettled(from, to string) error {
 	}
 }
 
+// settleVersion undoes the links GitHub's own update leaves behind: bin and
+// externals then point to bin.VERSION by absolute path, which breaks when the
+// folder moves or that version is cleaned up. It returns the version they
+// pointed to, or "" when they are plain folders. The service must be stopped.
+func settleVersion(install string) (string, error) {
+	version := ""
+	for _, d := range swapped {
+		link := filepath.Join(install, d)
+		target, err := os.Readlink(link)
+		if err != nil {
+			continue // a folder, or not there yet
+		}
+		v, ok := strings.CutPrefix(filepath.Base(target), d+".")
+		if !ok || filepath.Dir(target) != filepath.Clean(install) {
+			return "", fmt.Errorf("%s points to %s, outside what a runner update creates; repair it by hand first", link, target)
+		}
+		if err := os.Remove(link); err != nil {
+			return "", err
+		}
+		if err := renameSettled(target, link); err != nil {
+			return "", errors.Join(err, os.Symlink(target, link))
+		}
+		version = v
+	}
+	return version, nil
+}
+
 func swapVersions(h Host, rec *Record, acct Account, staged, target string, progress Progress) error {
 	install := InstallDir(rec.Request.Name)
 	current := rec.Version
@@ -156,6 +184,11 @@ func swapVersions(h Host, rec *Record, acct Account, staged, target string, prog
 	if err := h.ControlService(ServiceName(rec.Request.Name), "stop"); err != nil {
 		return err
 	}
+	updated, err := settleVersion(install) // the runner may have updated itself since
+	if err != nil {
+		return errors.Join(err, h.ControlService(ServiceName(rec.Request.Name), "start"))
+	}
+	current = firstSet(updated, current)
 	var moved []string
 	undo := func(cause error) error {
 		for _, d := range moved {
@@ -240,8 +273,8 @@ func PlanUpdate(ctx context.Context, name, version string, rollback bool) ([]Rev
 
 // reconfigurable lists the settings that change without a new registration.
 func withMutable(r Request, from Request) Request {
-	r.Folders, r.Docker, r.DockerRootful, r.StartAtBoot, r.Outbound, r.Labels, r.Group =
-		from.Folders, from.Docker, from.DockerRootful, from.StartAtBoot, from.Outbound, from.Labels, from.Group
+	r.Folders, r.Docker, r.DockerRootful, r.StartAtBoot, r.Outbound, r.Labels, r.Group, r.Env, r.CPUPercent, r.MemoryMB =
+		from.Folders, from.Docker, from.DockerRootful, from.StartAtBoot, from.Outbound, from.Labels, from.Group, from.Env, from.CPUPercent, from.MemoryMB
 	return r
 }
 
@@ -251,7 +284,7 @@ func withMutable(r Request, from Request) Request {
 // again with the new settings. Labels and group on GitHub are changed by the
 // caller; this keeps the journal in step.
 func Reconfigure(ctx context.Context, h Host, want Request, owner int, force bool, progress Progress) (*Record, error) {
-	if err := want.Validate(); err != nil {
+	if err := errors.Join(want.Validate(), limitsSupported(h.OS(), &want)); err != nil {
 		return nil, err
 	}
 	rec, acct, unlock, err := lifecycleStart(ctx, h, want.Name, owner, force, "reconfiguring restarts its service")
@@ -266,7 +299,7 @@ func Reconfigure(ctx context.Context, h Host, want Request, owner int, force boo
 	defer unlockHost()
 	old := rec.Request
 	if !reflect.DeepEqual(withMutable(want, old), old) {
-		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels, group, variables and limits change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
 
 	if !reflect.DeepEqual(old.Folders, want.Folders) {
@@ -320,9 +353,10 @@ func CloneRequest(source, name string) (Request, error) {
 	req.Name, req.Workspace = name, ""
 	req.Folders = slices.Clone(req.Folders)
 	req.Labels = slices.Clone(req.Labels)
-	if req.CreateUser && req.User == DefaultUser(source) {
+	if req.CreateUser && req.User == DefaultUser(firstSet(rec.UserFor, source)) {
+		own := req.User
 		req.User = DefaultUser(name)
-		if req.User == DefaultUser(source) { // long names are cut to the same user name
+		if req.User == own { // long names are cut to the same user name
 			req.User = fmt.Sprintf("%s-%06x", strings.TrimRight(req.User[:min(24, len(req.User))], "-"), crc32.ChecksumIEEE([]byte(name))&0xffffff)
 		}
 	} else {

@@ -42,7 +42,7 @@ requests before closing them.
 
 Merge the release notes (`docs/release-notes.md`) and the changelog entry first.
 Then dispatch **CI** on `production` with an exact `release_version` such as
-`0.1.1-beta.9`. Wait for all native packaging, smoke and security jobs and
+`0.1.1-beta.12`. Wait for all native packaging, smoke and security jobs and
 CodeQL on that same commit. A stable version such as `1.0.0` takes its notes from
 `docs/stable-release-notes.md`. The release script refuses a version when the
 first line of its notes names another one.
