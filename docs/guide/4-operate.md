@@ -226,7 +226,7 @@ and removes the old one. Its files, work folder, user, folder and Docker access 
 toolchains stay. GitHub gives it a new runner ID, and earlier jobs keep the old name.
 
 Desktop: **Rename…** in the runner's **Actions** menu, or on its page under
-**Settings → Maintenance**. Enter the name, choose **Review**, then **Rename runner**.
+**Settings → Maintenance**. Change the name, choose **Review**, then **Rename runner**.
 
 ```sh
 ghrunner runner rename NAME NEW --dry-run

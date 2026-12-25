@@ -566,7 +566,7 @@ function Accounts({ profiles, current, loading, available, reload, connectReques
         onRequestSubmit={() => void saveProfilePreference(() => api.rename(renaming.id, displayName), 'Profile name saved')}>
         <div className="stack">
           <TextInput id="account-display-name" labelText="Local profile name" helperText="Leave blank to use the GitHub login."
-            maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} data-modal-primary-focus />
+            placeholder={renaming.login} maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} data-modal-primary-focus />
           <ErrorNotice error={error} />
         </div>
       </Dialog>}

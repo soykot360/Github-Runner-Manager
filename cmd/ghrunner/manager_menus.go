@@ -231,7 +231,7 @@ func (m *manager) runnerMenu(name string) error {
 			entry("Reconfigure", "labels, group, boot, Docker, outbound, folders, variables, limits", "", func() error { return m.reconfigure(req) }),
 			entry("Clone", "new runner with these settings", "", func() error { return m.clone(req) }),
 			entry("Rename", "here and on GitHub; it registers again", map[bool]string{true: onGitHub}[old], func() error {
-				to, err := m.required("New name", "")
+				to, err := m.required("New name (now "+name+")", "")
 				if err != nil {
 					return err
 				}

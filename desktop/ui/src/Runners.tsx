@@ -417,7 +417,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
 function RenameRunner({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: (name?: string, problem?: string) => void }) {
   const { record } = runner;
   const name = record.request.name;
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(name);
   const [plan, setPlan] = useState<ReviewItem[]>();
   const [registration, setRegistration] = useState('');
   const [removal, setRemoval] = useState('');
@@ -449,7 +449,7 @@ function RenameRunner({ runner, account, onClose }: { runner: LocalRunner; accou
       setBusy(false);
     }
   }
-  const ready = plan ? (!pasteRegistration || registration.trim()) && (!pasteRemoval || removal.trim() || force) && (!jobAtRisk(runner) || force) : to;
+  const ready = plan ? (!pasteRegistration || registration.trim()) && (!pasteRemoval || removal.trim() || force) && (!jobAtRisk(runner) || force) : to && to !== name;
   // After a failure the runner may already have its new name, so the list is read again.
   return <Dialog hasScrollingContent danger={force} modalHeading={'Rename ' + name + onComputer()} modalLabel={record.request.target.name}
     primaryButtonText={moved ? 'Close' : plan ? 'Rename runner' : 'Review'} secondaryButtonText={moved ? '' : 'Cancel'} primaryButtonDisabled={busy || (!moved && !ready)}

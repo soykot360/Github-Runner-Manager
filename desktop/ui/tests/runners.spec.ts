@@ -631,6 +631,8 @@ test('a runner gets a new name from its page, and a busy one needs consent', asy
   await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Rename…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Rename linux-build-01' });
+  await expect(dialog.getByLabel('New name')).toHaveValue('linux-build-01');
+  await expect(dialog.getByRole('button', { name: 'Review' })).toBeDisabled(); // nothing changed yet
   await dialog.getByLabel('New name').fill('shared-runner');
   await dialog.getByRole('button', { name: 'Review' }).click();
   await expect(dialog.getByText('is already managed here')).toBeVisible();
