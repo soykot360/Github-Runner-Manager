@@ -36,6 +36,11 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 		return nil, err
 	}
 	defer unlockHost()
+	replace := req.Replace
+	req.Replace = false
+	if err := settleRename(req.Name); err != nil {
+		return nil, err
+	}
 	rec, err := LoadRecord(req.Name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -51,11 +56,15 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 	case removalUnfinished:
 		return nil, fmt.Errorf("removing %s did not finish; run remove again before setting it up", req.Name)
 	case removalDone:
-		rec.Steps = nil // the old steps describe a runner that is gone: set it up again from the start
+		rec.Steps, rec.Left = nil, nil // the old steps describe a runner that is gone: set it up again from the start
+		if rec.Registered {            // kept on GitHub, but its credentials here are deleted
+			rec.Registered, replace = false, true
+		}
 	}
 	if _, err := peers(rec); err != nil { // a shared user's needs must be known before anything changes
 		return nil, err
 	}
+	rec.replace = replace
 	if rec.Registered {
 		if err := guardJob(h, rec, false, "finishing setup reinstalls its service"); err != nil {
 			return nil, err
@@ -142,7 +151,7 @@ func run(ctx context.Context, rec *Record, steps []string, progress Progress, ap
 		}
 		progress(*s)
 		saveErr := rec.save()
-		if err != nil && !errors.Is(err, errSkip) {
+		if err != nil && !errors.Is(err, errSkip) && !(rec.forced && ctx.Err() == nil) {
 			return errors.Join(fmt.Errorf("%s: %w", name, err), saveErr)
 		}
 		if saveErr != nil {
@@ -174,6 +183,7 @@ func guardJob(h Host, rec *Record, force bool, why string) error {
 }
 
 func sameRequest(a, b Request) bool {
+	a.Replace, b.Replace = false, false // a choice for one attempt, not a setting
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
@@ -259,7 +269,11 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if token == "" {
 			return "", errors.New("a registration token is needed to finish; get a fresh one from GitHub and retry")
 		}
-		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + token}, configCommand, configArgs(req)...)
+		args := configArgs(req)
+		if rec.replace {
+			args = append(args, "--replace")
+		}
+		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + token}, configCommand, args...)
 		if err != nil {
 			return "", fmt.Errorf("GitHub registration failed: %s", tail(Redact(out, token), 6))
 		}
@@ -641,7 +655,9 @@ type RemoveOptions struct {
 	Token           string `json:"token,omitempty"` // removal token, never stored
 	DeleteWorkspace bool   `json:"delete_workspace"`
 	DeleteUser      bool   `json:"delete_user"`
-	Force           bool   `json:"force"`
+	// Force cancels a running job and goes on when a step fails; what could not
+	// be undone is reported and the runner is no longer managed here.
+	Force bool `json:"force"`
 }
 
 // Remove stops and uninstalls a runner, undoing only what the manager added.
@@ -656,16 +672,22 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 		return nil, err
 	}
 	defer unlockHost()
+	if err := settleRename(name); err != nil {
+		return nil, err
+	}
 	rec, err := LoadRecord(name)
 	if err != nil {
+		if opts.Force && !errors.Is(err, fs.ErrNotExist) {
+			return removeDamaged(ctx, h, name, owner)
+		}
 		return nil, err
 	}
 	if owner != 0 && rec.Owner != owner {
 		return nil, fmt.Errorf("runner %s belongs to another user of this computer", name)
 	}
-	acct, exists, err := h.LookupUser(rec.Request.User)
-	if err != nil {
-		return nil, err
+	acct, exists, lookupErr := h.LookupUser(rec.Request.User)
+	if lookupErr != nil && !opts.Force {
+		return nil, lookupErr
 	}
 	if exists {
 		if err := guardJob(h, rec, opts.Force, "removal stops it"); err != nil {
@@ -676,29 +698,81 @@ func Remove(ctx context.Context, h Host, name string, opts RemoveOptions, owner 
 		if err := rec.Request.Target.Supported(); err != nil {
 			return nil, fmt.Errorf("%w; remove it from this computer without unregistering, then delete it on that host's runner settings page", err)
 		}
-		if opts.Token == "" {
+		if opts.Token == "" && !opts.Force {
 			return nil, errors.New("unregistering needs a removal token or a connected account")
 		}
 	}
-	if _, err := peers(rec); err != nil { // checked before the service stops
+	if _, err := peers(rec); err != nil && !opts.Force { // checked before the service stops
 		return nil, err
 	}
+	if s, err := ReadRunnerFolder(InstallDir(name)); err == nil { // before its files are deleted
+		rec.RemoteID = s.ID
+	}
 	steps := []string{"stop service", "unregister", "docker access", "isolation", "folder access", "runner files", "workspace", "user"}
-	rec.removing = true
+	again := rec.removal() == removalDone
+	rec.removing, rec.forced, rec.Left = true, opts.Force, nil
 	for i := range steps {
 		rec.step("remove: " + steps[i]).Status = Pending
 	}
 	removeErr := run(ctx, rec, prefixed(steps), progress, func(step string) (string, error) {
+		switch step {
+		case "remove: docker access", "remove: folder access", "remove: user": // these need the account
+			if lookupErr != nil {
+				return "", lookupErr
+			}
+		}
 		return removeStep(ctx, h, rec, acct, exists, strings.TrimPrefix(step, "remove: "), opts)
 	})
 	if removeErr != nil {
 		return rec, removeErr
 	}
+	for _, s := range []string{"remove: stop service", "remove: runner files"} {
+		if st := rec.step(s); st.Status == Failed { // forced, but it is still there, so it stays listed
+			return rec, fmt.Errorf("%s: %s", s, st.Detail)
+		}
+	}
+	for i := range rec.Steps {
+		if s := &rec.Steps[i]; s.Status == Failed && strings.HasPrefix(s.Name, "remove: ") {
+			rec.Left = append(rec.Left, strings.TrimPrefix(s.Name, "remove: ")+": "+s.Detail)
+			s.Status = Skipped
+		}
+	}
 	rec.Installed = false
-	if !rec.UserCreated && !rec.WorkspaceCreated {
+	kept := rec.keptBySetup()
+	if len(kept) == 0 || again { // removing it again also drops the entry of what was kept
+		rec.Left = append(rec.Left, kept...)
 		return rec, rec.delete()
 	}
 	return rec, rec.save()
+}
+
+// removeDamaged removes a runner whose journal cannot be read: its service and
+// files, which are known by its name. Its user, work folder and access are
+// unknown, so they stay. The journal is kept under another name.
+func removeDamaged(ctx context.Context, h Host, name string, owner int) (*Record, error) {
+	if owner != 0 { // the journal would have said whose runner this is
+		if a, err := actorFor(h, owner); err != nil || !a.osAdmin {
+			return nil, errors.New("the record of " + name + " is damaged, so nobody can tell whose runner it is; only an administrator can remove it")
+		}
+	}
+	if err := errors.Join(h.RemoveService(ServiceName(name)), os.RemoveAll(InstallDir(name))); err != nil {
+		return nil, err
+	}
+	_ = pruneSharedFiles(ctx) // only leaves unused files
+	journal := filepath.Join(journalDir(), name+".json")
+	if err := os.Rename(journal, journal+".damaged"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	copies, _ := filepath.Glob(filepath.Join(stateDir(), "*", name+".json"))
+	for _, c := range copies {
+		if err := os.Remove(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return &Record{Request: Request{Name: name}, Steps: []Step{
+		{Name: "remove: stop service", Status: Done, Detail: "Service stopped and uninstalled"},
+		{Name: "remove: runner files", Status: Done, Detail: "Deleted " + InstallDir(name)},
+	}, Left: []string{"Its record was damaged, so its user, work folder, folder access and GitHub registration are unknown and stay. The record is kept as " + journal + ".damaged"}}, nil
 }
 
 func prefixed(steps []string) []string {
@@ -720,6 +794,9 @@ func removeStep(ctx context.Context, h Host, rec *Record, acct Account, exists b
 		}
 		if !opts.Unregister {
 			return "Kept on GitHub. Delete it there or with a connected account", errSkip
+		}
+		if opts.Token == "" {
+			return "", errors.New("no removal token; GitHub lists it as offline until you delete it there")
 		}
 		if !exists {
 			return "", errors.New("the runner user is gone; delete the runner on GitHub with a connected account")

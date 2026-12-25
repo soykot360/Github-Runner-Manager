@@ -7,8 +7,8 @@ runners on Linux, macOS and Windows, from a desktop app or the `ghrunner` comman
   what setup will do, and set it up. The runner runs as a service, by default
   under its own user.
 - **See and control them.** Each runner shows one status and the next step, with
-  its jobs, logs and settings on its page. Start, stop, update, repair, clone and
-  remove runners, and choose how many jobs run at the same time.
+  its jobs, logs and settings on its page. Start, stop, rename, update, repair, clone
+  and remove runners, and choose how many jobs run at the same time.
 - **Other computers.** Manage the runners of Linux and macOS computers over your
   own SSH. On Ubuntu the app is installed or updated there from here.
 - **Your accounts stay with you.** GitHub accounts are kept in an encrypted

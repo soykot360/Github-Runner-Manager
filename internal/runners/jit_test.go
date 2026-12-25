@@ -75,7 +75,7 @@ func TestSuperviseJIT(t *testing.T) {
 	t.Cleanup(func() { newJITClient, jitPoll = realClient, realPoll })
 
 	var notes []string
-	rec, err = Supervise(context.Background(), h, req.Name, "tok", 2, 0, func(s Step) { notes = append(notes, s.Detail) })
+	rec, err = Supervise(context.Background(), h, req.Name, "tok", 2, 0, false, func(s Step) { notes = append(notes, s.Detail) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestSuperviseJIT(t *testing.T) {
 
 	// A configuration carrying anything but the registration files is refused.
 	api.config = func(string) string { return encodeJIT(map[string]string{"../../evil": "x"}) }
-	if _, err := Supervise(context.Background(), h, req.Name, "tok", 1, 0, nil); err == nil || !strings.Contains(err.Error(), "unexpected file") {
+	if _, err := Supervise(context.Background(), h, req.Name, "tok", 1, 0, false, nil); err == nil || !strings.Contains(err.Error(), "unexpected file") {
 		t.Fatalf("unexpected files must be refused: %v", err)
 	}
 	if len(api.deleted) != 1 {
@@ -107,7 +107,7 @@ func TestSuperviseJIT(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Supervise(ctx, h, req.Name, "tok", 1, 0, nil); err == nil {
+	if _, err := Supervise(ctx, h, req.Name, "tok", 1, 0, false, nil); err == nil {
 		t.Fatal("cancelled supervision must report it")
 	}
 	if len(api.deleted) != 2 || h.service.Running {

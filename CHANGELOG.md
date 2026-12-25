@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.1.1-beta.10] - 2026-12-25
+
+### Added
+
+- **Rename…** gives a runner a new name here and on GitHub, in the Desktop, the terminal
+  manager and with `ghrunner runner rename`. Its files, work folder, user, access and
+  toolchains stay. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Removal can be forced: it cancels a running job, goes on when a step fails and lists
+  what it left behind. The Desktop offers it after a failure, also for several runners at
+  once. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- A runner whose saved record is damaged can be removed. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- `ghrunner runner scale NAME JOBS` sets the number of jobs at the same time, and
+  `ghrunner runner bulk remove` removes several runners. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Adding a runner can replace one that already has its name on GitHub (**Replace a runner
+  that already has this name on GitHub**, `--replace`). [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Saving settings in the Desktop, lowering the number of jobs and `runner jit` can cancel a
+  running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
+### Changed
+
+- With several jobs at the same time the runner itself is renamed to `NAME-1`, next to its
+  copies `NAME-2`, `NAME-3` and so on. Clear the choice, or pass `--keep-name`, to keep its
+  name. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Lowering the number of jobs works without an account, with a removal token. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
+### Fixed
+
+- A removed runner whose work folder or user was kept says **Removed** instead of **Not set
+  up**, and removing it again clears its entry. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Changing the version of a runner that had updated itself keeps the version **Roll back**
+  needs. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Screen readers read the results of a change to several runners as a list. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+
 ## [0.1.1-beta.9] - 2026-12-25
 
 ### Added
@@ -222,4 +255,5 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[0.1.1-beta.10]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.10
 [0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9

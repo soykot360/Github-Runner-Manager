@@ -175,7 +175,7 @@ outside contributors.
 | Task | Desktop | CLI |
 | --- | --- | --- |
 | Add one to another computer | Choose it in the bar at the top ([other computers](4-operate.md#other-computers)) | `ssh` to it and run `ghrunner` there |
-| Run several jobs at the same time | Open the runner → **Settings → Jobs at the same time** ([how it works](4-operate.md#run-several-jobs-at-the-same-time)) | `ghrunner runner clone NAME --name NAME-2 --yes` |
+| Run several jobs at the same time | Open the runner → **Settings → Jobs at the same time** ([how it works](4-operate.md#run-several-jobs-at-the-same-time)) | `ghrunner runner scale NAME 4 --yes` |
 | Copy a runner's settings to a new one | Open the runner → **Settings → Clone** | `ghrunner runner clone SOURCE --name NEW --yes` |
 | Take over a runner set up by hand with `config.sh` | **Health and backup → Adopt a runner** | `ghrunner runner adopt FOLDER --yes` |
 | A single-use registration for each job (just in time) | – | `ghrunner runner add --url URL --jit --yes`, then `ghrunner runner jit NAME` |

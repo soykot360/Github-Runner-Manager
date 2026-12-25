@@ -259,3 +259,65 @@ func TestManagerOffersForceWhenTheCommandRefusesABusyRunner(t *testing.T) {
 		t.Fatalf("declined: %v", err)
 	}
 }
+
+// A removal that fails offers to go on without the failed steps.
+func TestManagerOffersToForceAFailedRemoval(t *testing.T) {
+	m, _, out := fakeManager(lines("n", "y", "y"), nil)
+	var ran []string
+	m.run = func(_ context.Context, args []string, _ io.Reader, stdout io.Writer) error {
+		line := strings.Join(args, " ")
+		ran = append(ran, line)
+		if strings.HasSuffix(line, "--dry-run") || strings.HasSuffix(line, "--force") {
+			_, err := io.WriteString(stdout, quietReview)
+			return err
+		}
+		return &exitError{exitIncomplete, errors.New("remove: folder access: setfacl failed")}
+	}
+	status := runners.Status{Record: &runners.Record{Request: runners.Request{Name: "r1", Target: runners.Target{Host: "github.com", Scope: "repo", Name: "acme/app"}}, Registered: true}}
+	if err := m.remove(status); err != nil {
+		t.Fatalf("remove: %v\n%s", err, out)
+	}
+	if want := []string{"runner remove r1 --dry-run", "runner remove r1 --yes", "runner remove r1 --yes --force"}; strings.Join(ran, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ran %q\n%s", ran, out)
+	}
+}
+
+func TestManagerRemovesARunnerWithADamagedRecord(t *testing.T) {
+	m, calls, out := fakeManager(lines("y"), map[string]string{"runner remove": quietReview})
+	if err := m.remove(runners.Status{Record: &runners.Record{Request: runners.Request{Name: "r1"}}, Problem: "damaged"}); err != nil {
+		t.Fatalf("remove: %v\n%s", err, out)
+	}
+	if last := (*calls)[len(*calls)-1].args; last != "runner remove r1 --force --yes" {
+		t.Fatalf("ran %q", last)
+	}
+}
+
+func TestManagerRenamePastesBothTokens(t *testing.T) {
+	m, calls, out := fakeManager(lines("y", "REG-TOKEN", "RM-TOKEN"), map[string]string{"runner rename": quietReview})
+	req := runners.Request{Name: "r1", Target: runners.Target{Host: "github.com", Scope: "org", Name: "acme"}}
+	if err := m.apply("runner rename", []string{"r1", "web"}, m.withTokens(req, true, true, change{canSkip: true})); err != nil {
+		t.Fatalf("rename: %v\n%s", err, out)
+	}
+	last := (*calls)[len(*calls)-1]
+	if last.args != "runner rename r1 web --yes --tokens-stdin" || last.stdin != "REG-TOKEN\nRM-TOKEN\n" || strings.Contains(out.String(), "-TOKEN") {
+		t.Fatalf("ran %+v\n%s", last, out)
+	}
+}
+
+func TestTokensFromStandardInput(t *testing.T) {
+	target := runners.Target{Host: "github.com", Scope: "org", Name: "acme"}
+	read := func(input string, registration, removal bool) (credentials, error) {
+		cmd := &cobra.Command{}
+		cmd.SetIn(strings.NewReader(input))
+		return readCredentials(cmd, "", target, registration, removal, true)
+	}
+	if c, err := read("REG\nRM\n", true, true); err != nil || c.registration != "REG" || c.removal != "RM" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if c, err := read("RM", false, true); err != nil || c.registration != "" || c.removal != "RM" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := read("REG\n", true, true); err == nil {
+		t.Fatal("a missing removal token was accepted")
+	}
+}

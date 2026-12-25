@@ -62,6 +62,7 @@ func (c *Console) hostCalls(product string) map[string]any {
 		},
 		"Version": c.Version, "RunnerDefaults": c.RunnerDefaults, "PreviewRunner": c.PreviewRunner,
 		"PlanRunnerControl": c.PlanRunnerControl, "PlanRunnerUpdate": c.PlanRunnerUpdate, "PlanRunnerRemoval": c.PlanRunnerRemoval,
+		"PlanRunnerRename": c.PlanRunnerRename, "PlanRunnerScale": c.PlanRunnerScale,
 		"ControlRunner": c.ControlRunner, "RepairRunner": c.RepairRunner, "UpdateRunner": c.UpdateRunner, "BulkRunners": c.BulkRunners,
 		"RunnerLogs": c.RunnerLogs, "RunnerDependencies": c.RunnerDependencies, "InstallRunnerDependencies": c.InstallRunnerDependencies,
 		"CloneRunnerRequest": c.CloneRunnerRequest, "Preflight": c.Preflight,
@@ -73,6 +74,9 @@ func (c *Console) hostCalls(product string) map[string]any {
 		},
 		"Remove": func(ctx context.Context, name string, opts runners.RemoveOptions, token string) (*runners.Record, error) {
 			return c.RemoveRunner(ctx, name, opts, "", token)
+		},
+		"Rename": func(ctx context.Context, name string, want runners.Request, registration, removal string, force bool) (*runners.Record, error) {
+			return runners.RenameHost(ctx, name, want, registration, removal, force, c.progress(name))
 		},
 		"Reconfigure": func(ctx context.Context, want runners.Request, force bool) (*runners.Record, error) {
 			return runners.ReconfigureHost(ctx, want, force, c.progress(want.Name))
@@ -305,7 +309,7 @@ func installAppUpdate(ctx context.Context, product, channel, version, source, di
 func (c *Console) OnComputer(ctx context.Context, computer, method string, args []json.RawMessage) (any, error) {
 	var req runners.Request
 	var opts runners.RemoveOptions
-	var name, account, token, folder, passphrase, version, source, digest string
+	var name, to, account, token, removal, folder, passphrase, version, source, digest string
 	var force, restore bool
 	switch method {
 	case "CheckUpdate", "InstallUpdate": // the release channel chosen here applies to every computer
@@ -357,21 +361,40 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 		}
 		var rec *runners.Record
 		if opts.Unregister && account != "" {
-			if err := c.callHost(ctx, computer, &rec, "Record", name); err != nil {
+			err := c.callHost(ctx, computer, &rec, "Record", name)
+			if err == nil && rec == nil {
+				err = errIncomplete
+			}
+			if err == nil && rec.Registered {
+				token, err = mintToken(ctx, account, rec.Request.Target, true)
+			}
+			if err != nil && (!opts.Force || ctx.Err() != nil) {
 				return nil, err
-			}
-			if rec == nil {
-				return nil, errIncomplete
-			}
-			if rec.Registered {
-				var err error
-				if token, err = mintToken(ctx, account, rec.Request.Target, true); err != nil {
-					return nil, err
-				}
 			}
 		}
 		opts.Token = ""
-		err := c.callHost(ctx, computer, &rec, "Remove", name, opts, token)
+		rec = nil
+		if err := c.callHost(ctx, computer, &rec, "Remove", name, opts, token); err != nil {
+			return rec, err
+		}
+		return deleteLeftOver(ctx, rec, opts, account), nil
+	case "RenameRunner":
+		if err := decode(args, &name, &to, &account, &token, &removal, &force); err != nil {
+			return nil, err
+		}
+		var rec *runners.Record
+		if err := c.callHost(ctx, computer, &rec, "Record", name); err != nil {
+			return nil, err
+		}
+		if rec == nil {
+			return nil, errIncomplete
+		}
+		want, registration, removal, err := prepareRename(ctx, rec, to, account, token, removal, force)
+		if err != nil {
+			return nil, err
+		}
+		rec = nil
+		err = c.callHost(ctx, computer, &rec, "Rename", name, want, registration, removal, force)
 		return rec, err
 	case "ReconfigureRunner":
 		if err := decode(args, &req, &account, &force); err != nil {
@@ -441,7 +464,7 @@ var errIncomplete = errors.New("the other computer sent an incomplete answer; up
 // registered tells whether a runner whose setup is resumed needs no new token.
 func (c *Console) registered(ctx context.Context, computer, name string) bool {
 	var rec *runners.Record
-	return c.callHost(ctx, computer, &rec, "Record", name) == nil && rec != nil && rec.Registered
+	return c.callHost(ctx, computer, &rec, "Record", name) == nil && rec != nil && rec.HasRegistration()
 }
 
 func mintToken(ctx context.Context, account string, t runners.Target, removal bool) (string, error) {

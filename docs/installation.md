@@ -20,7 +20,7 @@ payload's size and SHA-256 digest.
 
 ```sh
 repo=soykot360/Github-Runner-Manager
-tag=v0.1.1-beta.9    # the release you chose
+tag=v0.1.1-beta.10    # the release you chose
 gh release verify "$tag" --repo "$repo"
 cosign verify-blob --bundle manifest.cosign.bundle.json \
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \

@@ -222,6 +222,35 @@ func (m *manager) runnerMenu(name string) error {
 			}),
 			entry("Reconfigure", "labels, group, boot, Docker, outbound, extra folders", "", func() error { return m.reconfigure(req) }),
 			entry("Clone", "new runner with these settings", "", func() error { return m.clone(req) }),
+			entry("Rename", "here and on GitHub; it registers again", map[bool]string{true: onGitHub}[old], func() error {
+				to, err := m.required("New name", "")
+				if err != nil {
+					return err
+				}
+				if err := m.apply("runner rename", []string{name, to}, m.withTokens(req, !req.JIT, r.Registered, change{canSkip: true, ask: "Rename " + name + " to " + to + "?",
+					anyway: "Rename it anyway? If GitHub keeps the old name, delete it there."})); err != nil {
+					return err
+				}
+				return m.leftFor(name)
+			}),
+			entry("Jobs at the same time", "adds or removes numbered copies of this runner", map[bool]string{true: "a just-in-time runner takes one job at a time"}[req.JIT], func() error {
+				jobs, err := m.required("How many jobs at the same time (1 to "+strconv.Itoa(runners.MaxJobs)+")", "")
+				if err != nil {
+					return err
+				}
+				n, convErr := strconv.Atoi(jobs)
+				if convErr != nil {
+					return errors.New("enter a number")
+				}
+				plan, err := runners.PlanScale(name, n)
+				if err != nil {
+					return err
+				}
+				if err := m.apply("runner scale", []string{name, jobs}, m.withTokens(req, len(plan.Add) > 0 || plan.Rename != "", len(plan.Remove) > 0 || plan.Rename != "", change{canSkip: true})); err != nil {
+					return err
+				}
+				return m.leftFor(name)
+			}),
 		)
 		if req.JIT {
 			items = append(items, entry("Serve just-in-time jobs", "registers a single-use runner per job; Ctrl-C stops", m.needAccount(), func() error {
@@ -229,20 +258,44 @@ func (m *manager) runnerMenu(name string) error {
 				if err != nil {
 					return err
 				}
-				return m.apply("runner jit", []string{name, "--jobs", jobs}, change{note: "It runs here until the jobs are done or you press Ctrl-C."})
+				return m.apply("runner jit", []string{name, "--jobs", jobs}, change{canSkip: true, note: "It runs here until the jobs are done or you press Ctrl-C."})
 			}))
 		}
 		items = append(items, entry("Remove from this computer", "local cleanup; optionally unregister on GitHub", "", func() error {
 			if err := m.remove(s); err != nil {
 				return err
 			}
-			if _, err := m.find(name); err != nil {
-				return errLeave // it is gone
-			}
-			return nil
+			return m.leftFor(name)
 		}))
 		return items, nil
 	})
+}
+
+// leftFor leaves the runner's menu when the runner no longer has that name.
+func (m *manager) leftFor(name string) error {
+	if _, err := m.find(name); err != nil {
+		return errLeave
+	}
+	return nil
+}
+
+// withTokens asks for the one-hour tokens a change needs when no account is chosen.
+func (m *manager) withTokens(r runners.Request, registration, removal bool, c change) change {
+	if m.account != "" || (!registration && !removal) {
+		return c
+	}
+	c.flags = []string{"--tokens-stdin"}
+	c.note = "Without an account, copy a removal token from " + r.Target.URL() + "/settings/actions/runners (Remove on the runner); you'll paste it after the review."
+	c.secret = "Removal token"
+	if registration {
+		c.note = "Without an account, copy a registration token from " + r.Target.SettingsURL() + "; you'll paste it after the review."
+		c.secret = "Registration token"
+	}
+	if registration && removal {
+		c.note = "Without an account, copy a registration token from " + r.Target.SettingsURL() + " and a removal token from " + r.Target.URL() + "/settings/actions/runners (Remove on the runner); you'll paste them after the review."
+		c.secret2 = "Removal token"
+	}
+	return c
 }
 
 func (m *manager) editLabels(scope, target, id string, current []string) error {
@@ -256,8 +309,13 @@ func (m *manager) editLabels(scope, target, id string, current []string) error {
 func (m *manager) remove(s runners.Status) error {
 	r := s.Record
 	name := r.Request.Name
+	if r.Request.Target == (runners.Target{}) {
+		fmt.Fprintln(m.out, "Its record is damaged, so only its service and files can be removed.")
+		return m.apply("runner remove", []string{name, "--force"}, change{ask: "Remove what is left of " + name + "?"})
+	}
 	unregister := false
-	c := change{canSkip: true, ask: "Remove " + name + " from this computer?"}
+	c := change{canSkip: true, ask: "Remove " + name + " from this computer?",
+		anyway: "Remove it anyway? Steps that fail are skipped and listed, and the runner is no longer managed here."}
 	if r.Registered && !legacy(r.Request.Target) {
 		var err error
 		if unregister, err = m.yesNo("Also remove it from GitHub (unregister)?", true); err != nil {
@@ -1020,7 +1078,7 @@ func (m *manager) operations() error {
 				return m.apply("runner deps", nil, change{note: "Installs the packages that provide: " + strings.Join(check.Missing, ", ") + " (apt-get, from this computer's package sources).",
 					ask: "Install them?"})
 			}},
-			{label: "Change several runners", detail: "start, stop, restart, boot, repair or update together", do: m.bulk},
+			{label: "Change several runners", detail: "start, stop, restart, boot, repair, update or remove together", do: m.bulk},
 			{label: "Toolchains", detail: "Node.js, Python, Go, Java, .NET for runners", do: m.toolchains},
 			{label: "Fleet file", detail: "export, plan and apply", do: m.fleet},
 			{label: "Workflow runs", detail: "list, dispatch, cancel, re-run", why: m.needAccount(), do: m.workflows},
@@ -1094,7 +1152,7 @@ func (m *manager) pickRunners() ([]string, error) {
 }
 
 func (m *manager) bulk() error {
-	actions := []string{"start", "stop", "restart", "enable", "disable", "repair", "update"}
+	actions := []string{"start", "stop", "restart", "enable", "disable", "repair", "update", "remove"}
 	i, err := m.pick("Action for several runners", actions)
 	if err != nil {
 		return err
@@ -1110,6 +1168,23 @@ func (m *manager) bulk() error {
 	args := append([]string{actions[i]}, names...)
 	if force {
 		args = append(args, "--force")
+	}
+	if actions[i] == "remove" {
+		for _, q := range []struct{ question, flag string }{
+			{"Also remove them from GitHub (needs an account)?", "--unregister"}, {"Also delete the work folders setup created?", "--delete-workspace"},
+			{"Also delete the users setup created?", "--delete-user"},
+		} {
+			if q.flag == "--unregister" && m.account == "" {
+				continue
+			}
+			ok, err := m.yesNo(q.question, false)
+			if err != nil {
+				return err
+			}
+			if ok {
+				args = append(args, q.flag)
+			}
+		}
 	}
 	return m.apply("runner bulk", args, change{note: "One authorization; each runner is checked and recorded on its own."})
 }

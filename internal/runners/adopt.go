@@ -20,6 +20,7 @@ var foreignService = regexp.MustCompile(`^actions\.runner\.[A-Za-z0-9._-]{1,200}
 
 // RunnerSettings is what a configured runner folder says about itself.
 type RunnerSettings struct {
+	ID            int64  `json:"agentId"`
 	Name          string `json:"agentName"`
 	URL           string `json:"gitHubUrl"`
 	Pool          string `json:"poolName"`

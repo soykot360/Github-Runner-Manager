@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -158,6 +159,7 @@ func runnerAddCommand(profile *string) *cobra.Command {
 		userProfile, outbound                                                  string
 		reads, writes                                                          []string
 		tokenStdin, ephemeral, disableUpdate, docker, noBoot, dryRun, yes, jit bool
+		replace                                                                bool
 		dockerRootful                                                          bool
 	)
 	cmd := &cobra.Command{
@@ -209,7 +211,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 			}
 			req := runners.Request{Target: t, Name: firstNonEmpty(name, defaultRunnerName()), Labels: splitList(labels), Group: group,
 				Ephemeral: ephemeral, DisableUpdate: disableUpdate, Workspace: workspace, Docker: docker || dockerRootful, DockerRootful: dockerRootful,
-				StartAtBoot: !noBoot && !jit, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any"), JIT: jit}
+				StartAtBoot: !noBoot && !jit, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any"), JIT: jit, Replace: replace}
 			switch {
 			case existingUser != "" && createUser != "":
 				return invalid(errors.New("choose --create-user or --existing-user, not both"))
@@ -242,6 +244,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 	f.BoolVar(&docker, "docker", false, "Let jobs use Docker: rootless Docker running as the runner user (Linux)")
 	f.BoolVar(&dockerRootful, "docker-rootful", false, "Add the user to the docker group instead (administrator-equivalent; needs --profile standard)")
 	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS ports leave this computer as the runner user, to any host (Linux, Windows)")
+	f.BoolVar(&replace, "replace", false, "Take over the name if GitHub already has a runner called that, e.g. from a computer that is gone")
 	f.BoolVar(&ephemeral, "ephemeral", false, "Take one job, then unregister")
 	f.BoolVar(&jit, "jit", false, "Set up without registering; ghrunner runner jit NAME registers a single-use runner for each job")
 	f.BoolVar(&disableUpdate, "disable-update", false, "Turn off the runner's automatic updates")
@@ -512,12 +515,15 @@ the busy state are read from GitHub first (--offline skips this).`,
 	af.BoolVar(&adoptDry, "dry-run", false, "Show every change without changing anything")
 	af.BoolVarP(&adoptYes, "yes", "y", false, "Apply without asking")
 
-	var bulkAll, bulkForce, bulkDry bool
+	var bulkAll, bulkForce, bulkDry, bulkYes bool
+	var bulkRemove runners.RemoveOptions
 	var bulkVersion string
-	bulk := &cobra.Command{Use: "bulk ACTION [NAME...]", Short: "Start, stop, restart, enable, disable, repair or update several runners under one authorization",
-		Long: `ACTION is start, stop, restart, enable, disable, repair or update. Name the
-runners, or pass --all for every runner you may manage. Each change is
-checked and recorded on its own; one failure does not stop the others.`,
+	bulk := &cobra.Command{Use: "bulk ACTION [NAME...]", Short: "Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization",
+		Long: `ACTION is start, stop, restart, enable, disable, repair, update or remove. Name
+the runners, or pass --all for every runner you may manage. Each change is
+checked and recorded on its own; one failure does not stop the others. remove
+takes --unregister, --delete-workspace and --delete-user as runner remove
+does, and asks first unless you pass --yes.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			action, names := args[0], args[1:]
@@ -533,17 +539,33 @@ checked and recorded on its own; one failure does not stop the others.`,
 					names = append(names, r.Request.Name)
 				}
 			}
-			reqs, err := runners.BulkRequests(action, names, bulkForce, bulkVersion)
+			bulkRemove.Force = bulkForce
+			reqs, err := runners.BulkRequests(action, names, bulkForce, bulkVersion, bulkRemove)
 			if err != nil {
 				return invalid(err)
 			}
 			if bulkDry || len(reqs) == 0 {
 				return output(cmd, reqs)
 			}
+			var clients map[string]*githubapi.Client
+			if action == "remove" {
+				if err := agreed(cmd, bulkYes, "Remove "+strings.Join(names, ", ")+"?"); err != nil {
+					return err
+				}
+				if clients, err = addRemovalTokens(cmd.Context(), *profile, reqs); err != nil {
+					return err
+				}
+			}
 			results, err := runners.Batch(cmd.Context(), reqs, printStep(cmd))
 			report := make([]map[string]string, len(results))
 			for i, r := range results {
 				report[i] = map[string]string{"runner": reqs[i].Name, "action": action, "result": firstNonEmpty(r.Error, "done")}
+				if action == "remove" && r.Error == "" && r.Record != nil {
+					leftOver(cmd, clients[reqs[i].Name], r.Record, *reqs[i].Remove)
+					if len(r.Record.Left) > 0 {
+						report[i]["left"] = strings.Join(r.Record.Left, "; ")
+					}
+				}
 			}
 			if outErr := output(cmd, report); outErr != nil {
 				return outErr
@@ -551,11 +573,16 @@ checked and recorded on its own; one failure does not stop the others.`,
 			return err
 		}}
 	bulk.Flags().BoolVar(&bulkAll, "all", false, "Every runner you may manage")
-	bulk.Flags().BoolVar(&bulkForce, "force", false, "Act even if a job is running; running jobs are cancelled")
+	bulk.Flags().BoolVar(&bulkForce, "force", false, "Act even if a job is running; running jobs are cancelled. remove also goes on when a step fails")
+	bulk.Flags().BoolVar(&bulkRemove.Unregister, "unregister", false, "remove: also remove them from GitHub, with an account")
+	bulk.Flags().BoolVar(&bulkRemove.DeleteWorkspace, "delete-workspace", false, "remove: also delete the work folders setup created")
+	bulk.Flags().BoolVar(&bulkRemove.DeleteUser, "delete-user", false, "remove: also delete the users setup created")
+	bulk.Flags().BoolVarP(&bulkYes, "yes", "y", false, "remove: without asking")
 	bulk.Flags().BoolVar(&bulkDry, "dry-run", false, "List the operations without changing anything")
 	bulk.Flags().StringVar(&bulkVersion, "version", "", "update: the runner version (default: the pinned one)")
 
 	var jitJobs int
+	var jitForce bool
 	jitCmd := &cobra.Command{Use: "jit NAME", Short: "Run a JIT runner: a new single-use registration for each job",
 		Long: `For each job, registers a single-use runner on GitHub with the account,
 places its registration in the managed install, starts the sandboxed service
@@ -576,7 +603,7 @@ that long. Run it under a process manager to keep it going.`,
 				return err
 			}
 			// The supervisor runs for long: its waiting notes show it is alive.
-			rec, err = runners.SuperviseJIT(cmd.Context(), args[0], client.BearerToken, jitJobs, func(s runners.Step) {
+			rec, err = runners.SuperviseJIT(cmd.Context(), args[0], client.BearerToken, jitJobs, jitForce, func(s runners.Step) {
 				fmt.Fprintf(cmd.ErrOrStderr(), "[%s] %s %s\n", s.Status, s.Name, s.Detail)
 			})
 			if err != nil {
@@ -585,6 +612,7 @@ that long. Run it under a process manager to keep it going.`,
 			return output(cmd, rec)
 		}}
 	jitCmd.Flags().IntVar(&jitJobs, "jobs", 0, "Stop after this many jobs (0: until interrupted)")
+	jitCmd.Flags().BoolVar(&jitForce, "force", false, "Start even if a job is running or its state is unknown; a running job is cancelled")
 
 	var rcLabels, rcGroup, rcOutbound string
 	var rcReads, rcWrites []string
@@ -714,13 +742,19 @@ against the SHA-256 published in their release notes.`,
   --unregister        also remove it from GitHub (removal token or account)
   --delete-workspace  also delete the work folder, if setup created it
   --delete-user       also delete the runner user, if setup created it
+--force cancels a running job and goes on when a step fails, for example when
+GitHub, the user or the runner's record is gone. What it could not undo is
+listed as left behind.
 To only stop or keep it from starting at boot, use stop or disable.
 To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rec, err := runners.LoadRecord(args[0])
-			if err != nil {
+			if err != nil && (!opts.Force || errors.Is(err, fs.ErrNotExist)) {
 				return invalid(err)
+			}
+			if err != nil { // a damaged record names no target to unregister from
+				opts.Unregister = false
 			}
 			if removeDry {
 				return review(cmd, func() ([]runners.ReviewItem, error) { return runners.PlanRemoval(args[0], opts) })
@@ -729,6 +763,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 				return invalid(errors.New("pass --yes to remove without a terminal; nothing was changed"))
 			}
 			var source runners.TokenSource
+			var client *githubapi.Client
 			if opts.Unregister {
 				if removalStdin || os.Getenv("GHRUNNER_TOKEN") == "" && *profile == "" && !hasDefaultAccount(cmd.Context()) {
 					t := rec.Request.Target
@@ -741,17 +776,23 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 					}
 					source = runners.StaticToken(token)
 				} else {
-					client, err := accountClient(cmd.Context(), *profile, rec.Request.Target.Host)
-					if err != nil {
+					client, err = accountClient(cmd.Context(), *profile, rec.Request.Target.Host)
+					switch {
+					case err != nil && !opts.Force:
 						return err
+					case err != nil:
+						failed := err
+						source = func(context.Context) (string, error) { return "", failed }
+					default:
+						source = runners.AccountToken(client, rec.Request.Target, true)
 					}
-					source = runners.AccountToken(client, rec.Request.Target, true)
 				}
 			}
 			rec, err = runners.Uninstall(cmd.Context(), args[0], opts, source, printStep(cmd))
 			if err != nil {
 				return incomplete(rec, err)
 			}
+			leftOver(cmd, client, rec, opts)
 			return output(cmd, rec)
 		}}
 	rf := remove.Flags()
@@ -759,7 +800,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	rf.BoolVar(&removalStdin, "removal-token-stdin", false, "Read the removal token from standard input instead of using an account")
 	rf.BoolVar(&opts.DeleteWorkspace, "delete-workspace", false, "Also delete the work folder if setup created it")
 	rf.BoolVar(&opts.DeleteUser, "delete-user", false, "Also delete the runner user if setup created it")
-	rf.BoolVar(&opts.Force, "force", false, "Remove even if a job is running; the job is cancelled")
+	rf.BoolVar(&opts.Force, "force", false, "Remove even if a job is running (it is cancelled) or a step fails")
 	rf.BoolVarP(&yes, "yes", "y", false, "Remove without asking")
 	rf.BoolVar(&removeDry, "dry-run", false, "Show what would be removed or kept, without changing anything or requesting a token")
 
@@ -803,7 +844,33 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, clone, adopt, jitCmd, bulk, update, rollback, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, runnerRenameCommand(profile), runnerScaleCommand(profile), clone, adopt, jitCmd, bulk, update, rollback, remove, deps, labels, deleteRemote, jobs}
+}
+
+// addRemovalTokens puts a removal token into every request that unregisters a
+// runner, and returns the account client used for each. Runners of one target
+// share a token.
+func addRemovalTokens(ctx context.Context, profile string, reqs []runners.HelperRequest) (map[string]*githubapi.Client, error) {
+	tokens, clients := map[runners.Target]string{}, map[string]*githubapi.Client{}
+	for i := range reqs {
+		if !reqs[i].Remove.Unregister {
+			continue
+		}
+		rec, err := runners.LoadRecord(reqs[i].Name)
+		if err != nil || !rec.Registered {
+			continue // reported by the removal itself
+		}
+		t := rec.Request.Target
+		client, err := accountClient(ctx, profile, t.Host)
+		if err == nil && tokens[t] == "" {
+			tokens[t], err = runners.AccountToken(client, t, true)(ctx)
+		}
+		if err != nil && !reqs[i].Remove.Force {
+			return nil, fmt.Errorf("%s: %w; nothing was changed", reqs[i].Name, err)
+		}
+		reqs[i].Remove.Token, clients[reqs[i].Name] = tokens[t], client
+	}
+	return clients, nil
 }
 
 // review prints a dry-run plan; invalid requests exit with code 2.

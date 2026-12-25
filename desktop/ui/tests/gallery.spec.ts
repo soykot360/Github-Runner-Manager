@@ -48,6 +48,27 @@ const screens: Record<string, Screen> = {
   'runner-stop': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Stop…' }).click(); } },
   'runner-disable': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); await page.getByRole('tab', { name: 'Settings' }).click(); await page.getByRole('button', { name: 'Don’t start at boot…' }).click(); } },
   'remove-runner': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Remove…' }).click(); } },
+  'remove-runner-failed': { overrides: { RemoveRunner: () => { throw new Error('remove: folder access: setfacl failed'); } }, open: async (page) => {
+    await menu(page, 'Actions for shared-runner');
+    await page.getByRole('menuitem', { name: 'Remove…' }).click();
+    await page.getByRole('button', { name: 'Remove runner' }).click();
+    await expect(page.getByRole('button', { name: 'Force removal' })).toBeVisible();
+  } },
+  'runner-rename': { open: async (page) => {
+    await menu(page, 'Actions for shared-runner');
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    await page.getByLabel('New name').fill('web-build');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await expect(page.getByRole('button', { name: 'Rename runner' })).toBeEnabled();
+  } },
+  'runner-jobs': { overrides: { PlanRunnerScale: () => ({ add: [2, 3].map((n) => ({ ...localRunners[0].record.request, name: 'linux-build-01-' + n })), remove: [], rename: 'linux-build-01-1',
+    review: [{ title: 'Add', detail: 'linux-build-01-2, linux-build-01-3, with the settings of linux-build-01 and a work folder each' }, { title: 'Rename', detail: 'linux-build-01 becomes linux-build-01-1, registered again under that name' }] }) }, open: async (page) => {
+    await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await page.getByRole('spinbutton', { name: 'Jobs at the same time' }).fill('3');
+    await page.getByRole('button', { name: 'Review change' }).click();
+    await expect(page.getByRole('button', { name: 'Add 2 runners' })).toBeVisible();
+  } },
   'add-runner-target': { open: async (page) => { await page.getByRole('button', { name: 'Add runner' }).first().click(); } },
   'add-runner-user': { open: async (page) => {
     await page.getByRole('button', { name: 'Add runner' }).first().click();

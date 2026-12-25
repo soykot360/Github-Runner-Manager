@@ -43,6 +43,7 @@ type Request struct {
 	Outbound      string        `json:"outbound,omitempty"`   // "" (any) or web
 	JIT           bool          `json:"jit,omitempty"`        // registers just in time for each job; see Supervise
 	Adopt         string        `json:"adopt_from,omitempty"` // a runner folder set up by hand whose registration this takes over
+	Replace       bool          `json:"replace,omitempty"`    // take over the name from a runner GitHub already has; asked per attempt, never saved
 }
 
 // Profiles and outbound policies.
@@ -199,6 +200,9 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 	}
 	if r.DisableUpdate {
 		runner += ", automatic runner updates off"
+	}
+	if r.Replace {
+		runner += ", replacing a runner of that name on GitHub"
 	}
 	user := fmt.Sprintf("Use existing account %s, checked first: not an administrator, no login shell, no password, no sudo rules", r.User)
 	if r.CreateUser {

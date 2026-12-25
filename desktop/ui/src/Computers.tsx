@@ -3,9 +3,9 @@ import {
   Accordion, AccordionItem, Button, Checkbox, CheckboxGroup, InlineLoading, MenuButton, MenuItem, MenuItemDivider, RadioButton, RadioButtonGroup, Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
-import { api } from './backend';
+import { api, jobAtRisk } from './backend';
 import type { LocalRunner, UpdateResult } from './backend';
-import { jobUnknown, summary, updateFor } from './Runners';
+import { summary, updateFor } from './Runners';
 import { Dialog, ErrorNotice, LongText, TextInput, message } from './ui';
 
 const key = 'grm.computers';
@@ -133,7 +133,7 @@ export function Computers({ visible, computers, nameOf, rename, current, changin
   }
   const offered = updating?.targets.flatMap(tasksFor) ?? [];
   const chosenTasks = offered.filter((task) => !updating?.skipped.includes(taskKey(task)));
-  const busyRunners = chosenTasks.flatMap((task) => task.kind === 'runners' ? outdatedRunners(infos.get(task.address)).filter((runner) => runner.service.busy || jobUnknown(runner))
+  const busyRunners = chosenTasks.flatMap((task) => task.kind === 'runners' ? outdatedRunners(infos.get(task.address)).filter((runner) => jobAtRisk(runner))
     .map((runner) => `${nameOf(task.address) || 'This computer'} · ${runner.record.request.name}`) : []).join(', ');
   const force = updating?.forced === busyRunners; // asked again when other runners are busy
   async function perform(task: Task, force: boolean) {

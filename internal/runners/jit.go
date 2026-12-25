@@ -84,8 +84,8 @@ func jitGroup(ctx context.Context, c jitAPI, t Target, group string) (int64, err
 // sandboxed service and waits until GitHub has removed the runner after its
 // job. jobs <= 0 means until cancelled. Cancelling stops the service and
 // removes a runner that has not taken a job. token stays in this process.
-func Supervise(ctx context.Context, h Host, name, token string, jobs int, owner int, progress Progress) (*Record, error) {
-	rec, acct, unlock, err := lifecycleStart(ctx, h, name, owner, false, "supervising starts and stops its service")
+func Supervise(ctx context.Context, h Host, name, token string, jobs int, owner int, force bool, progress Progress) (*Record, error) {
+	rec, acct, unlock, err := lifecycleStart(ctx, h, name, owner, force, "supervising starts and stops its service")
 	if err != nil {
 		return nil, err
 	}

@@ -22,7 +22,7 @@ const (
 )
 
 var roleOps = map[string][]string{
-	RoleAdmin:    {"install", "repair", "reconfigure", "jit", "toolchain", "toolchain-all", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access", "backup", "restore"},
+	RoleAdmin:    {"install", "repair", "rename", "reconfigure", "jit", "toolchain", "toolchain-all", "remove", "control", "update", "rollback", "logs", "deps", "audit", "access", "backup", "restore"},
 	RoleOperator: {"repair", "reconfigure", "jit", "toolchain", "control", "update", "rollback", "logs", "deps"},
 	RoleAuditor:  {"logs", "audit"},
 	RoleViewer:   {},

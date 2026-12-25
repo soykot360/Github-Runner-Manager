@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/soykot360/Github-Runner-Manager/internal/runnerpkg"
+	"io/fs"
 	"net"
 	"os"
 	"os/user"
@@ -894,5 +895,94 @@ func TestRemovalState(t *testing.T) {
 	}
 	if _, err := Install(context.Background(), newFake(), req, token, 0, nil); err == nil || !strings.Contains(err.Error(), "did not finish") {
 		t.Fatalf("setup over an unfinished removal: %v", err)
+	}
+}
+
+// Force removes a runner although steps fail, and says what stays.
+func TestForcedRemovalGoesOnAfterFailures(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.failToken, h.busy = true, true
+	h.deleteErr = errors.New("the user has running processes")
+	opts := RemoveOptions{Unregister: true, Token: token, DeleteUser: true, DeleteWorkspace: true}
+	if _, err := Remove(context.Background(), h, req.Name, opts, 0, nil); err == nil || !strings.Contains(err.Error(), "running a job") {
+		t.Fatalf("busy removal without force = %v", err)
+	}
+	h.busy = false
+	if _, err := Remove(context.Background(), h, req.Name, opts, 0, nil); err == nil || !strings.Contains(err.Error(), "GitHub removal failed") {
+		t.Fatalf("removal without force = %v", err)
+	}
+	opts.Force = true
+	rec, err := Remove(context.Background(), h, req.Name, opts, 0, nil)
+	if err != nil {
+		t.Fatalf("forced removal = %v (%+v)", err, rec.Steps)
+	}
+	left := strings.Join(rec.Left, "\n")
+	if len(rec.Left) != 2 || !strings.Contains(left, "unregister: GitHub removal failed") || !strings.Contains(left, "running processes") || strings.Contains(left, token) {
+		t.Fatalf("left = %q", rec.Left)
+	}
+	if !gone(InstallDir(req.Name)) || !gone(DefaultWorkspace(req.Name)) || h.service.Installed {
+		t.Fatal("forced removal left files or the service")
+	}
+	// The user setup created is still there, so its record stays and the name can be set up again.
+	kept, err := LoadRecord(req.Name)
+	if err != nil || !kept.removed() || !kept.UserCreated || kept.HasRegistration() {
+		t.Fatalf("record = %+v, %v", kept, err)
+	}
+	h.failToken = false
+	rec, err = Install(context.Background(), h, req, token, 0, nil)
+	if last := h.registered[len(h.registered)-1]; err != nil || !rec.Registered || rec.Left != nil || !strings.HasSuffix(last, " --replace") {
+		t.Fatalf("setup after a forced removal = %v, ran %q", err, last)
+	}
+}
+
+// A runner removed without its work folder and user stays listed for them; removing it again clears it.
+func TestRemovingAgainClearsTheEntry(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Remove(context.Background(), h, req.Name, RemoveOptions{}, 0, nil)
+	if err != nil || len(rec.keptBySetup()) != 2 || rec.Left != nil {
+		t.Fatalf("first removal = %+v, %v", rec, err)
+	}
+	if _, err := LoadRecord(req.Name); err != nil {
+		t.Fatalf("the entry must stay for the kept folder and user: %v", err)
+	}
+	rec, err = Remove(context.Background(), h, req.Name, RemoveOptions{}, 0, nil)
+	if err != nil || len(rec.Left) != 2 || gone(DefaultWorkspace(req.Name)) {
+		t.Fatalf("second removal = %+v, %v", rec, err)
+	}
+	if _, err := LoadRecord(req.Name); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the entry is still there: %v", err)
+	}
+}
+
+func TestForcedRemovalOfADamagedRecord(t *testing.T) {
+	req := setupBase(t)
+	h := newFake()
+	if _, err := Install(context.Background(), h, req, token, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(journalDir(), req.Name+".json")
+	if err := os.WriteFile(journal, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove(context.Background(), h, req.Name, RemoveOptions{}, 0, nil); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("without force = %v", err)
+	}
+	if _, err := Remove(context.Background(), h, "other", RemoveOptions{Force: true}, 0, nil); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unknown runner = %v", err)
+	}
+	rec, err := Remove(context.Background(), h, req.Name, RemoveOptions{Force: true}, 0, nil)
+	if err != nil || len(rec.Left) != 1 || h.service.Installed || !gone(InstallDir(req.Name)) || gone(DefaultWorkspace(req.Name)) {
+		t.Fatalf("forced = %v, %+v", err, rec)
+	}
+	if all, err := ListStrict(); err != nil || len(all) != 0 || gone(journal+".damaged") {
+		t.Fatalf("shared changes are still refused: %v %v", all, err)
 	}
 }

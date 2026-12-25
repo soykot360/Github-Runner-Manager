@@ -109,6 +109,8 @@ Each runner in **Runners** has one status, from its service and from GitHub:
 | **Just in time** | Gets a new registration for each job | Serve jobs with `ghrunner runner jit NAME` |
 | **Service missing** | Registered, but its service is gone | **Repair…** |
 | **Not set up** | Setup did not finish | **Finish setup…**, or remove it |
+| **Removed** | Removed, but its work folder or user was kept | [Remove it again](7-remove.md#remove-a-runner) to delete them or clear the entry, or set it up again |
+| **Record damaged** | The app can't read what it saved about this runner | [Remove it](7-remove.md#when-removal-fails) and set it up again |
 | **Needs attention** | Something else is wrong; the reason is below the status | Follow the reason shown |
 
 ## Runner details
@@ -121,7 +123,7 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 | **Overview** | Target, service, GitHub status and ID, labels, runner version; under **Access and security** the runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
 | **Jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels and access](#change-settings-in-place), clone; **Maintenance**: start at boot, repair, runner version and the last setup step by step; removal |
+| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels and access](#change-settings-in-place), clone; **Maintenance**: start at boot, [rename](#rename-a-runner), repair, runner version and the last setup step by step; removal |
 
 ![Runner details: overview](images/runner-details.png)
 
@@ -187,14 +189,37 @@ ghrunner runner reconfigure NAME --start-at-boot=false
 ghrunner runner reconfigure NAME --group builders            # organization runners
 ```
 
-Desktop: open the runner, then **Settings → Labels and access**.
+Desktop: open the runner, then **Settings → Labels and access**. While a job runs,
+saving is refused unless you choose **Cancel a running job and save now**
+(CLI: `--force`).
 
 The runner user, work folder, profile and registration can't change in place.
 Make a new runner with them instead, then remove the old one:
 
 ```sh
-ghrunner runner clone NAME --name NAME-2 --yes
+ghrunner runner clone NAME --name NEW --yes
 ```
+
+## Rename a runner
+
+GitHub can't rename a runner, so the app registers it again under the new name
+and removes the old one. Its files, work folder, user, folder and Docker access and
+toolchains stay. GitHub gives it a new runner ID, and earlier jobs keep the old name.
+
+Desktop: **Rename…** in the runner's **Actions** menu, or on its page under
+**Settings → Maintenance**. Enter the name, choose **Review**, then **Rename runner**.
+
+```sh
+ghrunner runner rename NAME NEW --dry-run
+ghrunner runner rename NAME NEW --yes
+```
+
+- The service restarts, so a running job is protected. **Force** (`--force`) cancels
+  it, and goes on if GitHub doesn't remove the old name.
+- Without a saved account you paste two one-hour tokens from GitHub: a registration
+  token and a removal token.
+- The runner's user keeps its name, for example `ghr-NAME`.
+- Workflows choose runners by label, so they don't notice a new name.
 
 ## Run several jobs at the same time
 
@@ -203,24 +228,27 @@ runners with the same labels; GitHub gives each waiting job to a free one.
 
 Desktop: open the runner, then **Settings → Jobs at the same time**. Enter a
 number from 1 to 16 and choose **Review change**. The app adds copies named
-`NAME-2`, `NAME-3` and so on, each with its own work folder. A lower number
-removes the highest-numbered copies, with their work folders and dedicated
-users, and unregisters them; a copy that is running a job is not removed.
+`NAME-2`, `NAME-3` and so on, each with its own work folder, and
+[renames](#rename-a-runner) the runner itself to `NAME-1`. Clear that choice to
+keep its name. A lower number removes the highest-numbered copies, with their work
+folders and dedicated users, and unregisters them. A copy that is running a job is not
+removed unless you choose **Force**, which cancels the job and goes on if a step fails.
 
 - If you gave the runner's user a name of your own, or chose an existing user,
   the copies run as that same user and can read each other's files. A user the
   app named after the runner is not shared: each copy gets its own.
 - The copies share the computer's processor, memory and disk, so raise the
   number in small steps.
-- Without a saved account, adding asks for one registration token; removing
-  needs an account.
+- Without a saved account, adding asks for a registration token, removing for a
+  removal token, and renaming for both.
 - Copies are found by their name, target, group and labels. Later changes to
   the first runner don't reach them, so change several runners one by one.
 - Your computer may ask for administrator approval for each runner.
 
 ```sh
-ghrunner runner clone NAME --name NAME-2 --yes   # one more job at a time
-ghrunner runner remove NAME-2 --dry-run          # review before removing it again
+ghrunner runner scale NAME 4 --dry-run   # NAME-1 to NAME-4: what it adds and renames
+ghrunner runner scale NAME 4 --yes       # --keep-name leaves NAME as it is
+ghrunner runner scale NAME-1 2 --yes     # removes NAME-4 and NAME-3
 ```
 
 ## Change the runner version

@@ -6,7 +6,7 @@ import {
   TableRow, TableSelectAll, TableSelectRow, TableToolbar, TableToolbarContent, TableToolbarSearch, Tabs, Tag,
 } from '@carbon/react';
 import { Add, Renew } from '@carbon/icons-react';
-import { accountLabel, api, here, legacyTarget, migrationGuide, authorizes, onComputer } from './backend';
+import { accountLabel, api, damaged, here, jobAtRisk, legacyTarget, migrationGuide, needsForce, authorizes, onComputer, removed as wasRemoved, renamedTo } from './backend';
 import type {
   Account, FolderGrant, Job, LocalRunner, RemoveOptions, ReviewItem, RunnerDefaults, RunnerPlan, RunnerRequest, TargetInfo,
 } from './backend';
@@ -52,6 +52,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   const jit = initial?.jit ?? false; // set up with the ghrunner command; finishing its setup keeps the choice
   const [ephemeral, setEphemeral] = useState(initial?.ephemeral ?? false);
   const [disableUpdate, setDisableUpdate] = useState(initial?.disable_update ?? false);
+  const [replace, setReplace] = useState(false);
   const [startAtBoot, setStartAtBoot] = useState(initial?.start_at_boot ?? true);
   const [existing, setExisting] = useState(initial ? !initial.create_user : false);
   const [user, setUser] = useState(initial?.user ?? '');
@@ -110,7 +111,7 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
     if (!info) return undefined;
     return {
       target: info.target, name: runnerName, labels: labels.split(',').map((label) => label.trim()).filter(Boolean),
-      group: info.target.scope === 'repo' ? '' : group.trim(), ephemeral: !jit && ephemeral, jit, disable_update: disableUpdate,
+      group: info.target.scope === 'repo' ? '' : group.trim(), ephemeral: !jit && ephemeral, jit, disable_update: disableUpdate, ...(!jit && replace ? { replace } : {}),
       user: user.trim() || (existing ? '' : info.default_user ?? ''), create_user: !existing,
       workspace: workspace.trim(), folders: folders.filter((folder) => folder.path.trim()), start_at_boot: !jit && startAtBoot,
       profile, docker: docker !== 'none', docker_rootful: docker === 'rootful', outbound: outbound ? 'web' : '',
@@ -232,6 +233,8 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
           <Checkbox id="runner-ephemeral" labelText="Ephemeral: take one job, then unregister" checked={!jit && ephemeral} disabled={jit} onChange={(_, { checked }) => setEphemeral(checked)} />
           <Checkbox id="runner-update" labelText="Turn off the runner’s automatic updates" checked={disableUpdate} onChange={(_, { checked }) => setDisableUpdate(checked)}
             helperText={disableUpdate ? 'GitHub only sends jobs to runners within its supported versions; use Change runner version in the runner’s Settings to update it.' : undefined} />
+          <Checkbox id="runner-replace" labelText="Replace a runner that already has this name on GitHub" checked={!jit && replace} disabled={jit} onChange={(_, { checked }) => setReplace(checked)}
+            helperText="For a runner whose computer is gone. Without this, setup stops if GitHub already lists the name." />
         </fieldset>
       </>}
       {page === 'user' && info && <>
@@ -319,11 +322,16 @@ export function AddRunner({ profiles, activeAccount = '', mode, initial, onClose
   </Dialog>;
 }
 
+// A button that disappears when pressed would drop the keyboard focus out of the dialog.
+const focusDialog = (button: HTMLElement) => button.closest<HTMLElement>('[role=dialog], [role=alertdialog]')?.focus();
+
 function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; profiles: Account[]; onClose: (changed: boolean, removed: boolean) => void }) {
   const record = runner.record;
   const legacy = legacyTarget(record.request.target);
+  const broken = damaged(runner);
   const eligible = profiles;
-  const [options, setOptions] = useState<RemoveOptions>({ unregister: record.registered && !legacy, delete_workspace: false, delete_user: false, force: false });
+  const [options, setOptions] = useState<RemoveOptions>({ unregister: record.registered && !legacy, delete_workspace: false, delete_user: false, force: broken });
+  const [left, setLeft] = useState<string[]>([]);
   const [account, setAccount] = useState(eligible.find((item) => item.default)?.id ?? eligible[0]?.id ?? '');
   const [token, setToken] = useState('');
   const [working, setWorking] = useState(false);
@@ -337,14 +345,15 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
     return () => { current = false; };
   }, [record.request.name, options]);
   const url = settingsURL(record.request.target);
-  async function remove() {
-    const secret = token;
+  async function remove(options: RemoveOptions) {
+    const secret = token.trim();
     setToken('');
     setWorking(true);
     setError('');
     setSteps([]);
     try {
-      await api.removeRunner(record.request.name, options, options.unregister && account ? account : '', secret);
+      const result = await api.removeRunner(record.request.name, options, options.unregister && account ? account : '', secret);
+      setLeft(result?.left ?? []);
       setDone(true);
     } catch (failure) {
       setError(message(failure));
@@ -352,18 +361,20 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
       setWorking(false);
     }
   }
-  const ready = !options.unregister || Boolean(account) || Boolean(token.trim());
+  const ready = !options.unregister || options.force || Boolean(account) || Boolean(token.trim());
   return <Dialog danger hasScrollingContent modalHeading={'Remove ' + record.request.name + onComputer()} modalLabel={record.request.target.name}
     primaryButtonText={done ? 'Done' : 'Remove runner'} primaryButtonDisabled={working || (!done && !ready)}
     secondaryButtonText={done || working ? '' : 'Cancel'}
     onRequestClose={() => !working && onClose(done || steps.length > 0, done)}
-    onRequestSubmit={() => done ? onClose(true, true) : void remove()}>
+    onRequestSubmit={() => done ? onClose(true, true) : void remove(options)}>
     <div className="stack">
       {!done && <>
         <p>Removes the runner from {here()}: its service stops and is uninstalled, the folder and Docker access setup added is revoked, and the runner files are deleted. To pause instead, close this and choose Stop or Don’t start at boot.</p>
-        {runner.service.busy && <InlineNotification kind="warning" lowContrast hideCloseButton title="A job is running" subtitle="Removing now cancels it." />}
-        {runner.service.busy && <Checkbox id="remove-force" labelText="Remove anyway and cancel the job" checked={options.force} onChange={(_, { checked }) => setOptions({ ...options, force: checked })} />}
-        <Checkbox id="remove-unregister" labelText="Also remove it from GitHub" disabled={!record.registered || legacy} checked={options.unregister}
+        {broken && <InlineNotification kind="warning" lowContrast hideCloseButton title="Its record is damaged" subtitle="Only its service and files can be removed. Its user, work folder, folder access and GitHub registration are unknown and stay." />}
+        {jobAtRisk(runner) && <InlineNotification kind="warning" lowContrast hideCloseButton title={runner.service.busy ? 'A job is running' : 'The job state is unknown'} subtitle="Removal is refused unless you force it, which cancels the job." />}
+        <Checkbox id="remove-force" labelText="Force: cancel a running job and go on if a step fails" checked={options.force} disabled={broken}
+          helperText="What can’t be undone is listed afterwards." onChange={(_, { checked }) => setOptions({ ...options, force: checked })} />
+        {!broken && <><Checkbox id="remove-unregister" labelText="Also remove it from GitHub" disabled={!record.registered || legacy} checked={options.unregister}
           helperText={legacy ? 'Its registration is on a GitHub Enterprise target this version doesn’t contact. Remove it here, then delete it on that host’s runner settings page.'
             : record.registered ? 'Unregisters it, so GitHub stops listing it. If you don’t, GitHub keeps it as offline until you delete it there.' : 'It isn’t registered.'}
           onChange={(_, { checked }) => setOptions({ ...options, unregister: checked })} />
@@ -380,7 +391,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
           checked={options.delete_workspace} onChange={(_, { checked }) => setOptions({ ...options, delete_workspace: checked })} />
         <Checkbox id="remove-user" labelText={'Delete the user ' + record.request.user} disabled={!record.user_created}
           helperText={record.user_created ? 'Setup created it; its home folder is deleted too.' : 'It existed before setup, so it’s kept.'}
-          checked={options.delete_user} onChange={(_, { checked }) => setOptions({ ...options, delete_user: checked })} />
+          checked={options.delete_user} onChange={(_, { checked }) => setOptions({ ...options, delete_user: checked })} /></>}
         {plan && <dl className="details-list" aria-label="What removal changes">
           {plan.map((item) => <div key={item.title} className="details-row"><dt>{item.title}</dt>
             <dd>{item.detail}{item.risk && <strong className="risk"> {item.risk}</strong>}</dd></div>)}
@@ -389,7 +400,73 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
       {working && steps.length === 0 && <InlineLoading description={waiting()} />}
       <StepList steps={steps} label="Removal progress" />
       {done && <p role="status" className="feedback">Removed.</p>}
+      {done && left.length > 0 && <InlineNotification kind="warning" lowContrast hideCloseButton title="Left behind" subtitle={left.join(' · ')} />}
       <ErrorNotice error={error} title="Removal didn’t finish" />
+      {error && !options.force && <div>
+        <p>You can force it: a running job is cancelled, steps that fail are skipped and listed, and the runner is no longer managed here.</p>
+        <Button size="sm" kind="danger--tertiary" disabled={working} onClick={(event) => { focusDialog(event.currentTarget); const next = { ...options, force: true }; setOptions(next); void remove(next); }}>Force removal</Button>
+      </div>}
+    </div>
+  </Dialog>;
+}
+
+// GitHub can't rename a runner: it is registered again under the new name, and its files, user and access stay.
+function RenameRunner({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: (name?: string, problem?: string) => void }) {
+  const { record } = runner;
+  const name = record.request.name;
+  const [to, setTo] = useState('');
+  const [plan, setPlan] = useState<ReviewItem[]>();
+  const [registration, setRegistration] = useState('');
+  const [removal, setRemoval] = useState('');
+  const [force, setForce] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [steps, setSteps] = useProgress(name);
+  const moved = renamedTo(error); // it has the new name, but its setup did not finish
+  const close = () => moved ? onClose(moved, error) : onClose(steps.length ? name : undefined);
+  const url = settingsURL(record.request.target);
+  const pasteRegistration = !account && !record.request.jit;
+  const pasteRemoval = !account && record.registered;
+  async function submit() {
+    setBusy(true);
+    setError('');
+    try {
+      if (!plan) setPlan(await api.planRunnerRename(name, to));
+      else {
+        setSteps([]);
+        const tokens = [registration.trim(), removal.trim()];
+        setRegistration('');
+        setRemoval('');
+        await api.renameRunner(name, to, account, tokens[0], tokens[1], force);
+        onClose(to);
+      }
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const ready = plan ? (!pasteRegistration || registration.trim()) && (!pasteRemoval || removal.trim() || force) && (!jobAtRisk(runner) || force) : to;
+  // After a failure the runner may already have its new name, so the list is read again.
+  return <Dialog hasScrollingContent danger={force} modalHeading={'Rename ' + name + onComputer()} modalLabel={record.request.target.name}
+    primaryButtonText={moved ? 'Close' : plan ? 'Rename runner' : 'Review'} secondaryButtonText={moved ? '' : 'Cancel'} primaryButtonDisabled={busy || (!moved && !ready)}
+    onRequestClose={() => { if (!busy) close(); }} onRequestSubmit={() => moved ? close() : void submit()}>
+    <div className="stack">
+      <TextInput id="rename-to" labelText="New name" helperText="Letters, digits, dot, dash or underscore. GitHub shows this name." value={to} disabled={busy || Boolean(moved)}
+        onChange={(event) => { setTo(event.target.value.trim()); setPlan(undefined); }} data-modal-primary-focus />
+      {plan && <>
+        <dl className="details-list" aria-label="What this changes">
+          {plan.map((item) => <div key={item.title} className="details-row"><dt>{item.title}</dt>
+            <dd>{item.detail}{item.risk && <strong className="risk"> {item.risk}</strong>}</dd></div>)}
+        </dl>
+        {(pasteRegistration || pasteRemoval) && <p>Without an account, copy the tokens from <button type="button" className="link-button" onClick={() => void Browser.OpenURL(url)}>{url}</button>. They work for one hour and are never saved.</p>}
+        {pasteRegistration && <PasswordInput id="rename-registration" labelText="Registration token" autoComplete="off" helperText="From New self-hosted runner." value={registration} onChange={(event) => setRegistration(event.target.value)} />}
+        {pasteRemoval && <PasswordInput id="rename-removal" labelText="Removal token" autoComplete="off" helperText="From the runner’s page, Remove." value={removal} onChange={(event) => setRemoval(event.target.value)} />}
+        <Checkbox id="rename-force" labelText="Force: cancel a running job, and go on if GitHub keeps the old name" checked={force} disabled={busy} onChange={(_, { checked }) => setForce(checked)} />
+      </>}
+      {busy && steps.length === 0 && <InlineLoading description={plan ? waiting() : 'Checking…'} />}
+      <StepList steps={steps} label="Rename progress" />
+      <ErrorNotice error={error} title={plan ? 'The rename didn’t finish' : 'Choose another name'} />
     </div>
   </Dialog>;
 }
@@ -427,16 +504,30 @@ function Labels({ runner, account, onClose }: { runner: LocalRunner; account: st
 
 // The same change on several runners, one after the other: each reports its own result, and one failure doesn't stop the rest.
 export function BatchDialog({ heading, button, danger, ready = true, tasks, children, onClose }: {
-  heading: string; button: string; danger?: boolean; ready?: boolean; tasks: { name: string; run: () => Promise<unknown> }[]; children: ReactNode; onClose: (changed: boolean) => void;
+  heading: string; button: string; danger?: boolean; ready?: boolean; children: ReactNode; onClose: (changed: boolean) => void;
+  tasks: { name: string; run: () => Promise<unknown>; force?: () => Promise<unknown> }[]; // force is offered after run failed
 }) {
-  const [results, setResults] = useState<{ name: string; error: string }[]>([]);
+  const [results, setResults] = useState<{ name: string; error: string; left?: string }[]>([]);
+  const [forced, setForced] = useState(false);
   const [state, setState] = useState<'ask' | 'busy' | 'done'>('ask');
   async function apply() {
     setState('busy');
     for (const task of tasks) {
-      let error = '';
-      try { await task.run(); } catch (failure) { error = message(failure); }
-      setResults((all) => [...all, { name: task.name, error }]);
+      const result = await attempt(task.name, task.run);
+      setResults((all) => [...all, result]);
+    }
+    setState('done');
+  }
+  async function attempt(name: string, run: () => Promise<unknown>) {
+    try { return { name, error: '', left: ((await run()) as { left?: string[] } | null)?.left?.join('; ') }; } catch (failure) { return { name, error: message(failure) }; }
+  }
+  const failed = results.flatMap((result, index) => result.error && tasks[index]?.force ? [index] : []);
+  async function forceFailed() {
+    setForced(true);
+    setState('busy');
+    for (const index of failed) {
+      const result = await attempt(tasks[index].name, tasks[index].force!);
+      setResults((all) => all.map((item, i) => i === index ? result : item));
     }
     setState('done');
   }
@@ -445,11 +536,15 @@ export function BatchDialog({ heading, button, danger, ready = true, tasks, chil
     onRequestClose={() => { if (state !== 'busy') onClose(state === 'done'); }} onRequestSubmit={() => state === 'done' ? onClose(true) : void apply()}>
     <div className="stack">
       {state === 'ask' && children}
-      {results.length > 0 && <dl className="details-list" role="status" aria-label="Results">
+      {results.length > 0 && <div role="status" aria-label="Results"><dl className="details-list">
         {results.map((item, index) => <div key={index} className="details-row"><dt>{item.name}</dt>
-          <dd>{item.error ? <LongText><strong className="risk">Failed</strong> · {item.error}</LongText> : 'Done'}</dd></div>)}
-      </dl>}
-      {state === 'busy' && <InlineLoading description={`${results.length} of ${tasks.length} finished…`} />}
+          <dd>{item.error ? <LongText><strong className="risk">Failed</strong> · {item.error}</LongText> : item.left ? <LongText>Done · left behind: {item.left}</LongText> : 'Done'}</dd></div>)}
+      </dl></div>}
+      {state === 'done' && failed.length > 0 && !forced && <div>
+        <p>You can force these: running jobs are cancelled and steps that fail are skipped and listed.</p>
+        <Button size="sm" kind="danger--tertiary" onClick={(event) => { focusDialog(event.currentTarget); void forceFailed(); }}>{`Force the ${failed.length} that failed`}</Button>
+      </div>}
+      {state === 'busy' && forced ? <InlineLoading description="Forcing…" /> : state === 'busy' && <InlineLoading description={`${results.length} of ${tasks.length} finished…`} />}
     </div>
   </Dialog>;
 }
@@ -474,18 +569,21 @@ export function BulkLabels({ runners, skipped = [], account, onClose }: { runner
 function BulkRemove({ runners, account, onClose }: { runners: LocalRunner[]; account: string; onClose: (changed: boolean) => void }) {
   const [unregister, setUnregister] = useState(Boolean(account));
   const [workspace, setWorkspace] = useState(false);
+  const [users, setUsers] = useState(false);
   const [force, setForce] = useState(false);
+  const remove = ({ record }: LocalRunner, force: boolean) => {
+    const leave = unregister && record.registered && !legacyTarget(record.request.target);
+    return api.removeRunner(record.request.name, { unregister: leave, delete_workspace: workspace && record.workspace_created, delete_user: users && record.user_created, force }, leave ? account : '', '');
+  };
   return <BatchDialog danger heading={`Remove ${runners.length} ${runners.length === 1 ? 'runner' : 'runners'}${onComputer()}`} button="Remove runners" onClose={onClose}
-    tasks={runners.map(({ record }) => ({ name: record.request.name, run: () => {
-      const leave = unregister && record.registered && !legacyTarget(record.request.target);
-      return api.removeRunner(record.request.name, { unregister: leave, delete_workspace: workspace && record.workspace_created, delete_user: false, force }, leave ? account : '', '');
-    } }))}>
+    tasks={runners.map((runner) => ({ name: runner.record.request.name, run: () => remove(runner, force), force: force ? undefined : () => remove(runner, true) }))}>
     <p>{runners.map((runner) => runner.record.request.name).join(', ')}</p>
-    <p>Removes them from {here()}: their services and files are deleted. Their users stay. A runner that is running a job is left unchanged unless you cancel its job below.</p>
+    <p>Removes them from {here()}: their services and files are deleted. A runner that is running a job is left unchanged unless you cancel its job below.</p>
     <Checkbox id="bulk-remove-unregister" labelText="Also remove them from GitHub" checked={unregister} disabled={!account} onChange={(_, { checked }) => setUnregister(checked)}
       helperText={account ? 'With the GitHub account chosen at the top. Otherwise GitHub lists them as offline.' : 'Choose a GitHub account at the top for this, or remove each runner on its own with a token.'} />
     <Checkbox id="bulk-remove-workspace" labelText="Also delete the work folders setup created" checked={workspace} onChange={(_, { checked }) => setWorkspace(checked)} />
-    <Checkbox id="bulk-remove-force" labelText="Cancel any running job on these runners and remove them anyway" checked={force} onChange={(_, { checked }) => setForce(checked)} />
+    <Checkbox id="bulk-remove-users" labelText="Also delete the users setup created" checked={users} onChange={(_, { checked }) => setUsers(checked)} helperText="A user another runner still needs is kept." />
+    <Checkbox id="bulk-remove-force" labelText="Cancel any running job on these runners and go on if a step fails" checked={force} onChange={(_, { checked }) => setForce(checked)} />
     {here() === 'this computer' && <p className="helper">Your computer may ask for administrator authorization for each runner.</p>}
   </BatchDialog>;
 }
@@ -553,7 +651,7 @@ function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRun
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const risky = runner.service.busy || Boolean(runner.problem?.startsWith('Could not tell'));
+  const risky = jobAtRisk(runner) || needsForce(error) || force;
   async function review() {
     setBusy(true); setError(''); setPlan(undefined);
     try { setPlan(await api.planRunnerUpdate(name, version.trim(), rollback)); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
@@ -585,7 +683,7 @@ function RunnerVersion({ runner, rollback, target, onClose }: { runner: LocalRun
 }
 
 type Verb = 'start' | 'stop' | 'restart' | 'enable' | 'disable' | 'repair';
-type Action = { kind: 'remove' | 'labels' | 'resume' | 'update' | 'rollback' | 'logs' | 'jobs'; runner: LocalRunner; target?: string }
+type Action = { kind: 'remove' | 'rename' | 'labels' | 'resume' | 'update' | 'rollback' | 'logs' | 'jobs'; runner: LocalRunner; target?: string }
   | { kind: 'control'; runner: LocalRunner; verb: Verb };
 
 const verbs: Record<Verb, { title: string; button: string; done: string }> = {
@@ -606,8 +704,6 @@ const bulkTitles: Record<BulkAction, string> = {
 const quickActions: BulkAction[] = ['start', 'stop', 'restart', 'update']; // the rest are under More
 const interruptsJobs = (action: BulkAction) => ['stop', 'restart', 'repair', 'update'].includes(action);
 
-export const jobUnknown = (runner: LocalRunner) => Boolean(runner.problem?.startsWith('Could not tell'));
-
 // Every service change shows what it does first; one that can cancel a job needs explicit consent.
 function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: Verb; onClose: (changed: boolean) => void }) {
   const name = runner.record.request.name;
@@ -615,7 +711,7 @@ function ControlRunner({ runner, verb, onClose }: { runner: LocalRunner; verb: V
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const risky = interruptsJobs(verb) && (runner.service.busy || jobUnknown(runner));
+  const risky = interruptsJobs(verb) && (jobAtRisk(runner) || needsForce(error) || force);
   useEffect(() => {
     let current = true;
     api.planRunnerControl(name, verb).then((items) => { if (current) setPlan(items); }, (failure) => { if (current) setError(message(failure)); });
@@ -665,7 +761,7 @@ function BulkRunners({ runners: selected, action, version, onClose }: { runners:
   const runners = selected.filter((runner) => !ahead.includes(runner));
   const names = runners.map((runner) => runner.record.request.name);
   const count = `${names.length} ${names.length === 1 ? 'runner' : 'runners'}`;
-  const atRisk = interruptsJobs(action) ? runners.filter((runner) => runner.service.busy || jobUnknown(runner)).map((runner) => runner.record.request.name) : [];
+  const atRisk = interruptsJobs(action) ? runners.filter(jobAtRisk).map((runner) => runner.record.request.name) : [];
   // Consent covers the jobs shown when it was given; a job that starts later needs it again.
   const risk = atRisk.join('\n');
   useEffect(() => setForce(false), [risk]);
@@ -685,10 +781,10 @@ function BulkRunners({ runners: selected, action, version, onClose }: { runners:
   return <Dialog size="sm" danger={force && !results} modalHeading={`${bulkTitles[action]}: ${count}${onComputer()}`} primaryButtonText={results ? 'Done' : 'Apply to ' + count}
     secondaryButtonText={results ? '' : 'Cancel'} primaryButtonDisabled={busy || !names.length} onRequestClose={close} onRequestSubmit={() => results ? close() : void apply()}>
     <div className="stack">
-      {results ? <dl className="details-list" role="status" aria-label="Results">
+      {results ? <div role="status" aria-label="Results"><dl className="details-list">
         {results.map((item) => <div key={item.name} className="details-row"><dt>{item.name}</dt>
           <dd>{item.error ? <LongText><strong className="risk">Failed</strong> · {item.error}</LongText> : 'Done'}</dd></div>)}
-      </dl> : <>
+      </dl></div> : <>
         <p>{names.join(', ')}</p>
         {action === 'update' && <p>Installs runner version {version ?? 'pinned by this app'}. The replaced version is kept for rollback.</p>}
         {ahead.length > 0 && <p>Left unchanged, because they have a newer version: {ahead.map((runner) => runner.record.request.name).join(', ')}.</p>}
@@ -726,6 +822,8 @@ const githubReason = (problem: string) => knownReason(problem) ?? `Its status on
 function statusOf(runner: LocalRunner): RunnerState {
   const hidden = hiddenFromAccount(runner);
   const { record, service, github } = runner;
+  if (damaged(runner)) return { text: 'Record damaged', tag: 'red', detail: runner.problem, attention: true };
+  if (wasRemoved(runner)) return { text: 'Removed', tag: 'gray', detail: runner.problem };
   const problem = hidden ? undefined : runner.problem;
   // Only GitHub's side is unknown then, such as while GitHub can't be reached.
   const unread = problem?.startsWith('GitHub: ');
@@ -764,8 +862,8 @@ function githubState(runner: LocalRunner, profile: string) {
 }
 
 // One place for everything about a runner: its state, jobs, logs, access and settings.
-function RunnerPage({ runner, all, refresh, others, account: chosen, update, onAction, onChanged }: {
-  runner: LocalRunner; all: LocalRunner[]; refresh: ReactNode; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'remove', target?: string) => void; onChanged: () => void;
+function RunnerPage({ runner, all, refresh, others, account: chosen, update, onAction, onChanged, onRenamed }: {
+  runner: LocalRunner; all: LocalRunner[]; refresh: ReactNode; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'resume' | 'update' | 'rollback' | 'rename' | 'remove', target?: string) => void; onChanged: () => void; onRenamed: (to: string, text: string) => void;
 }) {
   const { record, service, github } = runner;
   const r = record.request;
@@ -773,6 +871,11 @@ function RunnerPage({ runner, all, refresh, others, account: chosen, update, onA
   const [tab, setTab] = useState(0);
   const [logs, setLogs] = useState(0); // reading logs asks for administrator authorization, so only on request
   const legacy = legacyTarget(r.target);
+  if (damaged(runner)) return <>
+    <div className="runner-status" role="group" aria-label="Status"><RunnerStatus runner={runner} /></div>
+    <p>Only its name is known, so all the app can do is remove its service and files.</p>
+    <div className="toolbar"><Button size="md" kind="danger--tertiary" onClick={() => onAction('remove')}>{'Remove from ' + here() + '…'}</Button>{refresh}</div>
+  </>;
   return <>
     {legacy && <InlineNotification kind="warning" lowContrast hideCloseButton title="Registered on a target this version doesn’t manage"
       subtitle="It keeps running and can be stopped, repaired or removed here. Unregister it on that host’s runner settings page." />}
@@ -818,17 +921,18 @@ function RunnerPage({ runner, all, refresh, others, account: chosen, update, onA
         {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">{here() === 'this computer' ? 'Reading logs asks for administrator authorization.' : 'Logs are read as an administrator.'}</p>}
       </div></TabPanel>
       <TabPanel>
-        <RunnerSettings runner={runner} all={all} profile={account} onChanged={onChanged} />
+        <RunnerSettings runner={runner} all={all} profile={account} onChanged={onChanged} onRenamed={onRenamed} />
         <section className="ops-panel" aria-label="Maintenance">
           <h2 className="section-heading">Maintenance</h2>
           <div className="toolbar">
             <Button size="sm" kind="tertiary" disabled={legacy && !record.registered} onClick={() => record.registered ? onAction('repair') : onAction('resume')}>{record.registered ? 'Repair…' : 'Finish setup…'}</Button>
             <Button size="sm" kind="tertiary" disabled={!service.installed && !service.start_at_boot} onClick={() => onAction(service.start_at_boot ? 'disable' : 'enable')}>{service.start_at_boot ? 'Don’t start at boot…' : 'Start at boot…'}</Button>
+            <Button size="sm" kind="tertiary" disabled={legacy} onClick={() => onAction('rename')}>Rename…</Button>
             <Button size="sm" kind="tertiary" disabled={!record.installed} onClick={() => onAction('update')}>Change runner version…</Button>
             {record.previous_runner_version && <Button size="sm" kind="tertiary" onClick={() => onAction('rollback')}>Roll back to {record.previous_runner_version}…</Button>}
           </div>
           <p className="helper">Last changed {new Date(record.updated).toLocaleString()}. {record.registered ? 'Registered on GitHub.' : 'Not registered.'} {record.installed ? 'Service installed.' : 'Service not installed.'}</p>
-          {record.steps.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
+          {record.steps?.length > 0 && <StepList steps={record.steps} label="Last setup or repair" />}
           <h2 className="section-heading">Remove</h2>
           <p>Stops the runner and deletes it from {here()}. You choose what happens to its user, work folder and GitHub registration.</p>
           <Button size="sm" kind="danger--tertiary" onClick={() => onAction('remove')}>{'Remove from ' + here() + '…'}</Button>
@@ -891,6 +995,16 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     setAction(undefined);
     if (changed) { if (label && runner) setNotice(label + ': ' + runner); reload(); }
   };
+  // Shows the new name at once; the page would say the runner is gone until the list is read again.
+  const openPage = useRef(name); // the page now open, for changes that finish after leaving it
+  useEffect(() => { openPage.current = name; return () => { openPage.current = ''; }; }, [name]);
+  function renamed(from: string, to: string, text: string) {
+    setItems((all) => all?.map((item) => item.record.request.name === from ? { ...item, record: { ...item.record, request: { ...item.record.request, name: to } } } : item));
+    setSelected((all) => all.filter((item) => item !== from));
+    setNotice(text);
+    if (openPage.current === from) open(to);
+    reload();
+  }
   function control(runner: LocalRunner, verb: Verb) {
     setNotice('');
     setAction({ kind: 'control', runner, verb });
@@ -982,7 +1096,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
               {runner.service.start_at_boot ? 'starts at boot' : 'doesn’t start at boot'}</span></TableCell>
             <TableCell className="actions-cell">
               <div className="toolbar" role="group" aria-label={'Actions for ' + r.name}>
-              {!runner.record.registered && runner.problem && !legacy &&
+              {!runner.record.registered && runner.problem && !legacy && !damaged(runner) &&
                 <Button size="sm" kind="tertiary" onClick={() => setAction({ kind: 'resume', runner })}>Finish setup…</Button>}
               {update && <Button size="sm" kind="tertiary" onClick={() => { setNotice(''); setAction({ kind: 'update', runner, target: update }); }}>Update…</Button>}
               {runner.record.registered && !runner.service.installed && <Button size="sm" kind="tertiary" onClick={() => control(runner, 'repair')}>Repair…</Button>}
@@ -1001,7 +1115,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
                   onClick={() => control(runner, runner.service.start_at_boot ? 'disable' : 'enable')} />
                 <MenuItemDivider />
                 <MenuItem label="Edit labels" disabled={!canRemote} onClick={() => setAction({ kind: 'labels', runner })} />
-                <MenuItem label={runner.record.registered ? 'Repair…' : 'Finish setup…'} disabled={!runner.record.registered && legacy} onClick={() => runner.record.registered
+                <MenuItem label="Rename…" disabled={legacy || damaged(runner)} onClick={() => { setNotice(''); setAction({ kind: 'rename', runner }); }} />
+                <MenuItem label={runner.record.registered ? 'Repair…' : 'Finish setup…'} disabled={!runner.record.registered && (legacy || damaged(runner))} onClick={() => runner.record.registered
                   ? control(runner, 'repair') : setAction({ kind: 'resume', runner })} />
                 <MenuItem label="Change runner version…" disabled={!runner.record.installed} onClick={() => { setNotice(''); setAction({ kind: 'update', runner }); }} />
                 {runner.record.previous_runner_version && <MenuItem label={`Roll back to ${runner.record.previous_runner_version}…`} onClick={() => { setNotice(''); setAction({ kind: 'rollback', runner }); }} />}
@@ -1020,8 +1135,8 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on ' + here()}>
     {!name ? list : <>
       {messages}
-      {runner ? <RunnerPage key={name} runner={runner} all={items ?? []} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} update={updateFor(runner, defaults?.runner_version)} onChanged={reload}
-        onAction={(kind, target) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'remove', runner, target })} />
+      {runner ? <RunnerPage key={name} runner={runner} all={items ?? []} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} update={updateFor(runner, defaults?.runner_version)} onChanged={reload} onRenamed={(to, text) => renamed(name, to, text)}
+        onAction={(kind, target) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'resume' | 'update' | 'rollback' | 'rename' | 'remove', runner, target })} />
         : items && <EmptyState title={'This runner isn’t on ' + here()}>
           <p>It may have been removed.</p>
           <div className="toolbar"><Button size="md" kind="tertiary" onClick={() => open('')}>Show all runners</Button></div>
@@ -1037,6 +1152,12 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     </Dialog>}
     {action?.kind === 'control' && <ControlRunner runner={action.runner} verb={action.verb} onClose={closed(verbs[action.verb].done)} />}
     {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed, removed) => { closed()(changed); if (removed && name) open(''); }} />}
+    {action?.kind === 'rename' && <RenameRunner runner={action.runner} account={hiddenFromAccount(action.runner) ? '' : profile} onClose={(to, problem) => {
+      const from = action.runner.record.request.name;
+      setAction(undefined);
+      if (!to) return;
+      if (to === from) reload(); else renamed(from, to, problem ?? `Renamed ${from} to ${to}.`);
+    }} />}
     {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
     {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
     {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'} target={action.target}
