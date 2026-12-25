@@ -3,8 +3,10 @@ package runners
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,24 +28,27 @@ type FolderGrant struct {
 // Request describes one runner setup. Desktop and CLI build the same value and
 // call Validate and Review on it before anything changes.
 type Request struct {
-	Target        Target        `json:"target"`
-	Name          string        `json:"name"`
-	Labels        []string      `json:"labels,omitempty"`
-	Group         string        `json:"group,omitempty"`
-	Ephemeral     bool          `json:"ephemeral,omitempty"`
-	DisableUpdate bool          `json:"disable_update,omitempty"`
-	User          string        `json:"user"`
-	CreateUser    bool          `json:"create_user"`
-	Workspace     string        `json:"workspace,omitempty"`
-	Folders       []FolderGrant `json:"folders,omitempty"`
-	Docker        bool          `json:"docker,omitempty"`
-	DockerRootful bool          `json:"docker_rootful,omitempty"` // standard profile only
-	StartAtBoot   bool          `json:"start_at_boot"`
-	Profile       string        `json:"profile,omitempty"`    // "" or restricted (default), standard
-	Outbound      string        `json:"outbound,omitempty"`   // "" (any) or web
-	JIT           bool          `json:"jit,omitempty"`        // registers just in time for each job; see Supervise
-	Adopt         string        `json:"adopt_from,omitempty"` // a runner folder set up by hand whose registration this takes over
-	Replace       bool          `json:"replace,omitempty"`    // take over the name from a runner GitHub already has; asked per attempt, never saved
+	Target        Target            `json:"target"`
+	Name          string            `json:"name"`
+	Labels        []string          `json:"labels,omitempty"`
+	Group         string            `json:"group,omitempty"`
+	Ephemeral     bool              `json:"ephemeral,omitempty"`
+	DisableUpdate bool              `json:"disable_update,omitempty"`
+	User          string            `json:"user"`
+	CreateUser    bool              `json:"create_user"`
+	Workspace     string            `json:"workspace,omitempty"`
+	Folders       []FolderGrant     `json:"folders,omitempty"`
+	Docker        bool              `json:"docker,omitempty"`
+	DockerRootful bool              `json:"docker_rootful,omitempty"` // standard profile only
+	StartAtBoot   bool              `json:"start_at_boot"`
+	Profile       string            `json:"profile,omitempty"`     // "" or restricted (default), standard
+	Outbound      string            `json:"outbound,omitempty"`    // "" (any) or web
+	JIT           bool              `json:"jit,omitempty"`         // registers just in time for each job; see Supervise
+	Adopt         string            `json:"adopt_from,omitempty"`  // a runner folder set up by hand whose registration this takes over
+	Env           map[string]string `json:"env,omitempty"`         // variables for jobs, such as a proxy; kept in plain text
+	CPUPercent    int               `json:"cpu_percent,omitempty"` // Linux: 150 is one and a half processors; 0 is no limit
+	MemoryMB      int               `json:"memory_mb,omitempty"`   // Linux: 0 is no limit
+	Replace       bool              `json:"replace,omitempty"`     // take over the name from a runner GitHub already has; asked per attempt, never saved
 }
 
 // Profiles and outbound policies.
@@ -141,6 +146,7 @@ func (r *Request) Validate() error {
 	if r.Outbound != "" && r.Outbound != OutboundWeb {
 		problems = append(problems, errors.New("outbound must be web or empty for no restriction"))
 	}
+	problems = append(problems, checkEnv(r.Env), checkLimits(r.CPUPercent, r.MemoryMB))
 	if len(r.Folders) > 20 {
 		problems = append(problems, errors.New("grant at most 20 additional folders"))
 	}
@@ -262,6 +268,12 @@ func (r *Request) Review(goos string, credential string, deps []string) []Review
 		}
 	}
 	items = append(items, ReviewItem{Title: "Outbound network", Detail: outbound})
+	if len(r.Env) > 0 {
+		items = append(items, ReviewItem{Title: "Variables", Detail: "Every job gets " + strings.Join(slices.Sorted(maps.Keys(r.Env)), ", ") + ". They are kept in plain text on this computer"})
+	}
+	if r.CPUPercent != 0 || r.MemoryMB != 0 {
+		items = append(items, ReviewItem{Title: "Limits", Detail: limitsText(r)})
+	}
 	dep := "Nothing to install"
 	if len(deps) > 0 {
 		dep = "Install from the system package manager: " + strings.Join(deps, ", ")

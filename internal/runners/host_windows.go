@@ -580,7 +580,7 @@ func readRegular(path string, limit int64) string {
 func pinToolCache(r *Record, a Account) error {
 	path := filepath.Join(InstallDir(r.Request.Name), ".env")
 	var lines []string
-	for _, l := range strings.Split(readRegular(path, 1<<16), "\n") {
+	for _, l := range strings.Split(readRegular(path, envFileLimit), "\n") {
 		if l = strings.TrimRight(l, "\r"); l != "" && !strings.HasPrefix(strings.ToUpper(l), "RUNNER_TOOL_CACHE=") {
 			lines = append(lines, l)
 		}

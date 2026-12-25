@@ -486,7 +486,7 @@ func CheckReconfigure(want Request) (*Record, error) {
 		return nil, err
 	}
 	if !reflect.DeepEqual(withMutable(want, rec.Request), rec.Request) {
-		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels, group, variables and limits change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
 	return rec, errors.Join(want.Validate(), rec.Request.Target.Supported())
 }
@@ -585,7 +585,7 @@ func Batch(ctx context.Context, reqs []HelperRequest, progress Progress) ([]Help
 }
 
 // BulkRequests builds one helper operation per runner for a bulk action:
-// start, stop, restart, enable, disable, repair or update.
+// start, stop, restart, enable, disable, repair, update, clean or remove.
 func BulkRequests(action string, names []string, force bool, version string, remove RemoveOptions) ([]HelperRequest, error) {
 	var reqs []HelperRequest
 	for _, n := range names {
@@ -596,11 +596,13 @@ func BulkRequests(action string, names []string, force bool, version string, rem
 			reqs = append(reqs, HelperRequest{Op: "repair", Name: n, Force: force})
 		case "update":
 			reqs = append(reqs, HelperRequest{Op: "update", Name: n, Runner: version, Force: force})
+		case "clean":
+			reqs = append(reqs, HelperRequest{Op: "clean", Name: n, Force: force})
 		case "remove":
 			opts := remove // each gets a token of its own
 			reqs = append(reqs, HelperRequest{Op: "remove", Name: n, Remove: &opts})
 		default:
-			return nil, errors.New("the action is start, stop, restart, enable, disable, repair, update or remove")
+			return nil, errors.New("the action is start, stop, restart, enable, disable, repair, update, clean or remove")
 		}
 	}
 	return reqs, nil

@@ -154,6 +154,7 @@ func splitList(s string) []string {
 }
 
 func runnerAddCommand(profile *string) *cobra.Command {
+	var settings jobSettings
 	var (
 		target, name, labels, group, workspace, createUser, existingUser       string
 		userProfile, outbound                                                  string
@@ -212,6 +213,9 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 			req := runners.Request{Target: t, Name: firstNonEmpty(name, defaultRunnerName()), Labels: splitList(labels), Group: group,
 				Ephemeral: ephemeral, DisableUpdate: disableUpdate, Workspace: workspace, Docker: docker || dockerRootful, DockerRootful: dockerRootful,
 				StartAtBoot: !noBoot && !jit, Profile: userProfile, Outbound: strings.TrimPrefix(outbound, "any"), JIT: jit, Replace: replace}
+			if err := settings.apply(cmd, &req); err != nil {
+				return err
+			}
 			switch {
 			case existingUser != "" && createUser != "":
 				return invalid(errors.New("choose --create-user or --existing-user, not both"))
@@ -244,6 +248,7 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run`,
 	f.BoolVar(&docker, "docker", false, "Let jobs use Docker: rootless Docker running as the runner user (Linux)")
 	f.BoolVar(&dockerRootful, "docker-rootful", false, "Add the user to the docker group instead (administrator-equivalent; needs --profile standard)")
 	f.StringVar(&outbound, "outbound", "any", "any, or web: only DNS, HTTP and HTTPS ports leave this computer as the runner user, to any host (Linux, Windows)")
+	settings.add(cmd, "")
 	f.BoolVar(&replace, "replace", false, "Take over the name if GitHub already has a runner called that, e.g. from a computer that is gone")
 	f.BoolVar(&ephemeral, "ephemeral", false, "Take one job, then unregister")
 	f.BoolVar(&jit, "jit", false, "Set up without registering; ghrunner runner jit NAME registers a single-use runner for each job")
@@ -375,6 +380,7 @@ func runnerLifecycleCommands(profile *string) []*cobra.Command {
 			}}
 		if action == "stop" || action == "restart" {
 			c.Flags().BoolVar(&force, "force", false, "Act even if a job is running or its state is unknown; a running job is cancelled")
+			canWait(c)
 		}
 		c.Flags().BoolVar(&dry, "dry-run", false, "Show what would change, and whether a job is running, without changing anything")
 		return c
@@ -430,6 +436,7 @@ func runnerLifecycleCommands(profile *string) []*cobra.Command {
 		}}
 
 	repair.Flags().BoolVar(&repairForce, "force", false, "Repair even if a job is running or its state is unknown; a running job is cancelled")
+	canWait(repair)
 	repair.Flags().BoolVar(&repairDry, "dry-run", false, "Show what would be reapplied without changing anything")
 
 	var cloneName, cloneUser string
@@ -518,12 +525,12 @@ the busy state are read from GitHub first (--offline skips this).`,
 	var bulkAll, bulkForce, bulkDry, bulkYes bool
 	var bulkRemove runners.RemoveOptions
 	var bulkVersion string
-	bulk := &cobra.Command{Use: "bulk ACTION [NAME...]", Short: "Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization",
-		Long: `ACTION is start, stop, restart, enable, disable, repair, update or remove. Name
+	bulk := &cobra.Command{Use: "bulk ACTION [NAME...]", Short: "Start, stop, restart, enable, disable, repair, update, clean or remove several runners under one authorization",
+		Long: `ACTION is start, stop, restart, enable, disable, repair, update, clean or remove. Name
 the runners, or pass --all for every runner you may manage. Each change is
 checked and recorded on its own; one failure does not stop the others. remove
 takes --unregister, --delete-workspace and --delete-user as runner remove
-does, and asks first unless you pass --yes.`,
+does. clean and remove ask first unless you pass --yes.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			action, names := args[0], args[1:]
@@ -548,6 +555,11 @@ does, and asks first unless you pass --yes.`,
 				return output(cmd, reqs)
 			}
 			var clients map[string]*githubapi.Client
+			if action == "clean" {
+				if err := agreed(cmd, bulkYes, "Delete the job files of "+strings.Join(names, ", ")+"?"); err != nil {
+					return err
+				}
+			}
 			if action == "remove" {
 				if err := agreed(cmd, bulkYes, "Remove "+strings.Join(names, ", ")+"?"); err != nil {
 					return err
@@ -559,7 +571,7 @@ does, and asks first unless you pass --yes.`,
 			results, err := runners.Batch(cmd.Context(), reqs, printStep(cmd))
 			report := make([]map[string]string, len(results))
 			for i, r := range results {
-				report[i] = map[string]string{"runner": reqs[i].Name, "action": action, "result": firstNonEmpty(r.Error, "done")}
+				report[i] = map[string]string{"runner": reqs[i].Name, "action": action, "result": firstNonEmpty(r.Error, r.Text, "done")}
 				if action == "remove" && r.Error == "" && r.Record != nil {
 					leftOver(cmd, clients[reqs[i].Name], r.Record, *reqs[i].Remove)
 					if len(r.Record.Left) > 0 {
@@ -577,7 +589,8 @@ does, and asks first unless you pass --yes.`,
 	bulk.Flags().BoolVar(&bulkRemove.Unregister, "unregister", false, "remove: also remove them from GitHub, with an account")
 	bulk.Flags().BoolVar(&bulkRemove.DeleteWorkspace, "delete-workspace", false, "remove: also delete the work folders setup created")
 	bulk.Flags().BoolVar(&bulkRemove.DeleteUser, "delete-user", false, "remove: also delete the users setup created")
-	bulk.Flags().BoolVarP(&bulkYes, "yes", "y", false, "remove: without asking")
+	bulk.Flags().BoolVarP(&bulkYes, "yes", "y", false, "clean, remove: without asking")
+	canWait(bulk)
 	bulk.Flags().BoolVar(&bulkDry, "dry-run", false, "List the operations without changing anything")
 	bulk.Flags().StringVar(&bulkVersion, "version", "", "update: the runner version (default: the pinned one)")
 
@@ -616,10 +629,12 @@ that long. Run it under a process manager to keep it going.`,
 
 	var rcLabels, rcGroup, rcOutbound string
 	var rcReads, rcWrites []string
+	var rcSettings jobSettings
 	var rcDocker, rcBoot, rcNoFolders, rcForce, rcDry bool
-	reconfigure := &cobra.Command{Use: "reconfigure NAME", Short: "Change folders, Docker, start at boot, outbound limit, labels or group in place",
+	reconfigure := &cobra.Command{Use: "reconfigure NAME", Short: "Change folders, Docker, start at boot, outbound limit, labels, group, variables or limits in place",
 		Long: `Only the flags given change. --read and --write replace the folder list;
---no-folders removes them all. Access and Docker the runner no longer asks for
+--no-folders removes them all. --env replaces the variables; --no-env removes
+them all. Access and Docker the runner no longer asks for
 are undone as removal would undo them. Labels and group are changed on GitHub
 with an account. The user, workspace, profile and registration settings need
 a new runner: use clone.`,
@@ -656,6 +671,9 @@ a new runner: use clone.`,
 					want.Folders = append(want.Folders, runners.FolderGrant{Path: p, Access: runners.ReadWrite})
 				}
 			}
+			if err := rcSettings.apply(cmd, &want); err != nil {
+				return err
+			}
 			if err := want.Validate(); err != nil {
 				return invalid(err)
 			}
@@ -684,6 +702,10 @@ a new runner: use clone.`,
 	rf2.BoolVar(&rcDocker, "docker", false, "Docker access (--docker=false removes it)")
 	rf2.BoolVar(&rcBoot, "start-at-boot", true, "Start the service when the computer starts")
 	rf2.BoolVar(&rcForce, "force", false, "Reconfigure even if a job is running; a running job is cancelled")
+	canWait(reconfigure)
+	rcSettings.add(reconfigure, "; replaces the list")
+	rf2.BoolVar(&rcSettings.noEnv, "no-env", false, "Remove every variable")
+	reconfigure.MarkFlagsMutuallyExclusive("env", "no-env")
 	rf2.BoolVar(&rcDry, "dry-run", false, "Show the current and new settings without changing anything")
 
 	var updateVersion string
@@ -717,6 +739,7 @@ against the SHA-256 published in their release notes.`,
 		}}
 	update.Flags().StringVar(&updateVersion, "version", "", `Exact version such as 2.338.2, or "latest"; default: the pinned version`)
 	update.Flags().BoolVar(&updateForce, "force", false, "Update even if a job is running or its state is unknown; a running job is cancelled")
+	canWait(update)
 	update.Flags().BoolVar(&updateDry, "dry-run", false, "Show the versions, verification and effects without changing anything")
 
 	var rollbackForce, rollbackDry bool
@@ -732,6 +755,7 @@ against the SHA-256 published in their release notes.`,
 			return output(cmd, rec)
 		}}
 	rollback.Flags().BoolVar(&rollbackForce, "force", false, "Roll back even if a job is running or its state is unknown; a running job is cancelled")
+	canWait(rollback)
 	rollback.Flags().BoolVar(&rollbackDry, "dry-run", false, "Show the switch without changing anything")
 
 	var opts runners.RemoveOptions
@@ -844,7 +868,7 @@ To remove a runner from GitHub when this computer is gone, use delete-remote.`,
 	jobs.Flags().IntVar(&runs, "runs", 10, "How many recent workflow runs to scan (at most 50)")
 	return []*cobra.Command{runnerAddCommand(profile), list, control("start", "Start the runner service"), control("stop", "Stop the runner service"),
 		control("restart", "Restart the runner service"), control("enable", "Start the runner when the computer starts"),
-		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, runnerRenameCommand(profile), runnerScaleCommand(profile), clone, adopt, jitCmd, bulk, update, rollback, remove, deps, labels, deleteRemote, jobs}
+		control("disable", "Do not start the runner when the computer starts"), logs, repair, reconfigure, runnerRenameCommand(profile), runnerScaleCommand(profile), runnerRegisterCommand(profile), runnerCleanCommand(), clone, adopt, jitCmd, bulk, update, rollback, remove, deps, labels, deleteRemote, jobs}
 }
 
 // addRemovalTokens puts a removal token into every request that unregisters a

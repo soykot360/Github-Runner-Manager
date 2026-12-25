@@ -35,6 +35,7 @@ func UpdateRunner(ctx context.Context, h Host, name, version string, owner int, 
 		return nil, err
 	}
 	defer unlock()
+	useProxy(&rec.Request)
 	asset, err := releaseFor(ctx, version)
 	if err != nil {
 		return rec, err
@@ -272,8 +273,8 @@ func PlanUpdate(ctx context.Context, name, version string, rollback bool) ([]Rev
 
 // reconfigurable lists the settings that change without a new registration.
 func withMutable(r Request, from Request) Request {
-	r.Folders, r.Docker, r.DockerRootful, r.StartAtBoot, r.Outbound, r.Labels, r.Group =
-		from.Folders, from.Docker, from.DockerRootful, from.StartAtBoot, from.Outbound, from.Labels, from.Group
+	r.Folders, r.Docker, r.DockerRootful, r.StartAtBoot, r.Outbound, r.Labels, r.Group, r.Env, r.CPUPercent, r.MemoryMB =
+		from.Folders, from.Docker, from.DockerRootful, from.StartAtBoot, from.Outbound, from.Labels, from.Group, from.Env, from.CPUPercent, from.MemoryMB
 	return r
 }
 
@@ -283,7 +284,7 @@ func withMutable(r Request, from Request) Request {
 // again with the new settings. Labels and group on GitHub are changed by the
 // caller; this keeps the journal in step.
 func Reconfigure(ctx context.Context, h Host, want Request, owner int, force bool, progress Progress) (*Record, error) {
-	if err := want.Validate(); err != nil {
+	if err := errors.Join(want.Validate(), limitsSupported(h.OS(), &want)); err != nil {
 		return nil, err
 	}
 	rec, acct, unlock, err := lifecycleStart(ctx, h, want.Name, owner, force, "reconfiguring restarts its service")
@@ -298,7 +299,7 @@ func Reconfigure(ctx context.Context, h Host, want Request, owner int, force boo
 	defer unlockHost()
 	old := rec.Request
 	if !reflect.DeepEqual(withMutable(want, old), old) {
-		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels and group change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
+		return nil, errors.New("only shared folders, Docker, start at boot, the outbound limit, labels, group, variables and limits change in place; to change the user, workspace, profile or registration settings, clone the runner or set it up again")
 	}
 
 	if !reflect.DeepEqual(old.Folders, want.Folders) {

@@ -76,12 +76,13 @@ type Record struct {
 	Steps            []Step         `json:"steps"`
 	Left             []string       `json:"left,omitempty"`        // what a forced removal could not undo
 	RemoteID         int64          `json:"remote_id,omitempty"`   // its ID on GitHub, read when it is removed
+	EnvSet           []string       `json:"env_set,omitempty"`     // names in the runner's .env that setup wrote
+	Replace          bool           `json:"replace,omitempty"`     // take over the name on GitHub when it registers next
 	RenamingTo       string         `json:"renaming_to,omitempty"` // set while a rename moves its folders
 	Updated          time.Time      `json:"updated"`
 
 	removing bool // set while Remove runs, so shared policies leave this runner out
 	forced   bool // set by a forced removal: a failed step does not stop the next ones
-	replace  bool // take over the name from another runner on GitHub
 }
 
 func (r *Record) step(name string) *Step {

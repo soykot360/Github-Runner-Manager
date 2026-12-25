@@ -74,7 +74,8 @@ Every `ghrunner` command with its arguments, flags and examples, exactly as
 - [`ghrunner runner`](#ghrunner-runner): Set up, operate and remove self-hosted runners
   - [`ghrunner runner add`](#ghrunner-runner-add): Set up a runner on this computer: dedicated user, workspace, service and GitHub registration
   - [`ghrunner runner adopt`](#ghrunner-runner-adopt): Take over a runner set up by hand with config.sh
-  - [`ghrunner runner bulk`](#ghrunner-runner-bulk): Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization
+  - [`ghrunner runner bulk`](#ghrunner-runner-bulk): Start, stop, restart, enable, disable, repair, update, clean or remove several runners under one authorization
+  - [`ghrunner runner clean`](#ghrunner-runner-clean): Delete what jobs left in a runner's work folder to free disk space
   - [`ghrunner runner clone`](#ghrunner-runner-clone): Set up a new runner with the settings of a managed one
   - [`ghrunner runner delete-remote`](#ghrunner-runner-delete-remote): Remove a runner from GitHub, e.g. when its computer is gone
   - [`ghrunner runner deps`](#ghrunner-runner-deps): Install libraries the runner needs from the system's package sources
@@ -89,7 +90,8 @@ Every `ghrunner` command with its arguments, flags and examples, exactly as
   - [`ghrunner runner package`](#ghrunner-runner-package): Work with official GitHub Actions runner packages
     - [`ghrunner runner package download`](#ghrunner-runner-package-download): Download and verify the pinned runner archive for this platform
     - [`ghrunner runner package stage`](#ghrunner-runner-package-stage): Prepare a private directory from the verified runner archive
-  - [`ghrunner runner reconfigure`](#ghrunner-runner-reconfigure): Change folders, Docker, start at boot, outbound limit, labels or group in place
+  - [`ghrunner runner reconfigure`](#ghrunner-runner-reconfigure): Change folders, Docker, start at boot, outbound limit, labels, group, variables or limits in place
+  - [`ghrunner runner register`](#ghrunner-runner-register): Register a runner again that GitHub no longer has
   - [`ghrunner runner remove`](#ghrunner-runner-remove): Uninstall the service and files; optionally unregister, delete the workspace or the user
   - [`ghrunner runner rename`](#ghrunner-runner-rename): Give a runner a new name, here and on GitHub
   - [`ghrunner runner repair`](#ghrunner-runner-repair): Reinstall the service and reapply folder, Docker, login and outbound settings
@@ -835,16 +837,19 @@ ghrunner runner add --url https://github.com/OWNER/REPO --dry-run
 Flags:
 
 ```text
+      --cpus float                              Most processors the runner and its jobs may use together, such as 1.5 (Linux; 0: no limit)
       --create-user string                      Name of the new non-admin user that runs jobs (default: ghr-NAME)
       --disable-update[=true|false]             Turn off the runner's automatic updates
       --docker[=true|false]                     Let jobs use Docker: rootless Docker running as the runner user (Linux)
       --docker-rootful[=true|false]             Add the user to the docker group instead (administrator-equivalent; needs --profile standard)
       --dry-run[=true|false]                    Show every change without requesting a token or changing anything
+      --env stringArray                         Variable for every job, as NAME=VALUE, such as HTTPS_PROXY=http://proxy:3128 (repeatable). Kept in plain text: put secrets in GitHub's secrets
       --ephemeral[=true|false]                  Take one job, then unregister
       --existing-user string                    Run jobs as this existing non-admin user instead
       --group string                            Runner group (organization runners only)
       --jit[=true|false]                        Set up without registering; ghrunner runner jit NAME registers a single-use runner for each job
       --labels string                           Extra labels, comma separated; built-in labels are always kept
+      --memory int                              Most memory they may use together, in MB (Linux; 0: no limit)
       --name string                             Runner name (default: this computer's name)
       --no-start-at-boot[=true|false]           Do not start the service when the computer starts
       --outbound string                         any, or web: only DNS, HTTP and HTTPS ports leave this computer as the runner user, to any host (Linux, Windows) (default "any")
@@ -889,14 +894,14 @@ Flags:
 
 ## ghrunner runner bulk
 
-Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization
+Start, stop, restart, enable, disable, repair, update, clean or remove several runners under one authorization
 
 ```text
-ACTION is start, stop, restart, enable, disable, repair, update or remove. Name
+ACTION is start, stop, restart, enable, disable, repair, update, clean or remove. Name
 the runners, or pass --all for every runner you may manage. Each change is
 checked and recorded on its own; one failure does not stop the others. remove
 takes --unregister, --delete-workspace and --delete-user as runner remove
-does, and asks first unless you pass --yes.
+does. clean and remove ask first unless you pass --yes.
 ```
 
 ```text
@@ -913,7 +918,32 @@ Flags:
       --force[=true|false]              Act even if a job is running; running jobs are cancelled. remove also goes on when a step fails
       --unregister[=true|false]         remove: also remove them from GitHub, with an account
       --version string                  update: the runner version (default: the pinned one)
-  -y, --yes[=true|false]                remove: without asking
+      --wait[=true|false]               If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
+  -y, --yes[=true|false]                clean, remove: without asking
+```
+
+## ghrunner runner clean
+
+Delete what jobs left in a runner's work folder to free disk space
+
+```text
+Delete checkouts, downloaded actions and temporary files from the work folder.
+The tool cache, the registration and all settings stay, and the next job
+starts from a fresh checkout. The service stops meanwhile. A work folder that
+existed before setup is never cleaned.
+```
+
+```text
+ghrunner runner clean NAME [flags]
+```
+
+Flags:
+
+```text
+      --dry-run[=true|false]   Show what would be deleted and kept, without changing anything
+      --force[=true|false]     Clean even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
+  -y, --yes[=true|false]       Clean without asking
 ```
 
 ## ghrunner runner clone
@@ -1109,11 +1139,12 @@ ghrunner runner package stage DIRECTORY
 
 ## ghrunner runner reconfigure
 
-Change folders, Docker, start at boot, outbound limit, labels or group in place
+Change folders, Docker, start at boot, outbound limit, labels, group, variables or limits in place
 
 ```text
 Only the flags given change. --read and --write replace the folder list;
---no-folders removes them all. Access and Docker the runner no longer asks for
+--no-folders removes them all. --env replaces the variables; --no-env removes
+them all. Access and Docker the runner no longer asks for
 are undone as removal would undo them. Labels and group are changed on GitHub
 with an account. The user, workspace, profile and registration settings need
 a new runner: use clone.
@@ -1126,16 +1157,52 @@ ghrunner runner reconfigure NAME [flags]
 Flags:
 
 ```text
+      --cpus float                   Most processors the runner and its jobs may use together, such as 1.5 (Linux; 0: no limit)
       --docker[=true|false]          Docker access (--docker=false removes it)
       --dry-run[=true|false]         Show the current and new settings without changing anything
+      --env stringArray              Variable for every job, as NAME=VALUE, such as HTTPS_PROXY=http://proxy:3128 (repeatable; replaces the list). Kept in plain text: put secrets in GitHub's secrets
       --force[=true|false]           Reconfigure even if a job is running; a running job is cancelled
       --group string                 Runner group (organization runners only)
       --labels string                Extra labels, comma separated (replaces the current ones)
+      --memory int                   Most memory they may use together, in MB (Linux; 0: no limit)
+      --no-env[=true|false]          Remove every variable
       --no-folders[=true|false]      Remove every extra folder
       --outbound string              any, or web (Linux) (default "any")
       --read stringArray             Folder with read access (repeatable; replaces the list)
       --start-at-boot[=true|false]   Start the service when the computer starts (default true)
+      --wait[=true|false]            If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
       --write stringArray            Folder with read and write access (repeatable; replaces the list)
+```
+
+## ghrunner runner register
+
+Register a runner again that GitHub no longer has
+
+```text
+GitHub deletes a runner that stays offline for long, and a repository or
+organization administrator can delete one at any time. This registers the
+runner again under its name and starts it. Its files, work folder, user,
+access and settings stay.
+```
+
+```text
+ghrunner runner register NAME [flags]
+```
+
+Examples:
+
+```sh
+ghrunner runner register build --dry-run
+ghrunner runner register build --yes
+```
+
+Flags:
+
+```text
+      --dry-run[=true|false]        Show what would change, without changing anything or requesting a token
+      --force[=true|false]          Go ahead even if a job is running or its state is unknown; a running job is cancelled
+      --tokens-stdin[=true|false]   Read the registration token from standard input instead of using an account
+  -y, --yes[=true|false]            Register without asking
 ```
 
 ## ghrunner runner remove
@@ -1216,6 +1283,7 @@ Flags:
 ```text
       --dry-run[=true|false]   Show what would be reapplied without changing anything
       --force[=true|false]     Repair even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
 ```
 
 ## ghrunner runner restart
@@ -1231,6 +1299,7 @@ Flags:
 ```text
       --dry-run[=true|false]   Show what would change, and whether a job is running, without changing anything
       --force[=true|false]     Act even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
 ```
 
 ## ghrunner runner rollback
@@ -1246,6 +1315,7 @@ Flags:
 ```text
       --dry-run[=true|false]   Show the switch without changing anything
       --force[=true|false]     Roll back even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
 ```
 
 ## ghrunner runner scale
@@ -1309,6 +1379,7 @@ Flags:
 ```text
       --dry-run[=true|false]   Show what would change, and whether a job is running, without changing anything
       --force[=true|false]     Act even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
 ```
 
 ## ghrunner runner update
@@ -1333,6 +1404,7 @@ Flags:
       --dry-run[=true|false]   Show the versions, verification and effects without changing anything
       --force[=true|false]     Update even if a job is running or its state is unknown; a running job is cancelled
       --version string         Exact version such as 2.338.2, or "latest"; default: the pinned version
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
 ```
 
 ## ghrunner runners

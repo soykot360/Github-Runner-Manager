@@ -15,11 +15,23 @@
   `ghrunner runner bulk remove` removes several runners. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 - Adding a runner can replace one that already has its name on GitHub (**Replace a runner
   that already has this name on GitHub**, `--replace`). [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- Stop, restart, repair, update, roll back, clean and saving settings can wait for the
+  running job and then go ahead (**Wait until the job finishes**, `--wait`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Register again…** brings back a runner that GitHub deleted, with its files, user and
+  settings (`ghrunner runner register`). Such a runner says **Not on GitHub**. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Clean work folder…** deletes what jobs left to free disk space, also for several runners
+  (`ghrunner runner clean`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- Variables for every job, such as a proxy, and processor and memory limits (Linux), when
+  adding a runner and later (`--env`, `--cpus`, `--memory`). [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- The Desktop notifies you when a runner stops or disk space or memory runs low, shows
+  problems in its menu bar or tray icon, and can start when you sign in. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Copy logs** in the Desktop. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - Saving settings in the Desktop, lowering the number of jobs and `runner jit` can cancel a
   running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 
 ### Changed
 
+- A dialog for a runner with a job waits for the job unless you choose to cancel it. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - With several jobs at the same time the runner itself is renamed to `NAME-1`, next to its
   copies `NAME-2`, `NAME-3` and so on. Clear the choice, or pass `--keep-name`, to keep its
   name. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)

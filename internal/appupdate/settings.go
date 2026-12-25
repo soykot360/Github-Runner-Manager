@@ -27,7 +27,8 @@ type savedRelease struct {
 
 type settings struct {
 	Preferences
-	Highest map[string]savedRelease `json:"highest"`
+	Highest    map[string]savedRelease `json:"highest"`
+	MuteAlerts bool                    `json:"mute_alerts,omitempty"` // the Desktop's notifications about runners
 }
 
 func ReadPreferences(ctx context.Context) (Preferences, error) {
@@ -53,6 +54,24 @@ func SetPreferences(ctx context.Context, prefs Preferences) error {
 	return modifySettings(ctx, func(s *settings) (bool, error) {
 		s.Preferences = prefs
 		return true, nil
+	})
+}
+
+// AlertsMuted reports whether the person turned the Desktop's notifications
+// off. They are kept here because this is the app's one settings file.
+func AlertsMuted(ctx context.Context) (muted bool, err error) {
+	err = modifySettings(ctx, func(s *settings) (bool, error) {
+		muted = s.MuteAlerts
+		return false, nil
+	})
+	return muted, err
+}
+
+func MuteAlerts(ctx context.Context, mute bool) error {
+	return modifySettings(ctx, func(s *settings) (bool, error) {
+		changed := s.MuteAlerts != mute
+		s.MuteAlerts = mute
+		return changed, nil
 	})
 }
 

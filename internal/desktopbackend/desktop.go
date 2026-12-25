@@ -28,6 +28,9 @@ type Console struct {
 	emit         func(name string, data any)
 	keyMu        sync.Mutex
 	appKey       []byte
+	atLogin      func() (bool, error)
+	setAtLogin   func(bool) error
+	stopped      sync.Map // names of runners stopped from this window
 }
 
 // WithKeyChooser adds the file dialog used to pick a GitHub App private key.

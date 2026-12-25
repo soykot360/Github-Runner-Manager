@@ -92,7 +92,7 @@ Administrators of the computer give roles to OS users or groups:
 | Role | May |
 | --- | --- |
 | `admin` | Every operation on every runner, roles and the audit trail |
-| `operator` | Start, stop, restart, repair, update, roll back, logs and libraries, on every runner |
+| `operator` | Start, stop, restart, repair, clean, change settings, update, roll back, logs and libraries, on every runner |
 | `auditor` | Logs of every runner and the audit trail |
 | `viewer` | Listing only (needs no role; recorded for your records) |
 

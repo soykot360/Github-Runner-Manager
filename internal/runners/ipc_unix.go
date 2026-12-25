@@ -27,6 +27,7 @@ import (
 // to authorize the helper, then talks to it over a private Unix socket whose
 // peer must be root. Progress receives step updates as they happen.
 func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResult, error) {
+	req.Wait, progress = req.Wait || Waits(ctx), followWait(ctx, progress)
 	if os.Geteuid() == 0 {
 		owner := 0
 		if id, err := strconv.Atoi(os.Getenv("SUDO_UID")); err == nil {

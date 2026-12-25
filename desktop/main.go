@@ -10,8 +10,11 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"slices"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
 	"github.com/soykot360/Github-Runner-Manager/internal/buildinfo"
@@ -24,6 +27,11 @@ var icon []byte
 
 //go:embed ui/dist
 var frontend embed.FS
+
+// backgroundArg starts the app without opening its window, as at login.
+const backgroundArg = "--background"
+
+var background bool
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
@@ -54,6 +62,7 @@ func main() {
 		}
 		return
 	}
+	background = slices.Contains(os.Args[1:], backgroundArg)
 	appupdate.WaitForReplaced(os.Args[1:])
 	if err := launch(); err != nil {
 		log.Fatal(err)
@@ -75,7 +84,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 			UniqueID:       "io.github.soykot360.GitHubRunnerManager",
 			AdditionalData: map[string]string{"version": buildinfo.Version},
 			OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
-				if window == nil {
+				if window == nil || slices.Contains(second.Args, backgroundArg) {
 					return
 				}
 				show(window)
@@ -100,8 +109,19 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		Linux: application.LinuxWindow{Icon: icon},
 		URL:   "/",
 		Width: width, Height: height, MinWidth: 600, MinHeight: 400,
+		Hidden: background,
 	})
-	keepRunning(app, window)
+	problems := keepRunning(app, window)
+	if background { // without an icon nothing would show that it runs; at sign-in the icon can come late
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			time.AfterFunc(time.Minute, func() {
+				if !trayShown() && !window.IsVisible() {
+					window.Show()
+					window.Minimise()
+				}
+			})
+		})
+	}
 	fitScreen(app, window, width, height)
 	if runtime.GOOS == "darwin" {
 		menu := app.NewMenu()
@@ -114,7 +134,7 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 		app.Menu.Set(menu)
 	}
 
-	app.RegisterService(application.NewService(desktopbackend.WithKeyChooser(desktopbackend.WithEmitter(desktopbackend.New(func(restore bool, kind string) (string, error) {
+	console := desktopbackend.WithKeyChooser(desktopbackend.WithEmitter(desktopbackend.New(func(restore bool, kind string) (string, error) {
 		file, filter := "profiles.grmbackup", "*.grmbackup"
 		if kind == "runner state" {
 			file, filter = "runner-state.grmstate", "*.grmstate;*.json" // .json: version 1 backups
@@ -138,6 +158,16 @@ func setup(middleware application.Middleware) (*application.App, *application.We
 	}), func(name string, data any) { app.Event.Emit(name, data) }), func() (string, error) {
 		return app.Dialog.OpenFile().AttachToWindow(window).SetTitle("Choose the GitHub App private key").
 			AddFilter("Private key", "*.pem").CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
-	})))
+	})
+	desktopbackend.WithLogin(console, app.Autostart.IsEnabled, func(on bool) error {
+		if !on {
+			return app.Autostart.Disable()
+		}
+		return app.Autostart.EnableWithOptions(application.AutostartOptions{Arguments: []string{backgroundArg}})
+	})
+	app.RegisterService(application.NewService(console))
+	if middleware == nil {
+		watchRunners(app, window, console, problems)
+	}
 	return app, window, nil
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, InlineNotification, NumberInput, PasswordInput, Select, SelectItem } from '@carbon/react';
-import { api, here, jobAtRisk, needsForce, onComputer, renamedTo } from './backend';
+import { Button, Checkbox, InlineLoading, InlineNotification, NumberInput, PasswordInput, Select, SelectItem } from '@carbon/react';
+import { api, here, jobAtRisk, jobUnknown, needsForce, onComputer, renamedTo } from './backend';
 import type { AdoptCandidate, FolderGrant, LocalRunner, RunnerPlan, RunnerRequest, RunnerScale } from './backend';
+import { JobChoice, JobSettingsFields, jobSettingsOf, jobSettingsRequest, jobSettingsValid, useWaiting, type JobPolicy } from './Care';
 import { Dialog, Status, StepList, TextInput, message, settingsURL, useOperation, useProgress } from './ui';
 
 const labelList = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean);
@@ -164,8 +165,8 @@ function ConcurrentJobs({ runner, all, profile, onChanged, onRenamed }: {
 }
 
 // What can change on a runner that is already set up, and what starts from its settings.
-export function RunnerSettings({ runner, all, profile, onChanged, onRenamed }: {
-  runner: LocalRunner; all: LocalRunner[]; profile: string; onChanged: () => void; onRenamed: (to: string, text: string) => void;
+export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenamed }: {
+  runner: LocalRunner; all: LocalRunner[]; linux: boolean; profile: string; onChanged: () => void; onRenamed: (to: string, text: string) => void;
 }) {
   const op = useOperation();
   const current = runner.record.request;
@@ -177,7 +178,11 @@ export function RunnerSettings({ runner, all, profile, onChanged, onRenamed }: {
   const [docker, setDocker] = useState(false);
   const [web, setWeb] = useState(false);
   const [folders, setFolders] = useState<FolderGrant[]>([]);
-  const [force, setForce] = useState(false);
+  const [jobSettings, setJobSettings] = useState(() => jobSettingsOf(current));
+  const [policy, setPolicy] = useState<JobPolicy>('wait');
+  const { id: waitID, waiting, follow: followJob, stop } = useWaiting();
+  // Consent to cancel covers the job it was given for, not a later one.
+  useEffect(() => setPolicy('wait'), [runner.service.busy]);
   const [cloneName, setCloneName] = useState('');
   const [cloneUser, setCloneUser] = useState('');
   // Follows the saved settings, not each refresh of the list: that would discard what is being typed.
@@ -190,13 +195,16 @@ export function RunnerSettings({ runner, all, profile, onChanged, onRenamed }: {
     setDocker(!!request.docker);
     setWeb(request.outbound === 'web');
     setFolders(request.folders ?? []);
+    setJobSettings(jobSettingsOf(request));
   }, [saved]);
+  const risky = jobAtRisk(runner) || needsForce(op.error);
+  const choice = jobUnknown(runner) && policy === 'wait' ? '' : policy;
   const reconfigure = () => op.run('Reconfiguring…', async () => {
     follow();
     const want = { ...current, labels: labelList(labels), group, start_at_boot: boot, docker, docker_rootful: docker && !!current.docker_rootful,
-      folders: folders.map((grant) => ({ ...grant, path: grant.path.trim() })), outbound: web ? 'web' as const : '' as const };
-    await api.reconfigureRunner(want, profile, force);
-    setForce(false);
+      folders: folders.map((grant) => ({ ...grant, path: grant.path.trim() })), outbound: web ? 'web' as const : '' as const, ...jobSettingsRequest(jobSettings) };
+    await followJob(api.reconfigureRunner(want, profile, risky && choice === 'cancel', risky && choice === 'wait' ? waitID : ''));
+    setPolicy('wait');
     setDone(name + ' was reconfigured.');
     onChanged();
   });
@@ -227,9 +235,13 @@ export function RunnerSettings({ runner, all, profile, onChanged, onRenamed }: {
       </div>)}
       <div><Button kind="tertiary" size="sm" onClick={() => setFolders([...folders, { path: '', access: 'read' }])}>Add folder</Button></div>
     </fieldset>
-    {(force || jobAtRisk(runner) || needsForce(op.error)) && <Checkbox id="life-force-save" labelText="Cancel a running job and save now" checked={force}
-      helperText="Saving restarts the service. Without this, nothing changes while a job runs." onChange={(_, { checked }) => setForce(checked)} />}
-    <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim())} onClick={reconfigure}>Save changes</Button>
+    <JobSettingsFields id="life" value={jobSettings} onChange={setJobSettings} linux={linux} />
+    {risky && <><p className="helper">Saving restarts the service. New labels and the runner group apply on GitHub at once, also when the rest waits.</p>
+      <JobChoice id="life-job" value={choice} onChange={setPolicy} canWait={!jobUnknown(runner)} disabled={!!op.busy} cancelText="Cancel a running job and save now" /></>}
+    <div className="toolbar">
+      <Button size="sm" disabled={!!op.busy || folders.some((folder) => !folder.path.trim()) || !jobSettingsValid(jobSettings) || (risky && !choice)} onClick={reconfigure}>Save changes</Button>
+      {waiting && <><InlineLoading description="Waiting for the job to finish… Leaving this page stops waiting." /><Button size="sm" kind="tertiary" onClick={stop}>Stop waiting</Button></>}
+    </div>
     <h2 className="section-heading">Clone</h2>
     <p>Sets up another runner with these settings under a name of your choice.</p>
     <TextInput id="life-clone" labelText="New runner name" value={cloneName} onChange={(event) => setCloneName(event.target.value.trim())} />

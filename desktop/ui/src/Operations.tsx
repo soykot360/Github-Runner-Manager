@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import {
-  Button, InlineNotification, PasswordInput, Tab, TabList, TabPanel, TabPanels, Tabs,
+  Button, Checkbox, InlineNotification, PasswordInput, Tab, TabList, TabPanel, TabPanels, Tabs,
   Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow, Tag,
 } from '@carbon/react';
-import { accountLabel, api, here, authorizes, onComputer } from './backend';
-import type { Account, Check, Health, RestoreReport } from './backend';
+import { accountLabel, api, currentAddress, here, authorizes, onComputer } from './backend';
+import type { Account, Background, Check, Health, RestoreReport } from './backend';
 import { AdoptRunner } from './RunnerSettings';
 import { Dialog, EmptyState, LongText, Status, TextInput, useOperation } from './ui';
 
@@ -49,6 +49,7 @@ function HealthPanel({ profile }: { profile: string }) {
         : <InlineNotification kind="success" lowContrast hideCloseButton title="No alerts" subtitle={profile ? 'GitHub state included.' : 'Choose an account to include GitHub state.'} />}
       <p className="helper">To change several runners at once, select them in Runners.</p>
     </>}
+    {!currentAddress() && <WhileClosed />}
     <h3 className="section-heading">Preflight</h3>
     <p>Check disk space, the workspace mount, GitHub connectivity and dependencies before setting up a runner.</p>
     <TextInput id="preflight-url" labelText="Repository or organization URL" placeholder="https://github.com/OWNER/REPO" value={url} onChange={(event) => setUrl(event.target.value)} />
@@ -57,6 +58,25 @@ function HealthPanel({ profile }: { profile: string }) {
     {checks && <Checks checks={checks} label="Preflight" />}
     <RunnerLibraries />
   </section>;
+}
+
+// The app keeps watching this computer's runners from the menu bar or notification area.
+function WhileClosed() {
+  const op = useOperation();
+  const [value, setValue] = useState<Background>();
+  useEffect(() => { void op.run('Reading settings…', async () => setValue(await api.background())); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (next: Background) => op.run('Saving…', async () => { await api.setBackground(next); setValue(next); });
+  return <>
+    <h3 className="section-heading">While the window is closed</h3>
+    <p>The app checks this computer’s runners every minute and shows their state in the menu bar or notification area. Other computers are not checked.</p>
+    {value && <fieldset className="stack-tight"><legend className="cds--label">Background</legend>
+      <Checkbox id="background-notify" labelText="Notify me when a runner stops, or disk space or memory runs low" checked={value.notify}
+        onChange={(_, { checked }) => void save({ ...value, notify: checked })} />
+      <Checkbox id="background-login" labelText="Start the app when I sign in" checked={value.at_login}
+        helperText="So that it can notify you. Runners start with the computer either way." onChange={(_, { checked }) => void save({ ...value, at_login: checked })} />
+    </fieldset>}
+    <Status {...op} />
+  </>;
 }
 
 // Lists the libraries runners still need, then installs them after consent.

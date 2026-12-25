@@ -200,7 +200,7 @@ test('a job that starts while the bulk dialog is open is named and needs consent
   await page.getByRole('checkbox', { name: 'Select all runners on this page' }).click({ force: true });
   await page.getByRole('group', { name: 'Change selected runners' }).getByRole('button', { name: 'Stop…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Stop: 2 runners' });
-  const consent = dialog.getByRole('checkbox', { name: /Cancel any running job/ });
+  const consent = dialog.getByRole('radio', { name: /Cancel any running job/ });
   await expect(dialog.getByText('build-a: running a job')).toBeVisible();
   await consent.check({ force: true });
   both = true;
@@ -252,7 +252,7 @@ test('stopping a busy runner shows what it changes and needs consent to cancel t
   await expect(dialog.getByText('Stop the service now; start-at-boot stays as it is')).toBeVisible();
   await expect(dialog.getByText('A job is running', { exact: true })).toBeVisible();
   const stop = dialog.getByRole('button', { name: 'Stop service' });
-  await expect(stop).toBeDisabled();
+  await expect(dialog.getByRole('radio', { name: 'Wait until the job finishes, then go ahead' })).toBeChecked(); // never cancels by itself
   expect(calls).toEqual([]);
   await dialog.getByText('Cancel the running job and continue').click();
   await axe(page, 'stop dialog');
@@ -361,7 +361,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(dialog.getByText('A new dedicated user (recommended)')).toBeVisible();
     await axe(page, 'user options');
     await dialog.getByRole('button', { name: 'Save options' }).click();
-    await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
+    await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
     await dialog.getByRole('button', { name: 'Add folder' }).click();
     await expect(dialog.getByLabel('Folder 1')).toBeVisible();
     await axe(page, 'access options');
@@ -487,7 +487,7 @@ test('repairing a busy runner asks first', async ({ page }) => {
   await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Repair…' }).click();
   const confirm = page.getByRole('dialog', { name: 'Repair linux-build-01' });
-  await expect(confirm.getByText(/Repair now cancels a running job/)).toBeVisible();
+  await expect(confirm.getByText(/Going ahead now cancels a running job/)).toBeVisible();
   expect(calls).toEqual([]);
   await confirm.getByText('Cancel the running job and continue').click();
   await confirm.getByRole('button', { name: 'Repair runner' }).click();
@@ -523,7 +523,7 @@ test('a new runner defaults to the restricted profile without rootful Docker', a
   await folder.fill('');
   await expect(folder).toBeVisible();
   await dialog.getByRole('button', { name: 'Save options' }).click();
-  await dialog.getByRole('button', { name: 'Folders, Docker and network…' }).click();
+  await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
   const docker = dialog.getByLabel('Docker for jobs');
   await expect(docker.locator('option[value="rootful"]')).toBeDisabled();
   await docker.selectOption('rootless');
@@ -581,7 +581,8 @@ test('a removal that fails can be forced and says what it left behind', async ({
   await expect(dialog.getByText('remove: folder access: setfacl failed')).toBeVisible();
   await axe(page, 'failed removal');
   await dialog.getByRole('button', { name: 'Force removal' }).click();
-  await expect(dialog).toBeFocused(); // the pressed button is gone
+  // The pressed button is gone. toBeFocused also needs the browser window focused, which WebKit lost once in CI after axe closed its own page.
+  await expect.poll(() => dialog.evaluate((element) => element === document.activeElement)).toBe(true);
   await expect(dialog.getByText('Left behind')).toBeVisible();
   await expect(dialog.getByText('folder access: setfacl failed')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
@@ -703,7 +704,7 @@ test('changing the runner version reviews the release, needs consent on a busy r
   await dialog.getByRole('button', { name: 'Review' }).click();
   await expect(dialog.getByText('2.338.2 → 2.340.0')).toBeVisible();
   expect(plans).toEqual([['linux-build-01', 'latest', false]]);
-  await expect(apply).toBeDisabled(); // the runner is busy
+  await expect(dialog.getByRole('radio', { name: /Wait until the job finishes/ })).toBeChecked(); // the runner is busy
   await dialog.getByText(/Cancel it and switch now/).click();
   await axe(page, 'version dialog');
   await apply.click();
