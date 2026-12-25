@@ -3,7 +3,8 @@ use super::host::Host;
 use super::ipc::HelperRequest;
 use super::native;
 use super::paths::{join, make_dir};
-use super::record::{ensure_state_dir, journal_dir, replace_file};
+use super::record::{ensure_state_dir, journal_dir, load_record, replace_file};
+use super::request::{READ_WRITE, Request};
 use crate::json;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -100,12 +101,46 @@ impl Actor {
     }
 }
 
+impl Actor {
+    /// Whether only a role lets this person start the helper, with their own
+    /// password: no administrator sees what they ask for.
+    fn delegated(&self) -> bool {
+        let has = |role: &str| self.roles.iter().any(|r| r == role);
+        !self.admin && !has("admin") && self.roles.iter().any(|r| role_operations(r).is_some_and(|ops| !ops.is_empty()))
+    }
+}
+
+/// Choices that reach further than any runner: who jobs run as, which folders
+/// they see, and Docker access that equals administrator rights.
+fn needs_administrator(request: &HelperRequest) -> Result<()> {
+    const ASK: &str = "your role does not allow this; ask an administrator of this computer to";
+    match (request.op.as_str(), &request.request) {
+        ("install", _) => bail!("{ASK} add the runner"),
+        ("reconfigure", Some(want)) => {
+            let have = load_record(&want.name)?.request;
+            let rootful = |r: &Request| r.docker && r.docker_rootful;
+            if rootful(want) && !rootful(&have) {
+                bail!("{ASK} give it the computer's Docker");
+            }
+            if want.folders.iter().any(|f| !have.folders.iter().any(|h| h.path == f.path && [&f.access, READ_WRITE].contains(&h.access.as_str()))) {
+                bail!("{ASK} share more folders with it");
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Applies the access policy to a request. Returns the owner the operation
 /// should check; 0 means any runner.
 pub(super) fn authorize(host: &dyn Host, request: &HelperRequest, owner: i64) -> Result<i64> {
-    let (allowed, every_runner) = actor_for(host, owner)?.can(&request.op);
+    let actor = actor_for(host, owner)?;
+    let (allowed, every_runner) = actor.can(&request.op);
     if !allowed {
         bail!("your role does not allow {}; an administrator can grant one with: ghrunner access grant", request.op);
+    }
+    if actor.delegated() {
+        needs_administrator(request)?;
     }
     Ok(if every_runner && request.op != "install" { 0 } else { owner })
 }

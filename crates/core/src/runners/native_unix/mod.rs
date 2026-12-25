@@ -302,6 +302,22 @@ pub(super) fn own_folder(folder: &File, account: &Account) -> bool {
     folder.metadata().is_ok_and(|i| i64::from(i.uid()) == account.uid)
 }
 
+/// Whether an open folder's owner no longer exists, as after the runner user
+/// was deleted.
+fn abandoned(folder: &File) -> bool {
+    folder.metadata().is_ok_and(|i| person(&i.uid().to_string()).is_none())
+}
+
+/// Deletes a runner user's work folder through one handle: whoever owns a
+/// folder above it can put a link in the path at any time.
+pub(super) fn remove_folder_of(path: &str, account: Option<&Account>) -> Result<()> {
+    let folder = open_folder(path).with_context(|| format!("{path} must be a folder, not a link"))?;
+    if !abandoned(&folder) && !account.is_some_and(|a| own_folder(&folder, a)) {
+        bail!("{path} is not the work folder that setup created; it was not deleted");
+    }
+    cap_std::fs::Dir::from_std_file(folder).remove_open_dir_all().with_context(|| format!("could not delete {path}"))
+}
+
 /// Whether a staged tree already belongs to the runner user.
 pub(super) fn handed_over(path: &str) -> bool {
     owner_of(path).is_some_and(|uid| uid != 0)
@@ -338,9 +354,15 @@ pub(super) fn secure_journal_dir(dir: &str, owner: i64) -> Result<()> {
 /// Sets the owner and mode of an existing folder through a handle opened
 /// without following links, so the path cannot be swapped for a link between
 /// the check and the change.
-pub(super) fn secure_dir(path: &str, account: &Account, created: bool) -> Result<()> {
+/// created: setup made this folder, now or earlier; fresh: a moment ago.
+/// Whoever owns a folder above it may have put another one in its place since.
+pub(super) fn secure_dir(path: &str, account: &Account, created: bool, fresh: bool) -> Result<()> {
     let folder = open_folder(path).with_context(|| format!("{path} must be a folder, not a link"))?;
-    if !created && !own_folder(&folder, account) {
+    let new = || -> io::Result<bool> {
+        let own = folder.metadata()?.uid() == Uid::effective().as_raw();
+        Ok(own && cap_std::fs::Dir::from_std_file(folder.try_clone()?).entries()?.next().is_none())
+    };
+    if !own_folder(&folder, account) && !(created && abandoned(&folder)) && !(fresh && new()?) {
         bail!("workspace {path} already exists and belongs to someone else; choose a new folder name");
     }
     give_file(&folder, path, account)?;

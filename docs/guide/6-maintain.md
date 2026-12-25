@@ -96,6 +96,10 @@ Administrators of the computer give roles to OS users or groups:
 | `auditor` | Logs of every runner and the audit trail |
 | `viewer` | Listing only (needs no role; recorded for your records) |
 
+Only administrators and the `admin` role add runners for people who hold a
+role, share more folders with a runner, or give it the computer's own Docker:
+each of these can reach further than the runner itself.
+
 ```sh
 ghrunner access grant operator --user alice
 ghrunner access grant auditor --group security

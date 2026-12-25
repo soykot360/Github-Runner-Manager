@@ -79,6 +79,13 @@ pub fn on_resize(element: &Element, work: impl Fn() + 'static) -> ResizeWatch {
     ResizeWatch(observer, work)
 }
 
+/// The padding above and below what an element holds.
+fn padding(element: &Element) -> f64 {
+    let Some(style) = window().get_computed_style(element).ok().flatten() else { return 0.0 };
+    let side = |name| style.get_property_value(name).ok().and_then(|size| size.trim_end_matches("px").parse::<f64>().ok()).unwrap_or_default();
+    side("padding-top") + side("padding-bottom")
+}
+
 const TABBABLE: &str = "a[href], button:not([disabled]):not([tabindex=\"-1\"]), input:not([disabled]):not([tabindex=\"-1\"]), select:not([disabled]), \
     textarea:not([disabled]), summary, [tabindex]:not([tabindex=\"-1\"])";
 
@@ -231,7 +238,7 @@ pub fn Dialog(props: &DialogProps) -> Html {
             let watch = content.cast::<Element>().map(|element| {
                 let seen = element.clone();
                 let measure = move || {
-                    let now = (seen.scroll_height() - seen.client_height() > 5, seen.client_height() <= 300);
+                    let now = (seen.scroll_height() - seen.client_height() > 5, f64::from(seen.client_height()) - padding(&seen) <= 300.0);
                     if now != (overflows.get(), short.get()) {
                         overflows.quiet(now.0);
                         short.set(now.1);
@@ -630,15 +637,15 @@ pub fn ResourcePicker(props: &ResourcePickerProps) -> Html {
         use_effect_with((open.get(), items.len()), move |(open, _)| {
             let placed = open.then(|| {
                 keep_placed(move || {
-                    let (Some(menu), Some(anchor)) = (menu.cast::<HtmlElement>(), field.cast::<Element>()) else { return };
-                    let anchor = anchor.get_bounding_client_rect();
+                    let (Some(menu), Some(frame)) = (menu.cast::<HtmlElement>(), field.cast::<Element>().and_then(|field| field.parent_element())) else { return };
+                    let anchor = frame.get_bounding_client_rect();
                     let style = menu.style();
-                    let _ = style.set_property("width", &format!("{}px", anchor.width()));
+                    let _ = style.set_property("width", &format!("{}px", frame.client_width()));
                     // From the corner it has without a shift: a parent that is transformed moves that corner.
                     let _ = style.set_property("transform", "none");
                     let size = menu.get_bounding_client_rect();
                     let top = vertical(&anchor, size.height(), false);
-                    let _ = style.set_property("transform", &format!("translate({}px, {}px)", (anchor.left() - size.left()).round(), (top - size.top()).round()));
+                    let _ = style.set_property("transform", &format!("translate({}px, {}px)", (anchor.left() + (anchor.width() - size.width()) / 2.0 - size.left()).round(), (top - size.top()).round()));
                 })
             });
             move || drop(placed)
@@ -693,7 +700,7 @@ pub fn ResourcePicker(props: &ResourcePickerProps) -> Html {
         }
     };
     let onkeydown = {
-        let (pick, names) = (pick.clone(), names.clone());
+        let (pick, names, onchange, selected, text) = (pick.clone(), names.clone(), props.onchange.clone(), selected.clone(), text.clone());
         move |event: KeyboardEvent| {
             let count = names.len();
             match event.key().as_str() {
@@ -720,6 +727,12 @@ pub fn ResourcePicker(props: &ResourcePickerProps) -> Html {
                 "Escape" if open.get() => {
                     event.stop_propagation();
                     hide();
+                }
+                "Escape" if !text.is_empty() => {
+                    query.set(String::new());
+                    if selected.is_some() {
+                        onchange.emit(String::new());
+                    }
                 }
                 _ => {}
             }

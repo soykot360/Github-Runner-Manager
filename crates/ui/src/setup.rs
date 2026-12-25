@@ -162,6 +162,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
     let chosen = use_s(|| props.active.to_string());
     let form = use_s(|| Form::of(props.initial.as_ref()));
     let info = use_d::<Option<TargetInfo>>();
+    let checked = use_d::<usize>(); // how often; the same target again reads its groups again
     let choices = use_d::<Vec<Resource>>();
     let discovering = use_d::<bool>();
     let groups = use_d::<Option<Vec<String>>>();
@@ -210,7 +211,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
             });
         });
     });
-    use_live((account.clone(), info.get()), move |(account, info), live| {
+    use_live((account.clone(), info.get(), checked.get()), move |(account, info, _), live| {
         let Some(target) = info.as_ref().map(|info| &info.target).filter(|target| !account.is_empty() && target.scope != "repo") else { return groups.set(None) };
         let asked = crate::calls::groups(account, &target.scope, &target.name);
         go(async move {
@@ -240,6 +241,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
                         if info.get().is_some_and(|info| info.url != parsed.url) {
                             form.change(|form| form.group.clear()); // groups belong to one organization
                         }
+                        checked.quiet(checked.get() + 1);
                         info.set(Some(parsed));
                     }
                     let Some(info) = info.get() else { return Ok(()) };

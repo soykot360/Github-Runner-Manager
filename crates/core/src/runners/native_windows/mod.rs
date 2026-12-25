@@ -348,7 +348,7 @@ pub(super) fn secure_base() -> Result<()> {
 
 /// Makes a workspace the runner user's alone. An existing folder must already
 /// belong to that user and must not be a link or junction.
-pub(super) fn secure_dir(path: &str, account: &Account, created: bool) -> Result<()> {
+pub(super) fn secure_dir(path: &str, account: &Account, created: bool, _: bool) -> Result<()> {
     if !fs_err::symlink_metadata(path)?.is_dir() {
         bail!("{path} must be a folder, not a link or junction");
     }
@@ -356,6 +356,12 @@ pub(super) fn secure_dir(path: &str, account: &Account, created: bool) -> Result
         bail!("workspace {path} already exists and belongs to someone else; choose a new folder name");
     }
     give_to(path, account)
+}
+
+/// Deletes a runner user's work folder. Only administrators can start the
+/// helper here, so nobody else picks the path.
+pub(super) fn remove_folder_of(path: &str, _: Option<&Account>) -> Result<()> {
+    Ok(super::paths::remove_all(path)?)
 }
 
 /// The end of a regular file.

@@ -147,7 +147,7 @@ sbom() {
     {
         printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
         rustc --version
-        "./dist/ghrunner$suffix" database check
+        grep -o -m 1 'sqlcipher-src@[^"]*' dist/cli.cdx.json
         if [ "${1:-}" = fedora ]; then grep -E '^(NAME|VERSION_ID)=' /etc/os-release; fi
     } > dist/BUILDINFO.txt
     # The RPMs hold the programs; the release has no separate Fedora archives.

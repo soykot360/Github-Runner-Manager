@@ -1,6 +1,6 @@
 use super::host::Account;
 use super::native;
-use super::paths::{SEPARATOR, exists, files, join, make_dir, set_mode, unless_missing};
+use super::paths::{SEPARATOR, exists, files, join, make_dir, unless_missing};
 use super::request::{Request, base, first_set, is_false, is_zero, valid_name};
 use crate::{json, task};
 use anyhow::{Context, Result, anyhow, bail};
@@ -388,7 +388,11 @@ pub(super) fn write_journal(dir: &str, owner: i64, name: &str, data: &[u8]) -> R
 pub(super) fn replace_file(path: &str, data: &[u8], mode: u32) -> Result<()> {
     let mut file = tempfile::Builder::new().prefix(".record-").tempfile_in(super::paths::dir(path))?;
     file.write_all(data)?;
-    set_mode(&file.path().to_string_lossy(), mode)?;
+    // Through the open file: the folder's owner can put a link in its place.
+    #[cfg(unix)]
+    file.as_file().set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+    #[cfg(windows)]
+    let _ = mode;
     file.as_file().sync_all()?;
     file.persist(path).map_err(|e| anyhow!("could not replace {path}: {}", e.error))?;
     Ok(())

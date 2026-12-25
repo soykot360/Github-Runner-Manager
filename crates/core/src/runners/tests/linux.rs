@@ -1,5 +1,6 @@
 //! What Linux alone does: ACLs, the service sandbox, packages, processes.
 use super::*;
+use crate::runners::host::AclRecord;
 use crate::runners::native::linux::*;
 use crate::runners::record::AppliedGrant;
 use crate::runners::request::{READ_ONLY, READ_WRITE, STANDARD};
@@ -134,4 +135,32 @@ fn permissions_are_only_added() {
     for (a, b, want) in [("rX", "rw-", "rwX"), ("--x", "r--", "rx"), ("rwX", "", "rwX"), ("r-x", "rX", "rx")] {
         assert_eq!(crate::runners::native::union_permissions(a, b), want, "{a} {b}");
     }
+}
+
+#[test]
+fn folder_access_never_goes_through_a_link() {
+    if !Path::new("/usr/bin/setfacl").exists() {
+        return;
+    }
+    setup_base();
+    let account = Account { name: "nobody".into(), ..Account::default() };
+    let acl = |path: &str| {
+        let read = Command::new("/usr/bin/getfacl").args(["-p", path]).output().unwrap();
+        parse_acls(&String::from_utf8_lossy(&read.stdout), "nobody").remove(0).record
+    };
+    let (tree, other) = (scratch("tree"), scratch("other"));
+    put(&format!("{tree}/sub/run.sh"), "x");
+    put(&format!("{other}/secret"), "x");
+    std::os::unix::fs::symlink(&other, format!("{tree}/link")).unwrap();
+    let before = Native.snapshot_acl(&tree, &account, true).unwrap();
+    Native.grant(&tree, &account, READ_WRITE, &before).unwrap();
+    let (folder, file) = (acl(&format!("{tree}/sub")), acl(&format!("{tree}/sub/run.sh")));
+    assert_eq!([&folder.access, &folder.default, &file.access].map(String::as_str), ["rwx", "rwx", "rw-"]);
+    assert_eq!(acl(&other), AclRecord { path: other.clone(), ..AclRecord::default() }, "a link inside is not followed");
+    // The folder's owner swaps a folder of the path for a link.
+    refused(Native.grant(&format!("{tree}/link"), &account, READ_ONLY, &before), "could not open");
+    refused(Native.grant(&format!("{tree}/link/secret"), &account, "traverse", &before), "could not open");
+    assert!(acl(&format!("{other}/secret")).access.is_empty());
+    Native.restore_acl(&tree, &account, &before).unwrap();
+    assert!(acl(&format!("{tree}/sub/run.sh")).access.is_empty() && !acl(&tree).has_default);
 }

@@ -6,7 +6,7 @@ use crate::runners::audit::{audit_file, export_audit, read_audit, record_audit, 
 use crate::runners::backup::{MAX_BACKUP, V1, V2, MAX_STATE_FILE, StateBackup, backup_state, is_legacy_state_backup, open_state_backup, restore_state, seal_state_backup};
 use crate::runners::host::AclRecord;
 use crate::runners::ipc::{HelperRequest, HelperResult, Message, PROTOCOL, dispatch, exchange, read_request};
-use crate::runners::native::sudoers_rules;
+use crate::runners::native::{self, sudoers_rules};
 use crate::runners::plan_removal;
 use crate::runners::rbac::{AccessGrant, AccessPolicy, save_policy};
 use crate::runners::record::*;
@@ -101,6 +101,18 @@ fn roles_scope_helper_operations() {
     grant("operator", "user", me().to_string());
     check(ask(stop()), "");
     check(ask(HelperRequest { remove: Some(RemoveOptions::default()), ..HelperRequest::new("remove", &request.name) }), "belongs to another user");
+    // What reaches further than any runner stays with administrators.
+    let settings = |op: &str, request: Request| HelperRequest { request: Some(request), ..HelperRequest::new(op, "") };
+    let own = Request { name: "own-01".into(), user: "ghr-own-01".into(), ..request.clone() };
+    check(ask(settings("install", own.clone())), "ask an administrator of this computer to add the runner");
+    let docker = Request { docker: true, docker_rootful: true, ..request.clone() };
+    check(ask(settings("reconfigure", docker)), "to give it the computer's Docker");
+    let folders = vec![FolderGrant { path: scratch("more"), access: READ_ONLY.into() }];
+    check(ask(settings("reconfigure", Request { folders, ..request.clone() })), "to share more folders");
+    check(ask(settings("reconfigure", Request { labels: vec!["gpu".into()], ..request.clone() })), "");
+    grant("auditor", "user", me().to_string());
+    check(ask(settings("install", own)), "ask an administrator");
+    grant("operator", "user", me().to_string());
     let promote = HelperRequest { action: "grant".into(), role: "admin".into(), kind: "user".into(), ..HelperRequest::new("access", &user.name) };
     check(ask(promote), "role does not allow access");
     let last = read_audit(0).unwrap().pop().unwrap();
@@ -387,4 +399,24 @@ async fn the_largest_backup_fits_the_helper() {
     let (cancel, ask) = (go(), HelperRequest::default());
     let ((), result) = tokio::join!(send, exchange(&cancel, client, ask, &quiet));
     assert_eq!(result.unwrap().text.len(), plain.len());
+}
+
+#[test]
+fn a_work_folder_that_was_swapped_is_left_alone() {
+    let request = setup_base();
+    let host = Fake::default();
+    let record = install(&go(), &host, &request, TOKEN, me(), &quiet).unwrap();
+    assert!(record.workspace_created);
+    let account = Account { uid: me() + 1000, ..host.lookup_user(&request.user).unwrap().unwrap() };
+    // Somebody else's folder now stands where setup made one.
+    refused(native::secure_dir(&record.workspace, &account, true, false), "belongs to someone else");
+    refused(native::remove_folder_of(&record.workspace, Some(&account)), "not deleted");
+    put(&format!("{}/kept", record.workspace), "x");
+    refused(native::secure_dir(&record.workspace, &account, true, true), "belongs to someone else");
+    let link = format!("{}/link", scratch("links"));
+    std::os::unix::fs::symlink(&record.workspace, &link).unwrap();
+    let own = Account { uid: me(), ..account };
+    refused(native::remove_folder_of(&link, Some(&own)), "not a link");
+    native::remove_folder_of(&record.workspace, Some(&own)).unwrap();
+    assert!(!Path::new(&record.workspace).exists());
 }

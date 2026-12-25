@@ -281,7 +281,8 @@ impl Run<'_> {
             let _ = std::fs::remove_file(join(tree, script));
         }
         let mut command = std::process::Command::new(python);
-        command.args(["-m", "ensurepip", "--default-pip"]);
+        // Isolated and in its own folder: Python also looks for modules where it is started.
+        command.current_dir(tree).args(["-I", "-m", "ensurepip", "--default-pip"]);
         process::capture(command, self.cancel, None).map_err(|e| anyhow!("installing pip into Python: {}", e.brief(3)))?;
         Ok(())
     }

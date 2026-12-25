@@ -155,7 +155,8 @@ pub fn Accounts(props: &AccountsProps) -> Html {
             step.set(Some(("connect", None)));
         }
     });
-    use_effect_with(props.profiles.clone(), move |_| checks.set(BTreeMap::new()));
+    // A replaced credential changes nothing else about its account, so reading them again counts too.
+    use_effect_with((props.profiles.clone(), props.loading), move |_| checks.set(BTreeMap::new()));
 
     let start = move || {
         error.quiet(String::new());

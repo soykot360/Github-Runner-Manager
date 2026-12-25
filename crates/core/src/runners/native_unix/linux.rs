@@ -9,6 +9,7 @@ use crate::runners::request::{OUTBOUND_WEB, READ_ONLY, READ_WRITE, Request, firs
 use crate::runners::setup::stage_into;
 use crate::task;
 use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::time::Duration;
 
 pub(in crate::runners) struct Native;
@@ -115,18 +116,28 @@ impl Host for Native {
         let entry = |had: &str| format!("u:{}:{}", account.name, if had.is_empty() { permissions.into() } else { union_permissions(had, permissions) });
         if access == "traverse" {
             let had = prior.files.iter().find(|f| f.path == path).map_or("", |f| &f.access);
-            return setfacl(&["-m", &entry(had), "--", path]);
+            return change_acl(&["-m", &entry(had)], &[path.to_owned()]);
         }
-        setfacl(&["-R", "-P", "-m", &entry(""), "--", path])?;
+        let (mut all, mut folders) = (vec![path.to_owned()], vec![path.to_owned()]);
+        walk(path, &mut |path, info| {
+            if !info.is_symlink() {
+                all.push(path.to_owned());
+            }
+            if info.is_dir() {
+                folders.push(path.to_owned());
+            }
+            Ok(())
+        })?;
+        change_acl(&["-m", &entry("")], &all)?;
         // Default ACLs make new files and folders inherit the grant; they only exist on folders.
-        folders(path, &mut |folder| setfacl(&["-d", "-m", &entry(""), "--", folder]))?;
+        change_acl(&["-d", "-m", &entry("")], &folders)?;
         for file in &prior.files {
             // Never take away access the account already had.
             if !file.access.is_empty() {
-                setfacl(&["-m", &entry(&file.access), "--", &file.path])?;
+                change_acl(&["-m", &entry(&file.access)], std::slice::from_ref(&file.path))?;
             }
             if !file.default.is_empty() {
-                setfacl(&["-d", "-m", &entry(&file.default), "--", &file.path])?;
+                change_acl(&["-d", "-m", &entry(&file.default)], std::slice::from_ref(&file.path))?;
             }
         }
         Ok(())
@@ -153,8 +164,8 @@ impl Host for Native {
             }
             let put = |default: bool, who: &str, access: &str| match access {
                 "" => Ok(()),
-                _ if default => setfacl(&["-d", "-m", &format!("{who}:{access}"), "--", &file.path]),
-                _ => setfacl(&["-m", &format!("{who}:{access}"), "--", &file.path]),
+                _ if default => change_acl(&["-d", "-m", &format!("{who}:{access}")], std::slice::from_ref(&file.path)),
+                _ => change_acl(&["-m", &format!("{who}:{access}")], std::slice::from_ref(&file.path)),
             };
             join_errors([put(false, &who, &file.access), put(true, &who, &file.default), put(false, "m:", &file.mask), put(true, "m:", &file.default_mask)])?;
         }
@@ -574,6 +585,44 @@ fn kill_processes(account: &Account) {
 fn setfacl(args: &[&str]) -> Result<()> {
     system("/usr/bin/setfacl", args)?;
     Ok(())
+}
+
+/// Adds ACL entries through open handles: whoever owns one of the folders can
+/// put a link in a path at any time, and root would follow it elsewhere.
+fn change_acl(change: &[&str], paths: &[String]) -> Result<()> {
+    for paths in paths.chunks(256) {
+        let mut open = vec![];
+        for path in paths {
+            match open_exactly(path) {
+                Ok(file) => open.push(file),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {} // deleted meanwhile
+                Err(e) => return Err(e).with_context(|| format!("could not open {path}")),
+            }
+        }
+        let names: Vec<_> = open.iter().map(|file| format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd())).collect();
+        if !names.is_empty() {
+            let args: Vec<_> = change.iter().copied().chain(["--"]).chain(names.iter().map(String::as_str)).collect();
+            setfacl(&args).with_context(|| format!("could not change the permissions of {} and what follows it", paths[0]))?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens a file or folder for its permissions only, refusing a link anywhere
+/// in the path.
+fn open_exactly(path: &str) -> io::Result<OwnedFd> {
+    use rustix::fs::{FileType, Mode, OFlags, fstat, open, openat};
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut file = open("/", flags | OFlags::DIRECTORY, Mode::empty())?;
+    let mut parts = path.split('/').filter(|part| !part.is_empty()).peekable();
+    while let Some(part) = parts.next() {
+        let kind = if parts.peek().is_some() { OFlags::DIRECTORY } else { OFlags::empty() };
+        file = openat(&file, part, flags | kind, Mode::empty())?;
+    }
+    if FileType::from_raw_mode(fstat(&file)?.st_mode) == FileType::Symlink {
+        return Err(io::Error::other("it is a link"));
+    }
+    Ok(file)
 }
 
 /// Reads ACLs without following links (-P) and with absolute paths.

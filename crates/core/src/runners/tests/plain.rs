@@ -134,6 +134,10 @@ fn fleet_files_are_planned() {
     let change = plan_fleet(&[again], false, &[record(old.clone())]).remove(0);
     let sent = change.request.unwrap();
     assert_eq!((change.action.as_str(), &sent.profile, &sent.adopt, sent.replace), ("reconfigure", &old.profile, &old.adopt, false));
+    // Its setup may have stopped because GitHub has the name already.
+    let again = Request { replace: true, ..want[0].clone() };
+    let change = plan_fleet(&[again], false, &[Record { installed: false, ..record(Request { labels: want[0].labels.clone(), ..old }) }]).remove(0);
+    assert!(change.action == "add" && change.request.unwrap().replace);
     // What stopped partway is taken up again, not taken for done.
     let one = |record: Record| plan_fleet(&want[..1], false, &[record])[0].action.clone();
     let stopped = |name: &str| vec![Step { name: name.into(), status: "failed".into(), ..Step::default() }];

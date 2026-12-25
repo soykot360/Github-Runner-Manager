@@ -155,7 +155,7 @@ pub fn plan_fleet(want: &[Request], prune: bool, have: &[Record]) -> Vec<FleetCh
             None => change(&w.name, "add", format!("set up on {}", w.target.url()), Some(w)),
             Some(r) if comparable(r.request.clone()) == comparable(w.clone()) => {
                 if !r.installed || r.removal() != Removal::Never {
-                    change(&w.name, "add", "finish its setup, which stopped partway".into(), Some(&aligned(w, &r.request)))
+                    change(&w.name, "add", "finish its setup, which stopped partway".into(), Some(&Request { replace: w.replace, ..aligned(w, &r.request) }))
                 } else if !r.steps.iter().all(Step::finished) {
                     change(&w.name, "reconfigure", "finish the last change, which stopped partway".into(), Some(&aligned(w, &r.request)))
                 } else {

@@ -350,11 +350,12 @@ fn prepare_directories(host: &dyn Host, record: &mut Record, account: &Account) 
         check_path_syntax(&workspace).with_context(|| format!("workspace resolves to {workspace}"))?;
         grant_problem(&parent, record.owner_person().as_ref()).context("workspace folder")?;
     }
-    if gone(&workspace) {
+    let fresh = gone(&workspace);
+    if fresh {
         make_dir(&workspace, 0o700)?;
         record.workspace_created = true;
     }
-    native::secure_dir(&workspace, account, record.workspace_created)?;
+    native::secure_dir(&workspace, account, record.workspace_created, fresh)?;
     record.workspace = workspace.clone();
     let mut traverse = vec![];
     let result = add_traverse(&CancellationToken::new(), host, account, &parent, &mut traverse);
@@ -740,7 +741,9 @@ fn remove_step(cancel: &CancellationToken, host: &dyn Host, record: &mut Record,
                     "Kept: the workspace existed before setup".into()
                 }));
             }
-            remove_all(&workspace)?;
+            if !gone(&workspace) {
+                native::remove_folder_of(&workspace, account)?;
+            }
             record.workspace_created = false;
             Ok(Done(format!("Deleted {workspace}")))
         }

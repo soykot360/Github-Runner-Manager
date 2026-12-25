@@ -55,7 +55,7 @@ pub fn LongText(props: &LongTextProps) -> Html {
     let cut = use_d::<bool>();
     {
         let node = node.clone();
-        use_effect_with(open.get(), move |open| {
+        use_effect_with((open.get(), props.children.clone()), move |(open, _)| {
             let watch = node.cast::<Element>().filter(|_| !open).map(|element| {
                 let seen = element.clone();
                 let measure = move || {

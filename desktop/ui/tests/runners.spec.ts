@@ -928,3 +928,21 @@ test('a cleared or changed target leaves nothing of the earlier one in Add runne
   await openRunnerOptions('https://github.com/other');
   await expect(group).toHaveValue('');
 });
+
+test('Escape closes the repository list first, and empties a closed one', async ({ page }) => {
+  await mockBackend(page);
+  await page.goto('/');
+  await openView(page, 'Runners on GitHub');
+  const picker = page.getByRole('combobox', { name: 'Repository' });
+  await picker.click();
+  await page.getByRole('option', { name: /org-0\/service-0000/ }).click();
+  await expect(page.getByRole('button', { name: 'List runners' })).toBeEnabled();
+  await picker.press('ArrowDown');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await picker.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(picker).toHaveValue('org-0/service-0000');
+  await picker.press('Escape');
+  await expect(picker).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'List runners' })).toBeDisabled();
+});

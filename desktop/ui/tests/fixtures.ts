@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 
-// Deterministic answers for the Wails binding calls the UI makes. Long names and a large
+// Deterministic answers for the calls the UI makes. Long names and a large
 // inventory exercise truncation, filtering and list rendering.
 const longOwner = 'enterprise-platform-infrastructure-automation';
 export const longRepository = `${longOwner}/self-hosted-runner-provisioning-and-lifecycle-management-service`;
