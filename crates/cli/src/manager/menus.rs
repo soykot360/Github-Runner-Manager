@@ -1,7 +1,8 @@
 //! What the manager's menus offer.
 use super::{Change, Item, Manager, NONE, Nav, item, nav};
 use crate::runner::{default_name, default_workspace};
-use crate::shared::{split_list, write_new};
+use crate::shared::split_list;
+use ghrunner_core::files::write_new;
 use anyhow::{Context, Result, anyhow, bail};
 use ghrunner_core::githubapi::{self, RunnerGroup};
 use ghrunner_core::runners::{self, MAX_JOBS, OUTBOUND_WEB, READ_WRITE, RESTRICTED, Request, STANDARD, Status, Target, parse_target};

@@ -1,6 +1,6 @@
 //! This computer's runners declared in a file.
 use crate::invalid;
-use crate::shared::read_limited;
+use ghrunner_core::files::read_limited;
 use crate::tree::{Args, Call, Cmd, cmd, group};
 use anyhow::{Result, bail};
 use ghrunner_core::runners::{self, FleetChange};

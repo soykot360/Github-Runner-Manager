@@ -11,11 +11,12 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+ghrunner-backend = { path = "../backend" }
 ghrunner-core = { path = "../core" }
 jiff = "1"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-std", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = "0.7"
 zeroize = "1"
 

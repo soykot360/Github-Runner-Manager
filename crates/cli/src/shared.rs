@@ -1,7 +1,7 @@
 //! What many commands do the same way.
 use crate::tree::{Action, Args, Call, Cmd, Directive, Kind, Running, cmd, group, no_files};
 use crate::{invalid, tree};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use ghrunner_core::accounts::Profiles;
 use ghrunner_core::githubapi::{Client, removed_host};
 use ghrunner_core::runners::{self, FolderGrant, READ_ONLY, READ_WRITE, ReviewItem, Step, when_idle};
@@ -116,31 +116,6 @@ pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send
 /// A number argument, or an error that says what is one.
 pub fn number(text: &str, what: &'static str) -> Result<i64> {
     text.parse().map_err(|_| invalid(anyhow!(what)))
-}
-
-/// Reads a file that must not be larger than limit.
-pub fn read_limited(path: &str, limit: usize) -> Result<Vec<u8>> {
-    use std::io::Read;
-    let mut data = vec![];
-    let file = std::fs::File::open(path).with_context(|| format!("open {path}"))?;
-    file.take(limit as u64 + 1).read_to_end(&mut data).with_context(|| format!("read {path}"))?;
-    if data.len() > limit {
-        bail!("file is too large");
-    }
-    Ok(data)
-}
-
-/// Creates a file only the person can read, never replacing one.
-pub fn write_new(path: &str, data: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path).with_context(|| format!("create {path}"))?;
-    let written = file.write_all(data).and_then(|()| file.sync_all());
-    drop(file);
-    written.with_context(|| format!("write {path}")).inspect_err(|_| drop(std::fs::remove_file(path)))
 }
 
 /// Adds --wait to a command that would otherwise refuse, or cancel, a running

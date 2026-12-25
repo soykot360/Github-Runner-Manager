@@ -14,6 +14,7 @@ mod toolchain;
 mod tree;
 
 use anyhow::{Error, Result};
+use ghrunner_backend::serve_remote;
 use ghrunner_core::platform::VERSION;
 use ghrunner_core::runners::Incomplete;
 use ghrunner_core::{appupdate, runners as core};
@@ -89,6 +90,7 @@ pub fn command() -> Cmd {
             toolchain::toolchain(),
             cmd("version", "Print the application version", Args::None, async |c: &Call| c.io.print(&format!("{VERSION}\n"))),
             cmd("helper", "", Args::None, async |c: &Call| core::serve(&c.cancel, &c.text("socket")).await).text("socket", "", "").hidden(true),
+            cmd("remote", "", Args::None, async |c: &Call| serve_remote(&c.cancel, "cli", tokio::io::stdin(), std::io::stdout()).await).hidden(true),
             shared::completion(),
             Cmd { args: Args::Group, ..cmd("help [command]", "Help about any command", Args::Group, async |_: &Call| Ok(())) }
                 .long("Help provides help for any command in the application.\nSimply type ghrunner help [path to command] for full details."),

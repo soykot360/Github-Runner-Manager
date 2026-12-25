@@ -3,6 +3,7 @@ pub mod accounts;
 pub mod appupdate;
 mod archive;
 pub mod errors;
+pub mod files;
 pub mod githubapi;
 pub mod json;
 pub mod platform;

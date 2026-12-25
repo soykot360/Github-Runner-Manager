@@ -2,7 +2,8 @@
 //! the app's own updates.
 use crate::invalid;
 use crate::runner::{default_name, with_github};
-use crate::shared::{blocking, write_new};
+use crate::shared::blocking;
+use ghrunner_core::files::write_new;
 use crate::tree::{Args, Call, Cmd, cmd, csv, group};
 use anyhow::{Context, Result, anyhow, bail};
 use ghrunner_core::appupdate::{self, Preferences};

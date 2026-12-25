@@ -706,6 +706,7 @@ name = "ghrunner"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ghrunner-backend",
  "ghrunner-core",
  "jiff",
  "rustix",
@@ -714,6 +715,23 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "ghrunner-backend"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-lc-rs",
+ "ghrunner-core",
+ "glob",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
  "zeroize",
 ]
 
