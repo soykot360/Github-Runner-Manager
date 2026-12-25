@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-beta.1] - 2026-12-26
+
 ### Changed
 
 - The whole application is rewritten in Rust: the command line, the Desktop and its

@@ -16,6 +16,10 @@ step before 1.0.0, so please report anything that behaves differently.
 Computers you manage from the Desktop can be updated one after another: this version and
 0.1.1-beta.12 work together. **Computers → Update all…** updates them.
 
+**How it was tested:** updates from 0.1.1-beta.12 and runners with real jobs on Ubuntu 26.04
+(x64). On every other platform the packages are installed, started and removed in CI, but no
+real jobs ran there; try it with one runner first.
+
 See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
 
 Packages: Ubuntu 26.04 and 24.04 LTS Desktop and CLI DEBs and tarballs (x64,
