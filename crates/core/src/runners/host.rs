@@ -52,6 +52,9 @@ pub struct AclSnapshot {
 #[serde(default)]
 pub struct AclRecord {
     pub path: String,
+    /// The path's bytes, when they are not valid text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub raw: Vec<u8>,
     /// The account's entry, such as r-x.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub access: String,

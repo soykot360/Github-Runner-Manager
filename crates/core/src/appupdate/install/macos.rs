@@ -7,7 +7,7 @@ const BUNDLE: &str = "GitHub Runner Manager.app";
 const BUNDLE_ID: &str = "io.github.soykot360.GitHubRunnerManager";
 const PROGRAM: &str = "Contents/MacOS/ghrunner-desktop";
 
-pub async fn run_system_update(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<()> {
+pub async fn run_system_update(_: &CancellationToken, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<()> {
     bail!("system package updates are only available on supported Ubuntu installations")
 }
 

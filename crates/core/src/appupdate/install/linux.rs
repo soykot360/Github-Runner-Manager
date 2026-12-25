@@ -83,15 +83,15 @@ fn companion_version(status: &str, release: &str) -> Option<String> {
 
 /// What the system's authorization tools run as root, from the root-owned
 /// installed program. It finds and verifies the release again.
-pub async fn run_system_update(current: &str, channel: &str, product: &str, version: &str, source: &str, digest: &str) -> Result<()> {
+pub async fn run_system_update(cancel: &CancellationToken, current: &str, channel: &str, product: &str, version: &str, source: &str, digest: &str) -> Result<()> {
     if !is_root() || !executable().is_ok_and(|e| e == Path::new("/usr/bin").join(program(product))) {
         bail!("system updates require the installed package and OS authorization");
     }
-    let found = check(current, channel, product).await?;
+    let found = task::until(cancel, check(current, channel, product)).await?;
     if !found.matches_reviewed(version, source, digest) {
         bail!("the authorized update changed. Check the current release before retrying");
     }
-    super::install(found, product).await.map(drop)
+    super::install(cancel, found, product).await.map(drop)
 }
 
 pub fn install(token: &CancellationToken, result: Update, product: &str) -> Result<Update> {

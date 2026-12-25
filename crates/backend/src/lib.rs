@@ -116,7 +116,7 @@ impl Backend {
             }
             "InstallUpdate" => {
                 let (version, source, digest): (String, String, String) = decode(args)?;
-                reply(updates::install("desktop", &updates::channel().await?, &version, &source, &digest).await?)
+                reply(updates::install(cancel, "desktop", &updates::channel().await?, &version, &source, &digest).await?)
             }
             "AddRunner" => {
                 let (request, account, token): (_, String, String) = decode(args)?;

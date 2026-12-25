@@ -11,7 +11,9 @@ use crate::runners::share::walk_any;
 use crate::task;
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 pub(in crate::runners) struct Native;
@@ -134,15 +136,15 @@ impl Host for Native {
         // Default ACLs make new files and folders inherit the grant; they only exist on folders.
         change_acl(&["-d", "-m", &entry("")], &folders)?;
         for file in &prior.files {
-            if !in_place(&file.path)? {
+            if !in_place(&real(file))? {
                 continue; // deleted or replaced since
             }
             // Never take away access the account already had.
             if !file.access.is_empty() {
-                change_acl(&["-m", &entry(&file.access)], &[(&file.path).into()])?;
+                change_acl(&["-m", &entry(&file.access)], &[real(file)])?;
             }
             if !file.default.is_empty() {
-                change_acl(&["-d", "-m", &entry(&file.default)], &[(&file.path).into()])?;
+                change_acl(&["-d", "-m", &entry(&file.default)], &[real(file)])?;
             }
         }
         Ok(())
@@ -151,7 +153,7 @@ impl Host for Native {
     /// Removes the account's entries, puts back its original entries and
     /// masks, and drops masks or default ACLs that only the grant had created.
     fn restore_acl(&self, path: &str, account: &Account, prior: &AclSnapshot) -> Result<()> {
-        if !in_place(path)? {
+        if !in_place(path.as_ref())? {
             return Ok(()); // deleted, or moved with a link left behind
         }
         let who = format!("u:{}", account.name);
@@ -170,14 +172,14 @@ impl Host for Native {
         }
         let mut before = BTreeMap::new();
         for file in &prior.files {
-            before.insert(file.path.as_str(), file);
-            if !in_place(&file.path)? {
+            before.insert(real(file), file);
+            if !in_place(&real(file))? {
                 continue; // deleted or replaced since
             }
             let put = |default: bool, who: &str, access: &str| match access {
                 "" => Ok(()),
-                _ if default => change_acl(&["-d", "-m", &format!("{who}:{access}")], &[(&file.path).into()]),
-                _ => change_acl(&["-m", &format!("{who}:{access}")], &[(&file.path).into()]),
+                _ if default => change_acl(&["-d", "-m", &format!("{who}:{access}")], &[real(file)]),
+                _ => change_acl(&["-m", &format!("{who}:{access}")], &[real(file)]),
             };
             join_errors([put(false, &who, &file.access), put(true, &who, &file.default), put(false, "m:", &file.mask), put(true, "m:", &file.default_mask)])?;
         }
@@ -185,12 +187,12 @@ impl Host for Native {
         let nothing = AclRecord::default();
         let (mut masks, mut defaults) = (vec![], vec![]);
         for file in parse_acls(&getfacl(path, prior.recursive)?, &account.name) {
-            let (now, was) = (&file.record, *before.get(file.record.path.as_str()).unwrap_or(&&nothing));
+            let (now, was) = (&file.record, *before.get(&real(&file.record)).unwrap_or(&&nothing));
             if !now.mask.is_empty() && was.mask.is_empty() && !file.named {
-                masks.push(PathBuf::from(&now.path));
+                masks.push(real(now));
             }
             if now.has_default && !was.has_default && !file.named_default {
-                defaults.push(PathBuf::from(&now.path));
+                defaults.push(real(now));
             }
         }
         change_acl(&["-x", "m::"], &masks)?;
@@ -601,10 +603,15 @@ fn setfacl(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// The path of a record, whatever its bytes.
+fn real(file: &AclRecord) -> PathBuf {
+    if file.raw.is_empty() { (&file.path).into() } else { std::ffi::OsString::from_vec(file.raw.clone()).into() }
+}
+
 /// Whether the path, recorded without links, still leads to a file by itself.
-fn in_place(path: &str) -> io::Result<bool> {
+fn in_place(path: &Path) -> io::Result<bool> {
     match fs_err::canonicalize(path) {
-        Ok(now) => Ok(now == Path::new(path)),
+        Ok(now) => Ok(now == path),
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) || e.raw_os_error() == Some(libc::ELOOP) => Ok(false),
         Err(e) => Err(e),
     }
@@ -649,10 +656,14 @@ fn open_exactly(path: &Path) -> io::Result<OwnedFd> {
 }
 
 /// Reads ACLs without following links (-P) and with absolute paths.
-fn getfacl(path: &str, recursive: bool) -> Result<String> {
+fn getfacl(path: &str, recursive: bool) -> Result<Vec<u8>> {
     let args = ["-p", "-P", "-R", "--", path];
     let args = if recursive { args.to_vec() } else { args.into_iter().filter(|a| *a != "-R").collect() };
-    Ok(system("/usr/bin/getfacl", &args)?)
+    let read = Command::new("/usr/bin/getfacl").args(args).env_clear().env("PATH", SAFE_PATH).env("LANG", "C").stdin(Stdio::null()).output()?;
+    if !read.status.success() {
+        bail!("getfacl: {}: {}", read.status, String::from_utf8_lossy(&read.stderr).trim());
+    }
+    Ok(read.stdout)
 }
 
 /// One file's state for one account.
@@ -667,49 +678,52 @@ pub(in crate::runners) struct AclFile {
 }
 
 /// Reads getfacl output.
-pub(in crate::runners) fn parse_acls(text: &str, account: &str) -> Vec<AclFile> {
+pub(in crate::runners) fn parse_acls(text: &[u8], account: &str) -> Vec<AclFile> {
     let own = format!("user:{account}:");
-    let parse = |block: &str| {
-        let mut file = AclFile::default();
-        for line in block.lines() {
-            if let Some(path) = line.strip_prefix("# file: ") {
-                file.record.path = unescape(path);
-                continue;
+    // Names may hold any bytes; line ends in them are escaped.
+    let mut files: Vec<AclFile> = vec![];
+    for line in text.split(|byte| *byte == b'\n') {
+        if let Some(path) = line.strip_prefix(b"# file: ") {
+            let raw = unescape(path);
+            let path = String::from_utf8_lossy(&raw).into_owned();
+            let raw = if path.as_bytes() == raw { vec![] } else { raw };
+            files.push(AclFile { record: AclRecord { path, raw, ..AclRecord::default() }, ..AclFile::default() });
+            continue;
+        }
+        let (Some(file), Ok(line)) = (files.last_mut(), str::from_utf8(line)) else { continue };
+        let (entry, comment) = line.split_once('\t').unwrap_or((line, ""));
+        if line.starts_with('#') || entry.is_empty() {
+            continue;
+        }
+        let (default, access) = entry.strip_prefix("default:").map_or((false, entry), |e| (true, e));
+        file.record.has_default |= default;
+        if let Some(mask) = access.strip_prefix("mask::") {
+            *(if default { &mut file.record.default_mask } else { &mut file.record.mask }) = mask.into();
+        } else if let Some(permissions) = access.strip_prefix(&own) {
+            *(if default { &mut file.record.default } else { &mut file.record.access }) = permissions.into();
+        } else {
+            let parts: Vec<_> = access.split(':').collect();
+            if matches!(parts[..], ["user" | "group", name, _] if !name.is_empty()) {
+                *(if default { &mut file.named_default } else { &mut file.named }) = true;
             }
-            let (entry, comment) = line.split_once('\t').unwrap_or((line, ""));
-            if line.starts_with('#') || entry.is_empty() {
-                continue;
-            }
-            let (default, access) = entry.strip_prefix("default:").map_or((false, entry), |e| (true, e));
-            file.record.has_default |= default;
-            if let Some(mask) = access.strip_prefix("mask::") {
-                *(if default { &mut file.record.default_mask } else { &mut file.record.mask }) = mask.into();
-            } else if let Some(permissions) = access.strip_prefix(&own) {
-                *(if default { &mut file.record.default } else { &mut file.record.access }) = permissions.into();
-            } else {
-                let parts: Vec<_> = access.split(':').collect();
-                if matches!(parts[..], ["user" | "group", name, _] if !name.is_empty()) {
-                    *(if default { &mut file.named_default } else { &mut file.named }) = true;
-                }
-                if comment.contains("#effective:") {
-                    file.conflict = Some(entry.into());
-                }
+            if comment.contains("#effective:") {
+                file.conflict = Some(entry.into());
             }
         }
-        file
-    };
-    text.split("\n\n").map(parse).filter(|f| !f.record.path.is_empty()).collect()
+    }
+    files
 }
 
 /// Undoes getfacl's octal escapes such as \040.
-fn unescape(path: &str) -> String {
-    let (bytes, mut plain, mut i) = (path.as_bytes(), vec![], 0);
-    while i < bytes.len() {
-        let code = (bytes[i] == b'\\').then(|| path.get(i + 1..i + 4)).flatten().and_then(|c| u8::from_str_radix(c, 8).ok());
-        plain.push(code.unwrap_or(bytes[i]));
+fn unescape(path: &[u8]) -> Vec<u8> {
+    let (mut plain, mut i) = (vec![], 0);
+    while i < path.len() {
+        let digits = (path[i] == b'\\').then(|| path.get(i + 1..i + 4)).flatten().and_then(|digits| str::from_utf8(digits).ok());
+        let code = digits.and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        plain.push(code.unwrap_or(path[i]));
         i += if code.is_some() { 4 } else { 1 };
     }
-    String::from_utf8_lossy(&plain).into_owned()
+    plain
 }
 
 // Rootless Docker.

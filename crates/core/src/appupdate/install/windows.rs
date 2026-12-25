@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use windows_sys::Win32::UI::Shell::FOLDERID_LocalAppData;
 
-pub async fn run_system_update(_: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<()> {
+pub async fn run_system_update(_: &CancellationToken, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<()> {
     bail!("system package updates are only available on supported Ubuntu installations")
 }
 

@@ -168,7 +168,7 @@ pub fn update() -> Cmd {
         cmd("install", "Download, verify and install the newest release over this one", Args::None, async |c: &Call| {
             let mut update = c.until(appupdate::check(VERSION, &channel(c).await?, "cli")).await?;
             if update.status == "available" {
-                update = c.until(appupdate::install(update, "cli")).await?;
+                update = appupdate::install(&c.cancel, update, "cli").await?; // it stops by itself while it still can
             }
             c.io.output(&update)
         }),

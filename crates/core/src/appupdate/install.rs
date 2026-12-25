@@ -56,18 +56,19 @@ impl Update {
 }
 
 /// Installs a checked release over the running one. Once the system's
-/// installer has started, it finishes even if the caller stops waiting.
-pub async fn install(result: Update, product: &str) -> Result<Update> {
+/// installer has started, it finishes, so wait for the result after cancelling too.
+pub async fn install(cancel: &CancellationToken, result: Update, product: &str) -> Result<Update> {
     if result.artifact.is_none() || result.status != "available" || compare(&format!("v{}", result.version), &format!("v{}", result.current)).is_le() {
         bail!("no newer verified update is available");
     }
     let product = product.to_owned();
     let runtime = tokio::runtime::Handle::current();
+    let cancel = cancel.clone();
     task::blocking(move |token| {
         let token = token.child_token();
         let late = token.clone();
         let timer = runtime.spawn(async move {
-            tokio::time::sleep(LIMIT).await;
+            let _ = tokio::time::timeout(LIMIT, cancel.cancelled()).await;
             late.cancel();
         });
         let installed = system::install(&token, result, &product);

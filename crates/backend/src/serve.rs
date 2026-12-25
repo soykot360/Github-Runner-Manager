@@ -111,7 +111,7 @@ impl Backend {
                 }
                 "InstallAppUpdate" => {
                     let (channel, version, source, digest): (String, String, String, String) = decode(args)?;
-                    reply(updates::install(product, &channel, &version, &source, &digest).await?)
+                    reply(updates::install(cancel, product, &channel, &version, &source, &digest).await?)
                 }
                 "WhenIdle" => {
                     let (id, method, args): (String, String, Args) = decode(args)?;

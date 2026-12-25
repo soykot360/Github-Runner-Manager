@@ -1,6 +1,6 @@
 //! What Linux alone does: ACLs, the service sandbox, packages, processes.
 use super::*;
-use crate::runners::host::AclRecord;
+use crate::runners::host::{AclRecord, AclSnapshot};
 use crate::runners::native::linux::*;
 use crate::runners::record::AppliedGrant;
 use crate::runners::request::{READ_ONLY, READ_WRITE, STANDARD};
@@ -12,7 +12,7 @@ fn getfacl_output_is_read() {
     let text = "# file: /d/t\n# owner: root\n# group: root\nuser::rwx\ngroup::r-x\nother::---\n\n\
         # file: /d/t/f\n# owner: root\n# group: root\nuser::rw-\nuser:ghr-a:r--\nuser:alice:rwx\t#effective:r-x\ngroup::r--\nmask::r-x\nother::r--\n\n\
         # file: /d/t/sp\\040ace\n# owner: root\n# group: root\nuser::rwx\ngroup::r-x\nother::r-x\ndefault:user::rwx\ndefault:user:ghr-a:r-x\ndefault:group::r-x\ndefault:mask::r-x\ndefault:other::r-x\n";
-    let files = parse_acls(text, "ghr-a");
+    let files = parse_acls(text.as_bytes(), "ghr-a");
     let [plain, masked, folder] = &files[..] else { panic!("{files:?}") };
     let record = &masked.record;
     assert_eq!((record.path.as_str(), record.access.as_str(), record.mask.as_str()), ("/d/t/f", "r--", "r-x"));
@@ -147,7 +147,7 @@ fn folder_access_never_goes_through_a_link() {
     let account = Account { name: "nobody".into(), ..Account::default() };
     let acl = |path: &str| {
         let read = Command::new("/usr/bin/getfacl").args(["-p", path]).output().unwrap();
-        parse_acls(&String::from_utf8_lossy(&read.stdout), "nobody").remove(0).record
+        parse_acls(&read.stdout, "nobody").remove(0).record
     };
     let (tree, other) = (scratch("tree"), scratch("other"));
     put(&format!("{tree}/sub/run.sh"), "x");
@@ -155,7 +155,9 @@ fn folder_access_never_goes_through_a_link() {
     std::os::unix::fs::symlink(&other, format!("{tree}/link")).unwrap();
     let odd = Path::new(&tree).join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
     std::fs::create_dir(&odd).unwrap();
+    assert!(Command::new("/usr/bin/setfacl").args(["-m", "u:nobody:r-x"]).arg(&odd).status().unwrap().success());
     let before = Native.snapshot_acl(&tree, &account, true).unwrap();
+    let before: AclSnapshot = serde_json::from_str(&serde_json::to_string(&before).unwrap()).unwrap(); // as it is saved
     Native.grant(&tree, &account, READ_WRITE, &before).unwrap();
     let (folder, file) = (acl(&format!("{tree}/sub")), acl(&format!("{tree}/sub/run.sh")));
     assert_eq!([&folder.access, &folder.default, &file.access].map(String::as_str), ["rwx", "rwx", "rw-"]);
@@ -168,7 +170,7 @@ fn folder_access_never_goes_through_a_link() {
     refused(Native.grant(&format!("{tree}/link/secret"), &account, "traverse", &before), "could not open");
     assert!(acl(&format!("{other}/secret")).access.is_empty());
     Native.restore_acl(&tree, &account, &before).unwrap();
-    assert!(!holds(seen(), "nobody"));
+    assert!(holds(seen(), "\nuser:nobody:r-x\n") && !holds(seen(), "default:"), "its own access is back");
     // The folder moved and a link took its place.
     Native.grant(&tree, &account, READ_WRITE, &before).unwrap();
     std::fs::rename(&tree, format!("{tree}-moved")).unwrap();

@@ -105,7 +105,7 @@ async fn run(args: &[String], cancel: &CancellationToken) -> Result<()> {
     if let [flag, channel, version, source, digest] = args
         && flag == "--system-update"
     {
-        return appupdate::run_system_update(VERSION, channel, "cli", version, source, digest).await;
+        return appupdate::run_system_update(cancel, VERSION, channel, "cli", version, source, digest).await;
     }
     tree::run(&command(), args, &Arc::new(Io::standard()), cancel).await
 }

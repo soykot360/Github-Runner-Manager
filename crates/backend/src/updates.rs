@@ -5,6 +5,7 @@ use ghrunner_core::appupdate::{self, Update};
 use ghrunner_core::platform::VERSION;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 /// The release channel chosen here. It applies to every computer.
 pub async fn channel() -> Result<String> {
@@ -13,12 +14,12 @@ pub async fn channel() -> Result<String> {
 
 /// Checks the release again and installs the one that was reviewed. The
 /// Desktop starts its new version; the window then closes this one.
-pub async fn install(product: &str, channel: &str, version: &str, source: &str, digest: &str) -> Result<Update> {
+pub async fn install(cancel: &CancellationToken, product: &str, channel: &str, version: &str, source: &str, digest: &str) -> Result<Update> {
     let found = appupdate::check(VERSION, channel, product).await?;
     if !found.matches_reviewed(version, source, digest) {
         bail!("the available update changed; check for updates again before installing");
     }
-    appupdate::install(found, product).await
+    appupdate::install(cancel, found, product).await
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

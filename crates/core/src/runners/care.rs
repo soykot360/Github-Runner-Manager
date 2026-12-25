@@ -257,7 +257,11 @@ pub fn plan_clean(name: &str) -> Result<Vec<ReviewItem>> {
 
 /// Cleans a runner's work folder through the helper and says what it freed.
 pub async fn clean_host(cancel: &CancellationToken, name: &str, force: bool, progress: Progress<'_>) -> Result<String> {
-    answered(call(cancel, HelperRequest { force, ..HelperRequest::new("clean", name) }, progress).await?)
+    let mut result = call(cancel, HelperRequest { force, ..HelperRequest::new("clean", name) }, progress).await?;
+    if !result.error.is_empty() && !result.text.is_empty() {
+        result.error += &format!(" ({})", result.text); // some files are gone all the same
+    }
+    answered(result)
 }
 
 pub(super) fn bytes_text(bytes: u64) -> String {

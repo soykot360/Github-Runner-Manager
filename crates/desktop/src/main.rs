@@ -32,7 +32,7 @@ fn run() -> Result<()> {
             return Ok(());
         }
         ["--system-update", channel, version, source, digest] => {
-            return runtime.block_on(appupdate::run_system_update(VERSION, channel, "desktop", version, source, digest));
+            return runtime.block_on(appupdate::run_system_update(&CancellationToken::new(), VERSION, channel, "desktop", version, source, digest));
         }
         // A sudo rule may allow this with any arguments: never open the window as root.
         ["--system-update", ..] => bail!("invalid system update request"),

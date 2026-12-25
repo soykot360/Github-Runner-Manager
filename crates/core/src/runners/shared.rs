@@ -83,7 +83,7 @@ fn without_managed(mut snapshot: AclSnapshot, priors: &Priors) -> AclSnapshot {
         .files
         .into_iter()
         .flat_map(|file| match managed_by(&file.path) {
-            Some((_, original)) => original.files.iter().filter(|o| o.path == file.path).cloned().collect(),
+            Some((_, original)) => original.files.iter().filter(|o| o.path == file.path && o.raw == file.raw).cloned().collect(),
             None => vec![file],
         })
         .collect();
