@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/soykot360/Github-Runner-Manager/internal/appupdate"
@@ -16,7 +15,6 @@ import (
 	"github.com/soykot360/Github-Runner-Manager/internal/runners"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 //go:embed branding/tray-template.png
@@ -79,23 +77,10 @@ func trayState(problems []runners.Check) string {
 // watchRunners checks this computer's runners every minute, also while the
 // window is hidden, and tells about new problems.
 func watchRunners(app *application.App, window *application.WebviewWindow, console *desktopbackend.Console, problems func([]runners.Check)) {
-	// Not registered as a service: a desktop without notifications would then keep the app from starting.
-	notifier := notifications.New()
-	notifier.OnNotificationResponse(func(notifications.NotificationResult) { application.InvokeSync(func() { show(window) }) })
-	ready := sync.OnceValue(func() bool {
-		if err := notifier.ServiceStartup(app.Context(), application.ServiceOptions{}); err != nil {
-			log.Print("notifications are not available: ", err)
-			return false
-		}
-		allowed, err := notifier.RequestNotificationAuthorization()
-		return err == nil && allowed
-	})
+	notify := newNotifier(app, window)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go desktopbackend.Watch(app.Context(), console, time.Minute, problems, func(problem runners.Check) {
-			if !ready() {
-				return
-			}
-			if err := notifier.SendNotification(notifications.NotificationOptions{ID: problem.Name + " " + problem.Detail, Title: problem.Name, Body: problem.Detail}); err != nil {
+			if err := notify(problem.Name, problem.Detail); err != nil {
 				log.Print("could not show a notification: ", err)
 			}
 		})
