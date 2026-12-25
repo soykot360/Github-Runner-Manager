@@ -64,7 +64,8 @@ func TestRename(t *testing.T) {
 	}
 	h.failToken = false
 	next, err := Rename(ctx, h, "build", want, token, token, 0, false, nil)
-	if err != nil || !next.Registered || !next.Complete() || next.Request.User != req.User || next.Workspace != DefaultWorkspace("web") || !next.UserCreated || !next.WorkspaceCreated {
+	moved, _ := filepath.EvalSymlinks(DefaultWorkspace("web")) // macOS keeps temporary folders behind a link
+	if err != nil || !next.Registered || !next.Complete() || next.Request.User != req.User || next.Workspace != moved || !next.UserCreated || !next.WorkspaceCreated {
 		t.Fatalf("rename = %v, %+v", err, next)
 	}
 	if h.created != 1 || !gone(InstallDir("build")) || !gone(DefaultWorkspace("build")) || gone(filepath.Join(DefaultWorkspace("web"), "cache")) {
