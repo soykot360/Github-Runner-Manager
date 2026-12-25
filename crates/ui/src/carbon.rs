@@ -1,10 +1,12 @@
 //! Carbon's controls with the markup its stylesheet and assistive technology expect. The styles are Carbon's own; only
 //! what this app uses is here.
 
+use gloo::events::EventListener;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
+use crate::overlay::document;
 use crate::state::*;
 
 pub struct Icon(&'static str, &'static [&'static str]);
@@ -42,6 +44,8 @@ icons! {
         "M15.5,7.8c-0.6-1.5-1.6-2.8-2.9-3.7L15,1.7L14.3,1L1,14.3L1.7,15l2.6-2.6c1.1,0.7,2.4,1,3.7,1.1c3.3-0.1,6.3-2.2,7.5-5.3 C15.5,8.1,15.5,7.9,15.5,7.8z M10,8c0,1.1-0.9,2-2,2c-0.3,0-0.7-0.1-1-0.3L9.7,7C9.9,7.3,10,7.6,10,8z M8,12.5c-1,0-2.1-0.3-3-0.8 l1.3-1.3c1.4,0.9,3.2,0.6,4.2-0.8c0.7-1,0.7-2.4,0-3.4l1.4-1.4c1.1,0.8,2,1.9,2.6,3.2C13.4,10.5,10.6,12.5,8,12.5z";
     ERROR_FILLED = "0 0 20 20" "M10,1c-5,0-9,4-9,9s4,9,9,9s9-4,9-9S15,1,10,1z M13.5,14.5l-8-8l1-1l8,8L13.5,14.5z";
     WARNING_FILLED = "0 0 20 20" "M10,1c-5,0-9,4-9,9s4,9,9,9s9-4,9-9S15,1,10,1z M9.2,5h1.5v7H9.2V5z M10,16c-0.6,0-1-0.4-1-1s0.4-1,1-1 s1,0.4,1,1S10.6,16,10,16z";
+    CHECKMARK_FILLED = "0 0 20 20" "M10,1c-4.9,0-9,4.1-9,9s4.1,9,9,9s9-4,9-9S15,1,10,1z M8.7,13.5l-3.2-3.2l1-1l2.2,2.2l4.8-4.8l1,1L8.7,13.5z";
+    INFORMATION_FILLED = "0 0 32 32" "M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Zm0,6a1.5,1.5,0,1,1-1.5,1.5A1.5,1.5,0,0,1,16,8Zm4,16.125H12v-2.25h2.875v-5.75H13v-2.25h4.125v8H20Z";
     WARNING_FIELD = "0 0 16 16" "M8,1C4.2,1,1,4.2,1,8s3.2,7,7,7s7-3.1,7-7S11.9,1,8,1z M7.5,4h1v5h-1C7.5,9,7.5,4,7.5,4z M8,12.2 c-0.4,0-0.8-0.4-0.8-0.8s0.3-0.8,0.8-0.8c0.4,0,0.8,0.4,0.8,0.8S8.4,12.2,8,12.2z";
     CHECKMARK = "0 0 32 32" "M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z";
 }
@@ -134,7 +138,12 @@ pub fn notice(kind: &'static str, title: impl Into<AttrValue>, subtitle: impl In
 }
 
 pub fn notice_html(kind: &'static str, title: impl Into<AttrValue>, subtitle: Option<Html>) -> Html {
-    let picture = if kind == "error" { &ERROR_FILLED } else { &WARNING_FILLED };
+    let picture = match kind {
+        "error" => &ERROR_FILLED,
+        "success" => &CHECKMARK_FILLED,
+        "info" => &INFORMATION_FILLED,
+        _ => &WARNING_FILLED,
+    };
     html! {
         <div role="status" class={classes!("cds--inline-notification", "cds--inline-notification--low-contrast", format!("cds--inline-notification--{kind}"), "cds--inline-notification--hide-close-button")}>
             <div class="cds--inline-notification__details">
@@ -325,6 +334,20 @@ pub fn Tip(props: &TipProps) -> Html {
             open.set(value);
         }
     };
+    {
+        // Also while the focus is elsewhere and only the pointer opened it.
+        let now = now.clone();
+        use_effect_with(open.get(), move |open| {
+            let listener = open.then(|| {
+                EventListener::new(&document(), "keydown", move |event| {
+                    if event.dyn_ref::<KeyboardEvent>().is_some_and(|event| event.key() == "Escape") {
+                        now(false);
+                    }
+                })
+            });
+            move || drop(listener)
+        });
+    }
     let (enter, leave) = (later.clone(), later);
     let (focus, blur, click, escape) = (now.clone(), now.clone(), now.clone(), now);
     let onclick = props.onclick.clone();

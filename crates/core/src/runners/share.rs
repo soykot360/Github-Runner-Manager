@@ -30,6 +30,11 @@ fn private_dirs(path: &str) -> io::Result<()> {
 /// Calls visit for every file, link and folder below root, folders after what
 /// they hold. A missing root holds nothing.
 pub(super) fn walk(root: &str, visit: &mut dyn FnMut(&str, &Metadata) -> Result<()>) -> Result<()> {
+    walk_any(root.as_ref(), &mut |path, info| visit(path.to_str().with_context(|| format!("{}: the name is not valid text", path.display()))?, info))
+}
+
+/// The same, for folders that may hold names of any bytes.
+pub(super) fn walk_any(root: &Path, visit: &mut dyn FnMut(&Path, &Metadata) -> Result<()>) -> Result<()> {
     let entries = match fs_err::read_dir(root) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         entries => entries?,
@@ -37,11 +42,10 @@ pub(super) fn walk(root: &str, visit: &mut dyn FnMut(&str, &Metadata) -> Result<
     for entry in entries {
         let path = entry?.path();
         let info = fs_err::symlink_metadata(&path)?;
-        let path = path.to_str().with_context(|| format!("{}: the name is not valid text", path.display()))?;
         if info.is_dir() {
-            walk(path, visit)?;
+            walk_any(&path, visit)?;
         }
-        visit(path, &info)?;
+        visit(&path, &info)?;
     }
     Ok(())
 }

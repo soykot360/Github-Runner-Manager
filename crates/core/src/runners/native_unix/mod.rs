@@ -110,6 +110,12 @@ pub(super) fn privileged() -> bool {
     Uid::effective().is_root()
 }
 
+/// Whether the sudo rule for roles started this helper, so its person's own
+/// password was enough. The system's dialogs ask for an administrator's.
+pub(super) fn by_own_password() -> bool {
+    cfg!(test) || std::env::var_os("SUDO_UID").is_some() && std::env::args_os().nth(1).is_some_and(|command| command == "helper")
+}
+
 pub(super) fn current_owner() -> i64 {
     Uid::effective().as_raw().into()
 }

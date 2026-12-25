@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 /// Starts the app without opening its window, as at login.
 const BACKGROUND: &str = "--background";
 const NAME: &str = "GitHub Runner Manager";
+#[cfg(not(target_os = "macos"))]
 const ID: &str = "io.github.soykot360.GitHubRunnerManager";
 
 fn run() -> Result<()> {

@@ -102,8 +102,7 @@ impl Actor {
 }
 
 impl Actor {
-    /// Whether only a role lets this person start the helper, with their own
-    /// password: no administrator sees what they ask for.
+    /// Whether this person holds a role and is no administrator.
     fn delegated(&self) -> bool {
         let has = |role: &str| self.roles.iter().any(|r| r == role);
         !self.admin && !has("admin") && self.roles.iter().any(|r| role_operations(r).is_some_and(|ops| !ops.is_empty()))
@@ -111,7 +110,8 @@ impl Actor {
 }
 
 /// Choices that reach further than any runner: who jobs run as, which folders
-/// they see, and Docker access that equals administrator rights.
+/// they see, and Docker access that equals administrator rights. Checked when
+/// no administrator approved the request.
 fn needs_administrator(request: &HelperRequest) -> Result<()> {
     const ASK: &str = "your role does not allow this; ask an administrator of this computer to";
     match (request.op.as_str(), &request.request) {
@@ -139,7 +139,7 @@ pub(super) fn authorize(host: &dyn Host, request: &HelperRequest, owner: i64) ->
     if !allowed {
         bail!("your role does not allow {}; an administrator can grant one with: ghrunner access grant", request.op);
     }
-    if actor.delegated() {
+    if actor.delegated() && native::by_own_password() {
         needs_administrator(request)?;
     }
     Ok(if every_runner && request.op != "install" { 0 } else { owner })

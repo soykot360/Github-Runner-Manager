@@ -59,6 +59,11 @@ test('large local runner lists paginate and search across pages', async ({ page 
 
   const table = page.getByRole('table', { name: 'Runners on this computer' });
   await expect(table.getByRole('row')).toHaveCount(26);
+  const next = page.locator('.cds--icon-tooltip', { has: page.locator('[aria-label="Next page"]') });
+  await next.getByRole('button').hover();
+  await expect(next).toHaveClass(/cds--popover--open/);
+  await page.keyboard.press('Escape'); // also while the focus is elsewhere
+  await expect(next).not.toHaveClass(/cds--popover--open/);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(table.getByRole('button', { name: 'linux-build-025', exact: true })).toBeVisible();
   await expect(table.getByRole('button', { name: 'linux-build-000', exact: true })).toHaveCount(0);
@@ -904,7 +909,7 @@ test('a cleared or changed target leaves nothing of the earlier one in Add runne
   await expect(url).toHaveValue('');
   await pick();
   await picker.fill('');
-  await url.click();
+  await url.focus(); // the open list covers it
   await expect(picker).toHaveValue('');
   await expect(url).toHaveValue('');
   // Typing a target of one's own over a picked one keeps what was typed.

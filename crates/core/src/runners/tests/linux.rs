@@ -4,6 +4,7 @@ use crate::runners::host::AclRecord;
 use crate::runners::native::linux::*;
 use crate::runners::record::AppliedGrant;
 use crate::runners::request::{READ_ONLY, READ_WRITE, STANDARD};
+use std::os::unix::ffi::OsStrExt;
 use std::process::{Child, Command};
 
 #[test]
@@ -152,15 +153,21 @@ fn folder_access_never_goes_through_a_link() {
     put(&format!("{tree}/sub/run.sh"), "x");
     put(&format!("{other}/secret"), "x");
     std::os::unix::fs::symlink(&other, format!("{tree}/link")).unwrap();
+    let odd = Path::new(&tree).join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    std::fs::create_dir(&odd).unwrap();
     let before = Native.snapshot_acl(&tree, &account, true).unwrap();
     Native.grant(&tree, &account, READ_WRITE, &before).unwrap();
     let (folder, file) = (acl(&format!("{tree}/sub")), acl(&format!("{tree}/sub/run.sh")));
     assert_eq!([&folder.access, &folder.default, &file.access].map(String::as_str), ["rwx", "rwx", "rw-"]);
+    let seen = || Command::new("/usr/bin/getfacl").arg("-p").arg(&odd).output().unwrap().stdout;
+    let holds = |text: Vec<u8>, want: &str| String::from_utf8_lossy(&text).contains(want);
+    assert!(holds(seen(), "default:user:nobody:rwx"), "names of any bytes are handled");
     assert_eq!(acl(&other), AclRecord { path: other.clone(), ..AclRecord::default() }, "a link inside is not followed");
     // The folder's owner swaps a folder of the path for a link.
     refused(Native.grant(&format!("{tree}/link"), &account, READ_ONLY, &before), "could not open");
     refused(Native.grant(&format!("{tree}/link/secret"), &account, "traverse", &before), "could not open");
     assert!(acl(&format!("{other}/secret")).access.is_empty());
     Native.restore_acl(&tree, &account, &before).unwrap();
+    assert!(!holds(seen(), "nobody"));
     assert!(acl(&format!("{tree}/sub/run.sh")).access.is_empty() && !acl(&tree).has_default);
 }

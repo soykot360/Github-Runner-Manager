@@ -366,6 +366,12 @@ fn vertical(anchor: &DomRect, height: f64, above: bool) -> f64 {
     if (above && over_top > 0.0 && over_bottom < over_top) || (!above && !(over_bottom > 0.0 && over_top < over_bottom)) { down } else { up }
 }
 
+/// The nearest place on the screen's own pixels, which are finer than the page's on many screens.
+fn snap(place: f64) -> f64 {
+    let ratio = window().device_pixel_ratio().max(1.0);
+    (place * ratio).round() / ratio
+}
+
 /// Calls place now, and again whenever the page scrolls or changes its size, until the answer is dropped.
 fn keep_placed(place: impl Fn() + Clone + 'static) -> [EventListener; 2] {
     place();
@@ -645,7 +651,7 @@ pub fn ResourcePicker(props: &ResourcePickerProps) -> Html {
                     let _ = style.set_property("transform", "none");
                     let size = menu.get_bounding_client_rect();
                     let top = vertical(&anchor, size.height(), false);
-                    let _ = style.set_property("transform", &format!("translate({}px, {}px)", (anchor.left() + (anchor.width() - size.width()) / 2.0 - size.left()).round(), (top - size.top()).round()));
+                    let _ = style.set_property("transform", &format!("translate({}px, {}px)", snap(anchor.left() + (anchor.width() - size.width()) / 2.0 - size.left()), snap(top - size.top())));
                 })
             });
             move || drop(placed)

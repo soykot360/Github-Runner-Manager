@@ -364,6 +364,11 @@ pub(super) fn remove_folder_of(path: &str, _: Option<&Account>) -> Result<()> {
     Ok(super::paths::remove_all(path)?)
 }
 
+/// Only administrators can start the helper here.
+pub(super) fn by_own_password() -> bool {
+    false
+}
+
 /// The end of a regular file.
 fn read_end(path: &str, limit: u64) -> io::Result<String> {
     let mut file = open_plain(path)?;

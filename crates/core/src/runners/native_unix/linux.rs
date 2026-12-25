@@ -7,9 +7,11 @@ use crate::runners::paths::{dir, gone, remove_all};
 use crate::runners::record::{Isolation, RootlessState, journal_dir};
 use crate::runners::request::{OUTBOUND_WEB, READ_ONLY, READ_WRITE, Request, first_set, service_name};
 use crate::runners::setup::stage_into;
+use crate::runners::share::walk_any;
 use crate::task;
 use std::collections::BTreeMap;
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 pub(in crate::runners) struct Native;
@@ -116,10 +118,10 @@ impl Host for Native {
         let entry = |had: &str| format!("u:{}:{}", account.name, if had.is_empty() { permissions.into() } else { union_permissions(had, permissions) });
         if access == "traverse" {
             let had = prior.files.iter().find(|f| f.path == path).map_or("", |f| &f.access);
-            return change_acl(&["-m", &entry(had)], &[path.to_owned()]);
+            return change_acl(&["-m", &entry(had)], &[path.into()]);
         }
-        let (mut all, mut folders) = (vec![path.to_owned()], vec![path.to_owned()]);
-        walk(path, &mut |path, info| {
+        let (mut all, mut folders) = (vec![PathBuf::from(path)], vec![PathBuf::from(path)]);
+        walk_any(path.as_ref(), &mut |path, info| {
             if !info.is_symlink() {
                 all.push(path.to_owned());
             }
@@ -134,10 +136,10 @@ impl Host for Native {
         for file in &prior.files {
             // Never take away access the account already had.
             if !file.access.is_empty() {
-                change_acl(&["-m", &entry(&file.access)], std::slice::from_ref(&file.path))?;
+                change_acl(&["-m", &entry(&file.access)], &[(&file.path).into()])?;
             }
             if !file.default.is_empty() {
-                change_acl(&["-d", "-m", &entry(&file.default)], std::slice::from_ref(&file.path))?;
+                change_acl(&["-d", "-m", &entry(&file.default)], &[(&file.path).into()])?;
             }
         }
         Ok(())
@@ -152,35 +154,44 @@ impl Host for Native {
         let who = format!("u:{}", account.name);
         if prior.recursive {
             setfacl(&["-R", "-P", "-x", &who, "--", path])?;
-            folders(path, &mut |folder| setfacl(&["-d", "-x", &who, "--", folder]))?;
+            let mut folders = vec![PathBuf::from(path)];
+            walk_any(path.as_ref(), &mut |path, info| {
+                if info.is_dir() {
+                    folders.push(path.to_owned());
+                }
+                Ok(())
+            })?;
+            change_acl(&["-d", "-x", &who], &folders)?;
         } else {
             setfacl(&["-x", &who, "--", path])?;
         }
         let mut before = BTreeMap::new();
         for file in &prior.files {
             before.insert(file.path.as_str(), file);
-            if gone(&file.path) {
-                continue; // deleted since
+            if !std::fs::symlink_metadata(&file.path).is_ok_and(|now| !now.is_symlink()) {
+                continue; // deleted or replaced since
             }
             let put = |default: bool, who: &str, access: &str| match access {
                 "" => Ok(()),
-                _ if default => change_acl(&["-d", "-m", &format!("{who}:{access}")], std::slice::from_ref(&file.path)),
-                _ => change_acl(&["-m", &format!("{who}:{access}")], std::slice::from_ref(&file.path)),
+                _ if default => change_acl(&["-d", "-m", &format!("{who}:{access}")], &[(&file.path).into()]),
+                _ => change_acl(&["-m", &format!("{who}:{access}")], &[(&file.path).into()]),
             };
             join_errors([put(false, &who, &file.access), put(true, &who, &file.default), put(false, "m:", &file.mask), put(true, "m:", &file.default_mask)])?;
         }
         // Drop a mask or default ACL the grant created and nothing uses any more.
         let nothing = AclRecord::default();
+        let (mut masks, mut defaults) = (vec![], vec![]);
         for file in parse_acls(&getfacl(path, prior.recursive)?, &account.name) {
             let (now, was) = (&file.record, *before.get(file.record.path.as_str()).unwrap_or(&&nothing));
             if !now.mask.is_empty() && was.mask.is_empty() && !file.named {
-                setfacl(&["-x", "m::", "--", &now.path])?;
+                masks.push(PathBuf::from(&now.path));
             }
             if now.has_default && !was.has_default && !file.named_default {
-                setfacl(&["-k", "--", &now.path])?;
+                defaults.push(PathBuf::from(&now.path));
             }
         }
-        Ok(())
+        change_acl(&["-x", "m::"], &masks)?;
+        change_acl(&["-k"], &defaults)
     }
 
     fn can_access(&self, cancel: &CancellationToken, account: &Account, path: &str, mode: &str) -> bool {
@@ -587,22 +598,22 @@ fn setfacl(args: &[&str]) -> Result<()> {
     Ok(())
 }
 
-/// Adds ACL entries through open handles: whoever owns one of the folders can
+/// Changes ACL entries through open handles: whoever owns one of the folders can
 /// put a link in a path at any time, and root would follow it elsewhere.
-fn change_acl(change: &[&str], paths: &[String]) -> Result<()> {
+fn change_acl(change: &[&str], paths: &[PathBuf]) -> Result<()> {
     for paths in paths.chunks(256) {
         let mut open = vec![];
         for path in paths {
             match open_exactly(path) {
                 Ok(file) => open.push(file),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {} // deleted meanwhile
-                Err(e) => return Err(e).with_context(|| format!("could not open {path}")),
+                Err(e) => return Err(e).with_context(|| format!("could not open {}", path.display())),
             }
         }
         let names: Vec<_> = open.iter().map(|file| format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd())).collect();
         if !names.is_empty() {
             let args: Vec<_> = change.iter().copied().chain(["--"]).chain(names.iter().map(String::as_str)).collect();
-            setfacl(&args).with_context(|| format!("could not change the permissions of {} and what follows it", paths[0]))?;
+            setfacl(&args).with_context(|| format!("could not change the permissions of {} and what follows it", paths[0].display()))?;
         }
     }
     Ok(())
@@ -610,14 +621,14 @@ fn change_acl(change: &[&str], paths: &[String]) -> Result<()> {
 
 /// Opens a file or folder for its permissions only, refusing a link anywhere
 /// in the path.
-fn open_exactly(path: &str) -> io::Result<OwnedFd> {
+fn open_exactly(path: &Path) -> io::Result<OwnedFd> {
     use rustix::fs::{FileType, Mode, OFlags, fstat, open, openat};
     let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut file = open("/", flags | OFlags::DIRECTORY, Mode::empty())?;
-    let mut parts = path.split('/').filter(|part| !part.is_empty()).peekable();
+    let mut parts = path.components().filter(|part| matches!(part, Component::Normal(_))).peekable();
     while let Some(part) = parts.next() {
         let kind = if parts.peek().is_some() { OFlags::DIRECTORY } else { OFlags::empty() };
-        file = openat(&file, part, flags | kind, Mode::empty())?;
+        file = openat(&file, part.as_os_str(), flags | kind, Mode::empty())?;
     }
     if FileType::from_raw_mode(fstat(&file)?.st_mode) == FileType::Symlink {
         return Err(io::Error::other("it is a link"));
@@ -630,12 +641,6 @@ fn getfacl(path: &str, recursive: bool) -> Result<String> {
     let args = ["-p", "-P", "-R", "--", path];
     let args = if recursive { args.to_vec() } else { args.into_iter().filter(|a| *a != "-R").collect() };
     Ok(system("/usr/bin/getfacl", &args)?)
-}
-
-/// Calls visit for root and every folder below it, without following links.
-fn folders(root: &str, visit: &mut dyn FnMut(&str) -> Result<()>) -> Result<()> {
-    walk(root, &mut |path, info| if info.is_dir() { visit(path) } else { Ok(()) })?;
-    visit(root)
 }
 
 /// One file's state for one account.
