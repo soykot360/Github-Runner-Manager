@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- An error in a long Desktop dialog, such as **Removal didn’t finish**, is now scrolled into
+  view. Before, it could sit below the visible part of the dialog.
+
 ## [0.1.1-beta.12] - 2026-12-25
 
 ### Changed

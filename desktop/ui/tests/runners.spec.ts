@@ -593,12 +593,14 @@ test('removing with a pasted removal token can be finished with Done', async ({ 
 });
 
 test('a failed removal has no accessibility violations', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 480 }); // too low for the whole dialog
   await mockBackend(page, { RemoveRunner: () => { throw new Error('remove: folder access: setfacl failed'); } });
   await page.goto('/');
   await page.getByRole('group', { name: 'Actions for shared-runner' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Remove…' }).click();
   await page.getByRole('button', { name: 'Remove runner' }).click();
   await expect(page.getByRole('button', { name: 'Force removal' })).toBeVisible();
+  await expect(page.getByText('Removal didn’t finish')).toBeInViewport({ ratio: 1 }); // the dialog scrolls to it
   await axe(page, 'failed removal');
 });
 
