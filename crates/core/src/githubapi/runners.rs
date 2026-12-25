@@ -19,6 +19,13 @@ pub struct Runner {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub version: String,
     pub labels: Vec<RunnerLabel>,
+    #[serde(rename = "runner_group_id", skip_serializing_if = "is_zero")]
+    pub group_id: i64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(id: &i64) -> bool {
+    *id == 0
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

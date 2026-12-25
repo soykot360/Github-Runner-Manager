@@ -6,6 +6,7 @@ pub mod githubapi;
 pub mod json;
 pub mod platform;
 pub mod runnerpkg;
+pub mod runners;
 pub mod state;
 pub mod task;
 #[cfg(test)]

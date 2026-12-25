@@ -3,9 +3,10 @@
 use anyhow::{Result, anyhow, bail};
 use aws_lc_rs::digest::{Algorithm, Context};
 use reqwest::header::{HeaderMap, LOCATION, USER_AGENT};
-use reqwest::{Response, redirect};
+use reqwest::{ClientBuilder, NoProxy, Proxy, Response, redirect};
 use std::fmt;
 use std::io::Write;
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 use tempfile::NamedTempFile;
 use url::Url;
@@ -21,6 +22,41 @@ impl fmt::Display for Offsite {
 }
 
 impl std::error::Error for Offsite {}
+
+/// The proxy settings of the runner this process works for. Unset ones come
+/// from this process's own environment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Proxies {
+    pub http: Option<String>,
+    pub https: Option<String>,
+    /// Hosts to reach without a proxy, as in NO_PROXY.
+    pub except: Option<String>,
+}
+
+static PROXIES: RwLock<Proxies> = RwLock::new(Proxies { http: None, https: None, except: None });
+
+/// Sends the downloads that start from now on through these proxies.
+pub fn use_proxy(proxies: Proxies) {
+    *PROXIES.write().unwrap_or_else(PoisonError::into_inner) = proxies;
+}
+
+fn through_proxies(mut client: ClientBuilder, own: &Proxies) -> Result<ClientBuilder> {
+    if own.http.is_none() && own.https.is_none() && own.except.is_none() {
+        return Ok(client); // which reads the environment itself
+    }
+    let or_system = |own: &Option<String>, name: &str| {
+        let system = || [name.to_lowercase(), name.to_owned()].iter().find_map(|n| std::env::var(n).ok());
+        own.clone().or_else(system).filter(|v| !v.is_empty())
+    };
+    let except = or_system(&own.except, "NO_PROXY").and_then(|hosts| NoProxy::from_string(&hosts));
+    client = client.no_proxy();
+    for (address, proxy) in [(or_system(&own.http, "HTTP_PROXY"), Proxy::http as fn(String) -> reqwest::Result<Proxy>), (or_system(&own.https, "HTTPS_PROXY"), Proxy::https)] {
+        if let Some(address) = address {
+            client = client.proxy(proxy(address).map_err(|_| anyhow!("the proxy address in the runner's variables is not valid"))?.no_proxy(except.clone()));
+        }
+    }
+    Ok(client)
+}
 
 #[derive(Clone)]
 pub struct Web {
@@ -43,7 +79,7 @@ pub const NO_REDIRECTS: Redirects<'static> = Redirects { limit: 0, allowed: &|_|
 impl Web {
     pub fn new() -> Result<Web> {
         Ok(Web {
-            http: reqwest::Client::builder().redirect(redirect::Policy::none()).build()?,
+            http: through_proxies(reqwest::Client::builder(), &PROXIES.read().unwrap_or_else(PoisonError::into_inner))?.redirect(redirect::Policy::none()).build()?,
             #[cfg(test)]
             server: None,
         })

@@ -51,7 +51,7 @@ fn encrypted_accounts_survive_reopen() {
     assert!(Db::open(&path, &self::key()).is_err(), "wrong key opened the database");
 
     let db = Db::open(&path, &key).unwrap();
-    assert_eq!(db.accounts().unwrap(), [want.clone()]);
+    assert_eq!(db.accounts().unwrap(), std::slice::from_ref(&want));
     db.remove_account(&want.id).unwrap();
     assert!(db.accounts().unwrap().is_empty());
     assert_eq!(error(db.remove_account(&want.id)), "account not found");
