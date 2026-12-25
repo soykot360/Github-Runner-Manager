@@ -11,7 +11,7 @@ const labelList = (text: string) => text.split(',').map((label) => label.trim())
 type Review = { title: string; request: RunnerRequest; plan: RunnerPlan; warning?: string; needsToken?: boolean; busy?: boolean };
 
 // Clone and adopt both review a new runner request, then set it up.
-function useSetupReview(profile: string, name: string, op: ReturnType<typeof useOperation>, onChanged?: () => void) {
+function useSetupReview(profile: string, name: string, op: ReturnType<typeof useOperation>) {
   const [review, setReview] = useState<Review>();
   const [token, setToken] = useState('');
   const [force, setForce] = useState(false);
@@ -34,7 +34,6 @@ function useSetupReview(profile: string, name: string, op: ReturnType<typeof use
     setTarget(request.name);
     await api.addRunner(request, profile, secret);
     setDone(request.name + ' is set up.');
-    onChanged?.();
   });
   // Starts following progress for the runner itself again, after a clone followed the new one.
   const follow = () => { setDone(''); setSteps([]); setTarget(name); };
@@ -69,8 +68,8 @@ function copiesOf(source: LocalRunner, all: LocalRunner[]) {
 }
 
 // A GitHub runner takes one job at a time, so more jobs at once means more runners with the same settings.
-function ConcurrentJobs({ runner, all, profile, onChanged, onRenamed }: {
-  runner: LocalRunner; all: LocalRunner[]; profile: string; onChanged: () => void; onRenamed: (to: string, text: string) => void;
+function ConcurrentJobs({ runner, all, profile, onRenamed }: {
+  runner: LocalRunner; all: LocalRunner[]; profile: string; onRenamed: (to: string, text: string) => void;
 }) {
   const op = useOperation();
   const name = runner.record.request.name;
@@ -119,8 +118,6 @@ function ConcurrentJobs({ runner, all, profile, onChanged, onRenamed }: {
         const moved = renamedTo(text); // this page is gone with the old name, so the next one says it
         if (!moved) throw new Error(text);
         onRenamed(moved, text);
-      } finally {
-        onChanged();
       }
     });
   };
@@ -165,13 +162,13 @@ function ConcurrentJobs({ runner, all, profile, onChanged, onRenamed }: {
 }
 
 // What can change on a runner that is already set up, and what starts from its settings.
-export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenamed }: {
-  runner: LocalRunner; all: LocalRunner[]; linux: boolean; profile: string; onChanged: () => void; onRenamed: (to: string, text: string) => void;
+export function RunnerSettings({ runner, all, linux, profile, onRenamed }: {
+  runner: LocalRunner; all: LocalRunner[]; linux: boolean; profile: string; onRenamed: (to: string, text: string) => void;
 }) {
   const op = useOperation();
   const current = runner.record.request;
   const name = current.name;
-  const { preview, outcome, setDone, follow } = useSetupReview(profile, name, op, onChanged);
+  const { preview, outcome, setDone, follow } = useSetupReview(profile, name, op);
   const [labels, setLabels] = useState('');
   const [group, setGroup] = useState('');
   const [boot, setBoot] = useState(false);
@@ -206,7 +203,6 @@ export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenam
     await followJob(api.reconfigureRunner(want, profile, risky && choice === 'cancel', risky && choice === 'wait' ? waitID : ''));
     setPolicy('wait');
     setDone(name + ' was reconfigured.');
-    onChanged();
   });
   const clone = () => op.run('Copying settings…', async () => {
     const request = await api.cloneRunnerRequest(name, cloneName);
@@ -216,7 +212,7 @@ export function RunnerSettings({ runner, all, linux, profile, onChanged, onRenam
     await preview('Clone ' + name + ' as ' + cloneName, request, { needsToken: !profile && !request.jit });
   });
   return <section className="ops-panel" aria-label="Settings">
-    <ConcurrentJobs runner={runner} all={all} profile={profile} onChanged={onChanged} onRenamed={onRenamed} />
+    <ConcurrentJobs runner={runner} all={all} profile={profile} onRenamed={onRenamed} />
     <h2 className="section-heading">Labels and access</h2>
     <TextInput id="life-labels" labelText="Custom labels (comma-separated)" value={labels} onChange={(event) => setLabels(event.target.value)} />
     {current.target.scope !== 'repo' && <TextInput id="life-group" labelText="Runner group" value={group} onChange={(event) => setGroup(event.target.value)} />}

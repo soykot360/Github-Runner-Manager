@@ -2,8 +2,20 @@
 
 ## [0.1.1-beta.12] - 2026-12-25
 
+### Changed
+
+- After every action the Desktop refreshes the section you are in by itself and shows the
+  result, also when the action failed partway, and again while the service and GitHub catch
+  up. This covers the runner list and page with recent jobs, **Runners on GitHub**,
+  **Computers** and **Health**. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
+
 ### Fixed
 
+- **Linux:** deleting a runner's user could kill processes in containers. Setup gave the
+  user the first free system ID, often 999, which database images such as PostgreSQL,
+  MariaDB and Redis use too, and the removal ended every process with that ID. It now ends
+  only processes outside containers, and new users get an ID from 500 to 899 that nothing
+  uses. All earlier versions are affected. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)
 - **Rename…** starts with the runner's current name instead of an empty field, and the
   terminal manager shows it. Renaming an account shows the GitHub login an empty name
   stands for. [#111](https://github.com/soykot360/Github-Runner-Manager/pull/111)

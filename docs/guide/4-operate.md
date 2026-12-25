@@ -16,8 +16,8 @@ manage only the runners they set up, unless an administrator gives them a
 | **Service** | **Running**, **Running a job**, **Stopped** or **Not installed**, and whether it starts at boot |
 | **GitHub** | **Online**, **Busy** (running a job), **Offline** or **Not registered**, as GitHub reports it. Without a chosen account it says **Choose an account** |
 
-The list refreshes by itself, at least every 30 seconds with a few runners and
-less often with many; **Refresh** reads it at once.
+The list refreshes by itself: after every change, and otherwise at least every 30
+seconds with a few runners and less often with many. **Refresh** reads it at once.
 
 A runner whose setup did not finish says **Setup did not finish. Retry or
 remove it** under its name: choose **Finish setup…**, or remove it.

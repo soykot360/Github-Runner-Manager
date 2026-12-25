@@ -19,7 +19,7 @@ import { Operations } from './Operations';
 import { Computers, storeComputers, storedComputers, storedNames, storeNames } from './Computers';
 import { accountLabel, api, currentAddress, here, isChanging, legacyAccount, migrationGuide, selectComputer, watchChanges } from './backend';
 import type { Account, CLISession, InventoryItem, RunnerDetails, View } from './backend';
-import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, TextInput, message, returnFocusToHeading, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, TextInput, message, returnFocusToHeading, useAfterChange, type Resource } from './ui';
 
 // Everyday places first, then what is set up once.
 const items = [
@@ -720,6 +720,12 @@ function Inventory({ profile }: { profile: string }) {
   const rows = records.map(row);
   const scopeTarget = scope === 'repo' ? 'Owner/repository' : 'Organization login';
   const refresh = () => setQuery({ ...query, request: query.request + 1 });
+  // Keeps the list, its page and an open dialog in place; a change made meanwhile to another target is not shown here.
+  const asked = useRef(query);
+  useEffect(() => { asked.current = query; });
+  useAfterChange(() => {
+    if (status === 'ready') api.inventory(profile, 'runners', query.scope, query.target).then((result) => { if (asked.current === query) setRecords(result); }, () => {});
+  });
   return (
     <section className="stack" aria-label="Results">
         <form className="stack" aria-label="Choose where to list runners" onSubmit={(event) => {
@@ -830,22 +836,22 @@ function Inventory({ profile }: { profile: string }) {
           }}
         </DataTable>
       ))}
-      {batch?.kind === 'labels' && <BulkLabels account={profile} onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+      {batch?.kind === 'labels' && <BulkLabels account={profile} onClose={() => setBatch(undefined)}
         runners={batch.runners.map((item) => ({ id: String(item.id), name: item.name ?? String(item.id), scope: query.scope, target: query.target, labels: item.labels ?? [] }))} />}
       {batch?.kind === 'delete' && <BatchDialog danger heading={`Delete ${batch.runners.length} ${batch.runners.length === 1 ? 'runner' : 'runners'} on GitHub`} button="Delete runners"
-        onClose={(changed) => { setBatch(undefined); if (changed) refresh(); }}
+        onClose={() => setBatch(undefined)}
         tasks={batch.runners.map((item) => ({ name: item.name ?? String(item.id), run: () => api.deleteRemoteRunner(profile, query.scope, query.target, String(item.id)) }))}>
         <p>{batch.runners.map((item) => item.name).join(', ')}</p>
         <p>{`This only unregisters them from ${query.target}: GitHub stops sending them jobs at once and a running job is cancelled. Nothing changes on the computers that run them. For runners on a computer you manage here, use Remove in Runners instead.`}</p>
       </BatchDialog>}
       {runnerID && <RunnerInspection profile={profile} scope={query.scope} target={query.target}
-        runnerID={runnerID} onClose={(changed) => { setRunnerID(''); if (changed) refresh(); }} />}
+        runnerID={runnerID} onClose={() => setRunnerID('')} />}
     </section>
   );
 }
 
 function RunnerInspection({profile, scope, target, runnerID, onClose}: {
-  profile: string; scope: string; target: string; runnerID: string; onClose: (changed: boolean) => void;
+  profile: string; scope: string; target: string; runnerID: string; onClose: () => void;
 }) {
   const [details, setDetails] = useState<RunnerDetails>();
   const [error, setError] = useState('');
@@ -866,7 +872,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
     setFeedback('');
     try {
       await operation();
-      if (close) { onClose(true); return; }
+      if (close) { onClose(); return; }
       setFeedback(label);
     } catch (failure) {
       setError(message(failure));
@@ -885,7 +891,7 @@ function RunnerInspection({profile, scope, target, runnerID, onClose}: {
   }, [profile, scope, target, runnerID]);
 
   return (
-    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={() => onClose(Boolean(feedback))}>
+    <Dialog passiveModal size="sm" modalHeading={details?.name ?? 'Runner details'} modalLabel={target} onRequestClose={onClose}>
       <ErrorNotice error={error} title="Couldn’t load runner details" />
       {!details && !error && <InlineLoading description="Retrieving runner details…" />}
       {details && <dl className="details-list">

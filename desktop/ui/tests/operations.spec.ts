@@ -22,6 +22,27 @@ test('memory the system did not report is shown as not available, not as 0 bytes
   await expect(page.getByText('0.0 GiB of 0.0 GiB')).toHaveCount(0);
 });
 
+test('health and the preflight on screen follow a change', async ({ page }) => {
+  let installed = false;
+  await mockBackend(page, {
+    HostHealth: () => installed ? { ...health, alerts: [] } : health,
+    Preflight: () => [{ name: 'Dependencies', ok: installed, detail: installed ? 'All present' : 'libicu is missing' }],
+    RunnerDependencies: () => installed ? [] : ['libicu'],
+    InstallRunnerDependencies: () => { installed = true; return 'Installed libicu.'; },
+  });
+  await page.goto('/');
+  await openView(page, 'Health and backup');
+  await page.getByLabel('Repository or organization URL').fill('https://github.com/octo/demo');
+  await page.getByRole('button', { name: 'Run preflight' }).click();
+  await expect(page.getByText('libicu is missing')).toBeVisible();
+  await page.getByRole('button', { name: 'Check runner libraries' }).click();
+  await page.getByRole('button', { name: 'Install missing libraries…' }).click();
+  await page.getByRole('dialog', { name: 'Install runner libraries?' }).getByRole('button', { name: 'Install' }).click();
+  await expect(page.getByText('All present', { exact: true })).toBeVisible();
+  await expect(page.getByText('No alerts')).toBeVisible();
+  await expect(page.getByText('Installed libicu.')).toBeVisible();
+});
+
 test('runner state backup asks for a confirmed passphrase and restore shows each runner', async ({ page }) => {
   const calls: unknown[][] = [];
   await mockBackend(page, {
