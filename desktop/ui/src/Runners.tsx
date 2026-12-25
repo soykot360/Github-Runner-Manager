@@ -12,7 +12,7 @@ import type {
 } from './backend';
 import { JobChoice, JobSettingsFields, RegisterRunner, jobSettingsOf, jobSettingsRequest, jobSettingsValid, useWaiting, type JobPolicy } from './Care';
 import { RunnerSettings } from './RunnerSettings';
-import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, StepList, TextInput, message, settingsURL, useProgress, type Resource } from './ui';
+import { Dialog, EmptyState, ErrorNotice, LongText, ResourcePicker, StepList, TextInput, message, settingsURL, useAfterChange, useProgress, type Resource } from './ui';
 
 const tokenKinds = <ul className="plain-list">
   <li><strong>Registration token</strong>: lets one runner join this repository or organization for one hour. It can’t read code or change settings. Copy it from the runner settings page on GitHub.</li>
@@ -417,7 +417,7 @@ function RemoveRunner({ runner, profiles, onClose }: { runner: LocalRunner; prof
 function RenameRunner({ runner, account, onClose }: { runner: LocalRunner; account: string; onClose: (name?: string, problem?: string) => void }) {
   const { record } = runner;
   const name = record.request.name;
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(name);
   const [plan, setPlan] = useState<ReviewItem[]>();
   const [registration, setRegistration] = useState('');
   const [removal, setRemoval] = useState('');
@@ -449,7 +449,7 @@ function RenameRunner({ runner, account, onClose }: { runner: LocalRunner; accou
       setBusy(false);
     }
   }
-  const ready = plan ? (!pasteRegistration || registration.trim()) && (!pasteRemoval || removal.trim() || force) && (!jobAtRisk(runner) || force) : to;
+  const ready = plan ? (!pasteRegistration || registration.trim()) && (!pasteRemoval || removal.trim() || force) && (!jobAtRisk(runner) || force) : to && to !== name;
   // After a failure the runner may already have its new name, so the list is read again.
   return <Dialog hasScrollingContent danger={force} modalHeading={'Rename ' + name + onComputer()} modalLabel={record.request.target.name}
     primaryButtonText={moved ? 'Close' : plan ? 'Rename runner' : 'Review'} secondaryButtonText={moved ? '' : 'Cancel'} primaryButtonDisabled={busy || (!moved && !ready)}
@@ -591,11 +591,16 @@ function BulkRemove({ runners, account, onClose }: { runners: LocalRunner[]; acc
   </BatchDialog>;
 }
 
-function LogsView({ name }: { name: string }) {
+// Reads again when turn changes, and keeps the old text until then.
+function LogsView({ name, turn }: { name: string; turn: number }) {
   const [text, setText] = useState<string>();
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  useEffect(() => { void api.runnerLogs(name).then(setText, (failure) => setError(message(failure))); }, [name]);
+  useEffect(() => {
+    let current = true;
+    api.runnerLogs(name).then((text) => { if (current) { setText(text); setError(''); setCopied(false); } }, (failure) => { if (current) setError(message(failure)); });
+    return () => { current = false; };
+  }, [name, turn]);
   return <>
     {text === undefined && !error && <InlineLoading description={waiting()} />}
     <ErrorNotice error={error} title="Couldn’t read logs" />
@@ -613,13 +618,15 @@ function took({ started_at, completed_at }: Job) {
   return 'Took ' + (seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min`);
 }
 
-function JobsView({ runner, account }: { runner: LocalRunner; account: string }) {
+function JobsView({ runner, account, turn }: { runner: LocalRunner; account: string; turn: number }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState('');
   const target = runner.record.request.target;
   useEffect(() => {
-    void api.runnerJobs(account, target.name, runner.record.request.name).then(setJobs, (failure) => setError(message(failure)));
-  }, [account, target.name, runner.record.request.name]);
+    let current = true;
+    api.runnerJobs(account, target.name, runner.record.request.name).then((jobs) => { if (current) { setJobs(jobs); setError(''); } }, (failure) => { if (current) setError(message(failure)); });
+    return () => { current = false; };
+  }, [account, target.name, runner.record.request.name, runner.service.busy, turn]);
   return <>
     {!jobs && !error && <InlineLoading description="Reading recent workflow runs…" />}
     <ErrorNotice error={error} title="Couldn’t read jobs" />
@@ -887,8 +894,8 @@ function githubState(runner: LocalRunner, profile: string) {
 }
 
 // One place for everything about a runner: its state, jobs, logs, access and settings.
-function RunnerPage({ runner, all, os, refresh, others, account: chosen, update, onAction, onChanged, onRenamed }: {
-  runner: LocalRunner; all: LocalRunner[]; os: string; refresh: ReactNode; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'register' | 'resume' | 'update' | 'rollback' | 'rename' | 'remove', target?: string) => void; onChanged: () => void; onRenamed: (to: string, text: string) => void;
+function RunnerPage({ runner, all, os, refresh, turn, others, account: chosen, update, onAction, onRenamed }: {
+  runner: LocalRunner; all: LocalRunner[]; os: string; refresh: ReactNode; turn: number; others: string[]; account: string; update: string; onAction: (kind: Verb | 'labels' | 'register' | 'resume' | 'update' | 'rollback' | 'rename' | 'remove', target?: string) => void; onRenamed: (to: string, text: string) => void;
 }) {
   const { record, service, github } = runner;
   const r = record.request;
@@ -943,13 +950,14 @@ function RunnerPage({ runner, all, os, refresh, others, account: chosen, update,
       </dl>
       </TabPanel>
       <TabPanel>{tab === 1 && (r.target.scope !== 'repo' || legacy ? <p>GitHub lists recent jobs for repository runners only. This one serves {r.target.name}.</p>
-        : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView key={account} runner={runner} account={account} />)}</TabPanel>
+        : !account ? <p>Choose a GitHub account in the bar at the top to read recent jobs.</p> : <JobsView key={account} runner={runner} account={account} turn={turn} />)}</TabPanel>
       <TabPanel><div className="stack">
         <div><Button size="sm" kind="tertiary" onClick={() => setLogs(logs + 1)}>{logs ? 'Read again' : 'Read logs'}</Button></div>
-        {logs ? <LogsView key={logs} name={r.name} /> : <p className="description">{here() === 'this computer' ? 'Reading logs asks for administrator authorization.' : 'Logs are read as an administrator.'}</p>}
+        {/* On this computer each read asks for authorization, so only the button reads again. */}
+        {logs ? <LogsView key={logs} name={r.name} turn={here() === 'this computer' ? 0 : turn} /> : <p className="description">{here() === 'this computer' ? 'Reading logs asks for administrator authorization.' : 'Logs are read as an administrator.'}</p>}
       </div></TabPanel>
       <TabPanel>
-        <RunnerSettings runner={runner} all={all} linux={os === 'linux'} profile={account} onChanged={onChanged} onRenamed={onRenamed} />
+        <RunnerSettings runner={runner} all={all} linux={os === 'linux'} profile={account} onRenamed={onRenamed} />
         <section className="ops-panel" aria-label="Maintenance">
           <h2 className="section-heading">Maintenance</h2>
           <div className="toolbar">
@@ -1020,10 +1028,11 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     return () => { active = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', shown); };
   }, [profile, request]);
   const reload = () => setRequest((value) => value + 1);
+  useAfterChange(reload);
   const closed = (label?: string) => (changed: boolean, detail?: string) => {
     const runner = action?.runner.record.request.name;
     setAction(undefined);
-    if (changed) { if (label && runner) setNotice(label + ': ' + runner + (detail ? '. ' + detail + '.' : '')); reload(); }
+    if (changed && label && runner) setNotice(label + ': ' + runner + (detail ? '. ' + detail + '.' : ''));
   };
   // Shows the new name at once; the page would say the runner is gone until the list is read again.
   const openPage = useRef(name); // the page now open, for changes that finish after leaving it
@@ -1033,7 +1042,6 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
     setSelected((all) => all.filter((item) => item !== from));
     setNotice(text);
     if (openPage.current === from) open(to);
-    reload();
   }
   function control(runner: LocalRunner, verb: Verb) {
     setNotice('');
@@ -1049,7 +1057,7 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   const outdated = (items ?? []).filter((runner) => updateFor(runner, defaults?.runner_version));
   const change = (action: BulkAction | 'labels' | 'remove', runners: LocalRunner[]) => { setNotice(''); setBulk({ action, runners, names: runners.map((runner) => runner.record.request.name) }); };
   const bulkRunners = (items ?? []).filter((runner) => bulk?.names.includes(runner.record.request.name));
-  const bulkClosed = (changed: boolean) => { setBulk(undefined); if (changed) { setSelected([]); reload(); } };
+  const bulkClosed = (changed: boolean) => { setBulk(undefined); if (changed) setSelected([]); };
   const visibleNames = visible.map((runner) => runner.record.request.name);
   const visibleChosen = visibleNames.filter((name) => selected.includes(name)).length;
   const unsupported = defaults ? !defaults.supported : false;
@@ -1167,31 +1175,30 @@ export function LocalRunners({ profiles, profile, addRequest, connect, name, ope
   return <section className="stack" aria-label={name ? 'Runner ' + name : 'Runners on ' + here()}>
     {!name ? list : <>
       {messages}
-      {runner ? <RunnerPage key={name} runner={runner} all={items ?? []} os={defaults?.os ?? ''} refresh={refresh} others={sharedWith(name, runner.record.request.user)} account={profile} update={updateFor(runner, defaults?.runner_version)} onChanged={reload} onRenamed={(to, text) => renamed(name, to, text)}
+      {runner ? <RunnerPage key={name} runner={runner} all={items ?? []} os={defaults?.os ?? ''} refresh={refresh} turn={request} others={sharedWith(name, runner.record.request.user)} account={profile} update={updateFor(runner, defaults?.runner_version)} onRenamed={(to, text) => renamed(name, to, text)}
         onAction={(kind, target) => kind in verbs ? control(runner, kind as Verb) : setAction({ kind: kind as 'labels' | 'register' | 'resume' | 'update' | 'rollback' | 'rename' | 'remove', runner, target })} />
         : items && <EmptyState title={'This runner isn’t on ' + here()}>
           <p>It may have been removed.</p>
           <div className="toolbar"><Button size="md" kind="tertiary" onClick={() => open('')}>Show all runners</Button></div>
         </EmptyState>}
     </>}
-    {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={(changed) => { setAdding(undefined); if (changed) reload(); }} />}
+    {adding && !unsupported && <AddRunner profiles={profiles} activeAccount={profile} mode={adding} onClose={() => setAdding(undefined)} />}
     {bulk?.action === 'labels' ? <BulkLabels account={profile} onClose={bulkClosed} skipped={bulkRunners.filter((runner) => !runner.github || legacyTarget(runner.record.request.target)).map((runner) => runner.record.request.name)}
       runners={bulkRunners.flatMap(({ github, record: { request: { name, target } } }) => github && !legacyTarget(target) ? [{ id: String(github.id), name, scope: target.scope, target: target.name, labels: github.labels }] : [])} />
       : bulk?.action === 'remove' ? <BulkRemove runners={bulk.runners} account={profile} onClose={bulkClosed} />
       : bulk && <BulkRunners action={bulk.action} version={defaults?.runner_version} runners={bulkRunners} onClose={bulkClosed} />}
     {(action?.kind === 'logs' || action?.kind === 'jobs') && <Dialog passiveModal hasScrollingContent modalHeading={(action.kind === 'logs' ? 'Logs of ' : 'Recent jobs of ') + action.runner.record.request.name + onComputer()} onRequestClose={() => setAction(undefined)}>
-      <div className="stack">{action.kind === 'logs' ? <LogsView name={action.runner.record.request.name} /> : <JobsView runner={action.runner} account={profile} />}</div>
+      <div className="stack">{action.kind === 'logs' ? <LogsView name={action.runner.record.request.name} turn={0} /> : <JobsView runner={action.runner} account={profile} turn={request} />}</div>
     </Dialog>}
     {action?.kind === 'control' && <ControlRunner runner={action.runner} verb={action.verb} onClose={closed(verbs[action.verb].done)} />}
     {action?.kind === 'remove' && <RemoveRunner runner={action.runner} profiles={profiles} onClose={(changed, removed) => { closed()(changed); if (removed && name) open(''); }} />}
     {action?.kind === 'rename' && <RenameRunner runner={action.runner} account={hiddenFromAccount(action.runner) ? '' : profile} onClose={(to, problem) => {
       const from = action.runner.record.request.name;
       setAction(undefined);
-      if (!to) return;
-      if (to === from) reload(); else renamed(from, to, problem ?? `Renamed ${from} to ${to}.`);
+      if (to && to !== from) renamed(from, to, problem ?? `Renamed ${from} to ${to}.`);
     }} />}
     {action?.kind === 'register' && <RegisterRunner runner={action.runner} account={hiddenFromAccount(action.runner) ? '' : profile} onClose={(done, changed) => closed(done ? 'Registered again' : undefined)(done || Boolean(changed))} />}
-    {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => { setAction(undefined); reload(); }} />}
+    {action?.kind === 'labels' && <Labels runner={action.runner} account={profile} onClose={() => setAction(undefined)} />}
     {action?.kind === 'resume' && <AddRunner profiles={profiles} activeAccount={profile} initial={action.runner.record.request} onClose={closed()} />}
     {(action?.kind === 'update' || action?.kind === 'rollback') && <RunnerVersion runner={action.runner} rollback={action.kind === 'rollback'} target={action.target}
       onClose={closed(action.kind === 'update' ? 'Updated' : 'Rolled back')} />}

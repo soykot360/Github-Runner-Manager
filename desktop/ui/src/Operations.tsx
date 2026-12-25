@@ -6,7 +6,7 @@ import {
 import { accountLabel, api, currentAddress, here, authorizes, onComputer } from './backend';
 import type { Account, Background, Check, Health, RestoreReport } from './backend';
 import { AdoptRunner } from './RunnerSettings';
-import { Dialog, EmptyState, LongText, Status, TextInput, useOperation } from './ui';
+import { Dialog, EmptyState, LongText, Status, TextInput, useAfterChange, useOperation } from './ui';
 
 type Props = { profiles: Account[]; profile: string };
 
@@ -33,8 +33,13 @@ function HealthPanel({ profile }: { profile: string }) {
   const [url, setUrl] = useState('');
   const [workspace, setWorkspace] = useState('');
   const [checks, setChecks] = useState<Check[]>();
+  const [checked, setChecked] = useState<[string, string]>(); // what the shown preflight was about
   const load = () => op.run('Reading health…', async () => setHealth(await api.hostHealth(profile)));
   useEffect(() => { void load(); }, [profile]);
+  useAfterChange(() => {
+    api.hostHealth(profile).then(setHealth, () => {});
+    if (checked) api.preflight(...checked).then(setChecks, () => {});
+  });
   return <section className="ops-panel" aria-labelledby="health-heading">
     <h2 id="health-heading" className="section-heading">{here() === 'this computer' ? 'This computer' : here()}</h2>
     <Button size="sm" kind="tertiary" onClick={load} disabled={!!op.busy}>Refresh</Button>
@@ -54,7 +59,7 @@ function HealthPanel({ profile }: { profile: string }) {
     <p>Check disk space, the workspace mount, GitHub connectivity and dependencies before setting up a runner.</p>
     <TextInput id="preflight-url" labelText="Repository or organization URL" placeholder="https://github.com/OWNER/REPO" value={url} onChange={(event) => setUrl(event.target.value)} />
     <TextInput id="preflight-workspace" labelText="Work folder (optional)" value={workspace} onChange={(event) => setWorkspace(event.target.value)} />
-    <Button size="sm" kind="tertiary" disabled={!url || !!op.busy} onClick={() => op.run('Checking…', async () => setChecks(await api.preflight(url, workspace)))}>Run preflight</Button>
+    <Button size="sm" kind="tertiary" disabled={!url || !!op.busy} onClick={() => op.run('Checking…', async () => { setChecks(await api.preflight(url, workspace)); setChecked([url, workspace]); })}>Run preflight</Button>
     {checks && <Checks checks={checks} label="Preflight" />}
     <RunnerLibraries />
   </section>;

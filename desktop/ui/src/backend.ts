@@ -110,15 +110,24 @@ let changing = 0;
 const watchers = new Set<() => void>();
 export const watchChanges = (update: () => void) => { watchers.add(update); return () => { watchers.delete(update); }; };
 export const isChanging = () => changing > 0;
+// Told when a change finishes or fails, because one that fails may have changed something too.
+const finished = new Set<() => void>();
+export const watchFinished = (refresh: () => void) => { finished.add(refresh); return () => { finished.delete(refresh); }; };
+const announce = () => finished.forEach((refresh) => refresh());
 function count(step: number) { changing += step; watchers.forEach((update) => update()); }
 
 const on = (address: string, method: string, ...args: unknown[]) => {
   const call = address ? Call.ByName(service + '.OnComputer', address, method, args) : Call.ByName(service + '.' + method, ...args);
   if (changes.has(method)) {
     count(1);
-    const done = () => count(-1);
+    const done = () => { count(-1); announce(); };
     call.then(done, done);
   }
+  return call;
+};
+const changeOnGitHub = (method: string, ...args: unknown[]) => {
+  const call = Call.ByName(service + '.' + method, ...args);
+  call.then(announce, announce);
   return call;
 };
 // Calls that act on a computer go to the chosen one. Accounts and settings always stay on this one.
@@ -202,11 +211,11 @@ export const api = {
   runnerDependencies: () => host('RunnerDependencies') as Promise<string[] | null>,
   installRunnerDependencies: () => host('InstallRunnerDependencies') as Promise<string>,
   setRunnerLabels: (accountID: string, scope: string, target: string, runnerID: string, labels: string[]) =>
-    Call.ByName(service + '.SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
+    changeOnGitHub('SetRunnerLabels', accountID, scope, target, runnerID, labels) as Promise<{id: number; name: string; type: string}[]>,
   deleteRemoteRunner: (accountID: string, scope: string, target: string, runnerID: string) =>
-    Call.ByName(service + '.DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
+    changeOnGitHub('DeleteRemoteRunner', accountID, scope, target, runnerID) as Promise<void>,
   setRunnerGroup: (accountID: string, scope: string, target: string, groupID: number, runnerID: number, member: boolean) =>
-    Call.ByName(service + '.SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
+    changeOnGitHub('SetRunnerGroup', accountID, scope, target, groupID, runnerID, member) as Promise<void>,
   runnerJobs: (accountID: string, repository: string, runner: string) =>
     Call.ByName(service + '.RunnerJobs', accountID, repository, runner) as Promise<Job[]>,
   reconfigureRunner: (request: RunnerRequest, accountID: string, force: boolean, wait = '') =>

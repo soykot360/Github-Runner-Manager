@@ -2,9 +2,13 @@ package runners
 
 import (
 	"os"
+	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseACLs(t *testing.T) {
@@ -104,5 +108,44 @@ func TestOtherRootlesskitProfile(t *testing.T) {
 	write("rootlesskit", "profile rootlesskit /usr/bin/rootlesskit flags=(unconfined) {\n  userns,\n}\n")
 	if !otherRootlesskitProfile(dir, ours) {
 		t.Fatal("the distribution's rootlesskit profile was not found")
+	}
+}
+
+// Deleting a runner user once killed database containers whose user had the same ID.
+func TestProcessesOfLeavesContainersAlone(t *testing.T) {
+	inside := exec.Command("unshare", "--user", "--pid", "--fork", "--kill-child", "sleep", "61.7")
+	host := exec.Command("sleep", "61.8")
+	for _, c := range []*exec.Cmd{inside, host} {
+		if err := c.Start(); err != nil {
+			t.Skip(err)
+		}
+		t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+	}
+	find := func(args ...string) string {
+		out, _ := exec.Command("pgrep", append(args, "-f", "^sleep 61[.][78]$", "-a")...).Output()
+		return string(out)
+	}
+	uid := strconv.Itoa(os.Getuid())
+	for range 50 {
+		if strings.Contains(find("-u", uid), "61.7") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !strings.Contains(find("-u", uid), "61.7") {
+		t.Skip("this system doesn't let the test make a process namespace")
+	}
+	if got := find(processesOf(Account{UID: os.Getuid()})...); strings.Contains(got, "61.7") || !strings.Contains(got, "61.8") {
+		t.Errorf("matched %q, want only the process outside the namespace", got)
+	}
+}
+
+func TestUnusedUID(t *testing.T) {
+	uid, err := unusedUID(t.Context())
+	if err != nil || uid < 500 || uid > 899 {
+		t.Fatal(uid, err)
+	}
+	if _, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		t.Errorf("user ID %d is taken", uid)
 	}
 }
