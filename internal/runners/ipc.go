@@ -15,7 +15,7 @@ import (
 // field a caller could use to run arbitrary programs or write arbitrary files.
 type HelperRequest struct {
 	Version int             `json:"v"`  // helperProtocol; a mismatched helper refuses the request
-	Op      string          `json:"op"` // install, repair, remove, control, logs, deps
+	Op      string          `json:"op"` // install, repair, rename, remove, control, logs, deps
 	Request *Request        `json:"request,omitempty"`
 	Token   string          `json:"token,omitempty"`
 	Name    string          `json:"name,omitempty"`
@@ -45,7 +45,7 @@ type message struct {
 }
 
 // helperProtocol changes whenever HelperRequest or the helper's checks change.
-const helperProtocol = 6
+const helperProtocol = 7
 
 // maxRequest bounds a helper request. Most are a few kilobytes; a runner
 // state restore carries the whole backup (at most MaxStateBackup).
@@ -143,6 +143,14 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 			req.Remove = &RemoveOptions{}
 		}
 		result.Record, err = Remove(ctx, h, req.Name, *req.Remove, owner, progress)
+	case "rename":
+		if req.Request == nil {
+			return HelperResult{Error: "missing runner settings"}
+		}
+		if req.Remove == nil {
+			req.Remove = &RemoveOptions{}
+		}
+		result.Record, err = Rename(ctx, h, req.Name, *req.Request, req.Token, req.Remove.Token, owner, req.Force, progress)
 	case "control":
 		err = Control(ctx, h, req.Name, req.Action, req.Force, owner)
 	case "update":
@@ -161,7 +169,7 @@ func Dispatch(ctx context.Context, h Host, req HelperRequest, owner int, progres
 		data, _ := json.Marshal(st)
 		result.Text = string(data)
 	case "jit":
-		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, progress)
+		result.Record, err = Supervise(ctx, h, req.Name, req.Token, req.Lines, owner, req.Force, progress)
 	case "rollback":
 		result.Record, err = RollbackRunner(ctx, h, req.Name, owner, req.Force, progress)
 	case "logs":

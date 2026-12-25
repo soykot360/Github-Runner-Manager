@@ -1,23 +1,23 @@
-## GitHub Runner Manager 0.1.1-beta.9
+## GitHub Runner Manager 0.1.1-beta.10
 
-This prerelease keeps the Desktop running until you quit it, and fits lists and
-windows of any size.
+This prerelease lets you rename runners, force a removal that fails, and numbers the
+runners that share jobs.
 
-- **Runs until you quit.** The app has an icon in the macOS menu bar, the Windows
-  notification area or the Linux top bar. Closing the window hides it; **Quit** in the
-  icon's menu ends the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **One copy.** On Windows and Linux, opening the app again shows the running
-  window. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Short rows.** Long errors, labels and names show two lines and **Show all**. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Any window size.** Tables use the whole width of large monitors, and the window can
-  be as small as 600 × 400. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
-- **Windows:** no console window opens beside the app any more. Closing it used to end
-  the app. [#105](https://github.com/soykot360/Github-Runner-Manager/pull/105)
+- **Rename a runner.** Choose **Rename…** in its menu, or `ghrunner runner rename`. GitHub
+  can't rename a runner, so it is registered again; its files, user and access stay. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Force removal.** Removal can go on when a step fails, and lists what it left
+  behind. A runner with a damaged record can be removed too. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Removed means removed.** A runner whose work folder or user you kept says
+  **Removed**, and removing it again clears it from the list. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Numbered copies.** With several jobs at the same time, the runner itself becomes
+  `NAME-1`, next to `NAME-2`, `NAME-3` and so on. You can keep its name. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Force elsewhere.** Saving settings and lowering the number of jobs can cancel a
+  running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **CLI:** `runner scale`, `runner bulk remove`, `runner add --replace` and
+  `runner jit --force`. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 
-Linux desktops that show no such icons, such as Fedora's GNOME without the
-AppIndicator extension, still quit the app when the window closes. After an update made
-outside the app, with APT or the CLI, quit the app from its icon and open it again; on
-Windows and Linux the app offers that restart itself.
+Install this version on every computer you manage from the Desktop: renaming and
+changing the number of jobs need it there too.
 
 See the [user guide](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/guide/README.md).
 
@@ -36,7 +36,7 @@ download with the published SHA-256 checksums and `gh attestation verify`,
 then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
 Keep Gatekeeper and SmartScreen on. This is a prerelease.
 
-Compare: [v0.1.1-beta.8...v0.1.1-beta.9](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9).
+Compare: [v0.1.1-beta.9...v0.1.1-beta.10](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.10).
 
 ## GitHub Runner Manager 0.1.1-beta.8
 

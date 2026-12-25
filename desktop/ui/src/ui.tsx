@@ -147,6 +147,7 @@ const stepTitles: Record<string, string> = {
   user: 'Operating-system user', directories: 'Runner and work folders', package: 'Verified runner package',
   dependencies: 'Runner libraries', folders: 'Extra folder access', docker: 'Docker access', register: 'GitHub registration',
   service: 'Service', verify: 'Checks as the runner user',
+  isolation: 'Login and network limits', rename: 'Rename', 'remove: isolation': 'Login and network limits',
   'remove: stop service': 'Stop and uninstall the service', 'remove: unregister': 'Remove from GitHub',
   'remove: docker access': 'Revoke Docker access', 'remove: folder access': 'Revoke folder access',
   'remove: runner files': 'Delete runner files', 'remove: workspace': 'Work folder', 'remove: user': 'Runner user',

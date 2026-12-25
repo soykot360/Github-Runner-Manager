@@ -56,7 +56,7 @@ flowchart LR
 3. The caller checks from the kernel that the other end of the socket is root
    before sending anything.
 4. One typed request (`install`, `repair`, `remove`, `control`, `update`,
-   `rollback`, `reconfigure`, `jit`, `logs`, `deps`, `toolchain`,
+   `rollback`, `reconfigure`, `rename`, `jit`, `logs`, `deps`, `toolchain`,
    `toolchain-all`, `access`, `audit`, `backup`, `restore`, or a `batch` of
    these) carries validated fields only. The helper checks the caller's role
    and ownership for each operation and appends it to the audit trail. There is no field for a command,

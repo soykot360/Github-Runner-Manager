@@ -400,10 +400,13 @@ func flagsOf(path string) (dry, yes bool) {
 }
 
 type change struct {
-	note    string // shown after the review
-	ask     string // the question; default "Apply this change?"
-	secret  string // asked hidden after the person agrees, and passed on standard input (a --…-stdin flag)
-	canSkip bool   // a running job can be cancelled with --force
+	note    string   // shown after the review
+	ask     string   // the question; default "Apply this change?"
+	secret  string   // asked hidden after the person agrees, and passed on standard input (a --…-stdin flag)
+	canSkip bool     // a running job can be cancelled with --force
+	flags   []string // added after the review, for the run itself
+	secret2 string   // asked after secret and passed on the next line
+	anyway  string   // asked after a failure: what --force goes on without
 }
 
 // apply reviews a change, asks, and then runs it.
@@ -444,6 +447,7 @@ func (m *manager) apply(path string, rest []string, c change) error {
 	if yes {
 		args = append(args, "--yes")
 	}
+	args = append(args, c.flags...)
 	forced := busy && c.canSkip
 	for {
 		stdin := m.stdin()
@@ -453,7 +457,15 @@ func (m *manager) apply(path string, rest []string, c change) error {
 				fmt.Fprintln(m.out, "Nothing was changed.")
 				return err
 			}
-			stdin = strings.NewReader(value + "\n")
+			second := ""
+			if c.secret2 != "" {
+				if second, err = m.secret(c.secret2); err != nil {
+					fmt.Fprintln(m.out, "Nothing was changed.")
+					return err
+				}
+				second += "\n"
+			}
+			stdin = strings.NewReader(value + "\n" + second)
 		}
 		fmt.Fprintln(m.out, "Working… (Ctrl-C stops after the current step)")
 		out, err := m.action(stdin, args)
@@ -463,13 +475,25 @@ func (m *manager) apply(path string, rest []string, c change) error {
 			return nil
 		}
 		// Some reviews can't see a running job (reconfigure, adopt, fleet apply); the command refuses, and asking here avoids a dead end.
-		if forced || !c.canSkip || !strings.Contains(err.Error(), "force") {
+		if forced || !c.canSkip {
 			return err
 		}
-		fmt.Fprintln(m.out, "Refused: "+err.Error())
-		ok, askErr := m.yesNo("Cancel the running job and go ahead?", false)
+		refused := strings.Contains(err.Error(), "force")
+		question := "Cancel the running job and go ahead?"
+		switch {
+		case refused:
+			fmt.Fprintln(m.out, "Refused: "+err.Error())
+		case c.anyway != "":
+			m.problem(err)
+			question = c.anyway
+		default:
+			return err
+		}
+		ok, askErr := m.yesNo(question, false)
 		if askErr != nil || !ok {
-			fmt.Fprintln(m.out, "Nothing was changed.")
+			if refused {
+				fmt.Fprintln(m.out, "Nothing was changed.")
+			}
 			return askErr
 		}
 		args, forced = append(args, "--force"), true

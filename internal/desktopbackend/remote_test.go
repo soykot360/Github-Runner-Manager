@@ -194,3 +194,19 @@ func TestComputerAddress(t *testing.T) {
 		t.Error("an address ssh could read as an option was used")
 	}
 }
+
+// Renaming and scaling another computer's runners is planned there.
+func TestRenameAndScaleOnTheOtherComputer(t *testing.T) {
+	fakeSSH(t, "serve")
+	c := &Console{}
+	str := func(s string) json.RawMessage { raw, _ := json.Marshal(s); return raw }
+	for method, args := range map[string][]json.RawMessage{
+		"PlanRunnerRename": {str("../etc"), str("web")},
+		"PlanRunnerScale":  {str("../etc"), []byte("2")},
+		"RenameRunner":     {str("../etc"), str("web"), str(""), str("REG"), str("RM"), []byte("false")},
+	} {
+		if _, err := c.OnComputer(context.Background(), "laptop", method, args); err == nil || !strings.Contains(err.Error(), "invalid runner name") {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}

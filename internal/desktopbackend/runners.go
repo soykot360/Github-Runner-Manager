@@ -209,8 +209,11 @@ func (c *Console) PlanRunnerRemoval(name string, opts runners.RemoveOptions) ([]
 // the removal token pasted from GitHub.
 func (c *Console) RemoveRunner(ctx context.Context, name string, opts runners.RemoveOptions, accountID, token string) (*runners.Record, error) {
 	rec, err := runners.LoadRecord(name)
-	if err != nil {
+	if err != nil && !opts.Force {
 		return nil, err
+	}
+	if err != nil { // a damaged record names no target to unregister from
+		opts.Unregister = false
 	}
 	var source runners.TokenSource
 	if opts.Unregister {
@@ -219,7 +222,27 @@ func (c *Console) RemoveRunner(ctx context.Context, name string, opts runners.Re
 		}
 	}
 	opts.Token = ""
-	return runners.Uninstall(ctx, name, opts, source, c.progress(name))
+	rec, err = runners.Uninstall(ctx, name, opts, source, c.progress(name))
+	if err != nil {
+		return rec, err
+	}
+	return deleteLeftOver(ctx, rec, opts, accountID), nil
+}
+
+// deleteLeftOver finishes a forced removal with the account, when the runner
+// could not unregister itself.
+func deleteLeftOver(ctx context.Context, rec *runners.Record, opts runners.RemoveOptions, accountID string) *runners.Record {
+	if accountID == "" || rec == nil || !opts.Unregister || !rec.Registered || len(rec.Left) == 0 {
+		return rec
+	}
+	client, err := accountFor(ctx, accountID, rec.Request.Target.Host)
+	if err == nil {
+		err = runners.DeleteLeftOver(ctx, client, rec)
+	}
+	if err != nil {
+		rec.Left = append(rec.Left, "GitHub: "+err.Error())
+	}
+	return rec
 }
 
 func (c *Console) RunnerLogs(ctx context.Context, name string) (string, error) {

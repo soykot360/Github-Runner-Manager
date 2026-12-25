@@ -58,6 +58,12 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
       restart: 'Stop and start the service', enable: 'Start at boot; the service keeps its current running state',
       disable: 'Do not start at boot; the service keeps running until stopped', repair: 'Reapply user, folders, access and the service' }[String(action)] ?? String(action) },
   ],
+  PlanRunnerRename: ([name, to]) => [
+    { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
+    { title: 'GitHub', detail: `Registers ${to} and removes ${name} there. GitHub gives it a new runner ID; earlier jobs keep the old name` },
+    { title: 'User and access', detail: `ghr-${name} stays, with its folders, Docker access and tools` },
+  ],
+  RenameRunner: () => ({ steps: [] }),
   LocalRunners: () => localRunners,
   ParseRunnerTarget: ([url, name]) => {
     const match = /^https:\/\/(github\.com)\/([^/]+)(?:\/([^/]+))?$/.exec(String(url));

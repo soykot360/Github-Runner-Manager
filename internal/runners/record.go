@@ -62,6 +62,7 @@ type Record struct {
 	Owner            int            `json:"owner_uid"`
 	OwnerSID         string         `json:"owner_sid,omitempty"` // Windows: the owner's SID; Owner holds its RID
 	UserCreated      bool           `json:"user_created"`
+	UserFor          string         `json:"user_for,omitempty"` // the name this runner had when its user was named; set by a rename
 	WorkspaceCreated bool           `json:"workspace_created"`
 	Workspace        string         `json:"workspace,omitempty"` // resolved path, set by setup
 	Grants           []AppliedGrant `json:"grants,omitempty"`
@@ -73,9 +74,14 @@ type Record struct {
 	Version          string         `json:"runner_version,omitempty"`
 	PreviousVersion  string         `json:"previous_runner_version,omitempty"` // kept beside the current one for rollback
 	Steps            []Step         `json:"steps"`
+	Left             []string       `json:"left,omitempty"`        // what a forced removal could not undo
+	RemoteID         int64          `json:"remote_id,omitempty"`   // its ID on GitHub, read when it is removed
+	RenamingTo       string         `json:"renaming_to,omitempty"` // set while a rename moves its folders
 	Updated          time.Time      `json:"updated"`
 
 	removing bool // set while Remove runs, so shared policies leave this runner out
+	forced   bool // set by a forced removal: a failed step does not stop the next ones
+	replace  bool // take over the name from another runner on GitHub
 }
 
 func (r *Record) step(name string) *Step {
@@ -114,6 +120,22 @@ func (r *Record) removal() removalState {
 	}
 	return state
 }
+
+// keptBySetup names what setup created and a removal kept.
+func (r *Record) keptBySetup() []string {
+	var kept []string
+	if r.WorkspaceCreated {
+		kept = append(kept, "work folder "+firstSet(r.Workspace, r.Request.WorkspaceFor()))
+	}
+	if r.UserCreated {
+		kept = append(kept, "user "+r.Request.User)
+	}
+	return kept
+}
+
+// HasRegistration reports whether the runner can connect with the registration
+// it has, so finishing its setup needs no token.
+func (r *Record) HasRegistration() bool { return r.Registered && r.removal() == removalNone }
 
 // managed reports whether setup got far enough to run jobs: registered, or a
 // JIT runner, which registers for each job.

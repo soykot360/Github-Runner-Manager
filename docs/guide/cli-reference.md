@@ -74,7 +74,7 @@ Every `ghrunner` command with its arguments, flags and examples, exactly as
 - [`ghrunner runner`](#ghrunner-runner): Set up, operate and remove self-hosted runners
   - [`ghrunner runner add`](#ghrunner-runner-add): Set up a runner on this computer: dedicated user, workspace, service and GitHub registration
   - [`ghrunner runner adopt`](#ghrunner-runner-adopt): Take over a runner set up by hand with config.sh
-  - [`ghrunner runner bulk`](#ghrunner-runner-bulk): Start, stop, restart, enable, disable, repair or update several runners under one authorization
+  - [`ghrunner runner bulk`](#ghrunner-runner-bulk): Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization
   - [`ghrunner runner clone`](#ghrunner-runner-clone): Set up a new runner with the settings of a managed one
   - [`ghrunner runner delete-remote`](#ghrunner-runner-delete-remote): Remove a runner from GitHub, e.g. when its computer is gone
   - [`ghrunner runner deps`](#ghrunner-runner-deps): Install libraries the runner needs from the system's package sources
@@ -91,9 +91,11 @@ Every `ghrunner` command with its arguments, flags and examples, exactly as
     - [`ghrunner runner package stage`](#ghrunner-runner-package-stage): Prepare a private directory from the verified runner archive
   - [`ghrunner runner reconfigure`](#ghrunner-runner-reconfigure): Change folders, Docker, start at boot, outbound limit, labels or group in place
   - [`ghrunner runner remove`](#ghrunner-runner-remove): Uninstall the service and files; optionally unregister, delete the workspace or the user
+  - [`ghrunner runner rename`](#ghrunner-runner-rename): Give a runner a new name, here and on GitHub
   - [`ghrunner runner repair`](#ghrunner-runner-repair): Reinstall the service and reapply folder, Docker, login and outbound settings
   - [`ghrunner runner restart`](#ghrunner-runner-restart): Restart the runner service
   - [`ghrunner runner rollback`](#ghrunner-runner-rollback): Switch back to the runner version the last update replaced
+  - [`ghrunner runner scale`](#ghrunner-runner-scale): Set how many jobs a runner takes at the same time, by adding or removing copies
   - [`ghrunner runner start`](#ghrunner-runner-start): Start the runner service
   - [`ghrunner runner stop`](#ghrunner-runner-stop): Stop the runner service
   - [`ghrunner runner update`](#ghrunner-runner-update): Install another official runner version beside the current one and switch to it
@@ -849,6 +851,7 @@ Flags:
       --profile string                          restricted: no login, SSH or sudo, sandboxed service, rootless Docker only; standard: none of these limits (default "restricted")
       --read stringArray                        Give the runner read access to this folder (repeatable)
       --registration-token-stdin[=true|false]   Read the registration token from standard input instead of using an account
+      --replace[=true|false]                    Take over the name if GitHub already has a runner called that, e.g. from a computer that is gone
       --url string                              Repository or organization URL on github.com, e.g. https://github.com/OWNER/REPO
       --workspace string                        Work folder outside any home folder (default: under /opt/github-runner-manager/work)
       --write stringArray                       Give the runner read and write access to this folder (repeatable)
@@ -886,12 +889,14 @@ Flags:
 
 ## ghrunner runner bulk
 
-Start, stop, restart, enable, disable, repair or update several runners under one authorization
+Start, stop, restart, enable, disable, repair, update or remove several runners under one authorization
 
 ```text
-ACTION is start, stop, restart, enable, disable, repair or update. Name the
-runners, or pass --all for every runner you may manage. Each change is
-checked and recorded on its own; one failure does not stop the others.
+ACTION is start, stop, restart, enable, disable, repair, update or remove. Name
+the runners, or pass --all for every runner you may manage. Each change is
+checked and recorded on its own; one failure does not stop the others. remove
+takes --unregister, --delete-workspace and --delete-user as runner remove
+does, and asks first unless you pass --yes.
 ```
 
 ```text
@@ -901,10 +906,14 @@ ghrunner runner bulk ACTION [NAME...] [flags]
 Flags:
 
 ```text
-      --all[=true|false]       Every runner you may manage
-      --dry-run[=true|false]   List the operations without changing anything
-      --force[=true|false]     Act even if a job is running; running jobs are cancelled
-      --version string         update: the runner version (default: the pinned one)
+      --all[=true|false]                Every runner you may manage
+      --delete-user[=true|false]        remove: also delete the users setup created
+      --delete-workspace[=true|false]   remove: also delete the work folders setup created
+      --dry-run[=true|false]            List the operations without changing anything
+      --force[=true|false]              Act even if a job is running; running jobs are cancelled. remove also goes on when a step fails
+      --unregister[=true|false]         remove: also remove them from GitHub, with an account
+      --version string                  update: the runner version (default: the pinned one)
+  -y, --yes[=true|false]                remove: without asking
 ```
 
 ## ghrunner runner clone
@@ -1018,7 +1027,8 @@ ghrunner runner jit NAME [flags]
 Flags:
 
 ```text
-      --jobs int   Stop after this many jobs (0: until interrupted)
+      --force[=true|false]   Start even if a job is running or its state is unknown; a running job is cancelled
+      --jobs int             Stop after this many jobs (0: until interrupted)
 ```
 
 ## ghrunner runner jobs
@@ -1138,6 +1148,9 @@ Remove a runner from this computer. Each choice is separate:
   --unregister        also remove it from GitHub (removal token or account)
   --delete-workspace  also delete the work folder, if setup created it
   --delete-user       also delete the runner user, if setup created it
+--force cancels a running job and goes on when a step fails, for example when
+GitHub, the user or the runner's record is gone. What it could not undo is
+listed as left behind.
 To only stop or keep it from starting at boot, use stop or disable.
 To remove a runner from GitHub when this computer is gone, use delete-remote.
 ```
@@ -1152,10 +1165,42 @@ Flags:
       --delete-user[=true|false]           Also delete the runner user if setup created it
       --delete-workspace[=true|false]      Also delete the work folder if setup created it
       --dry-run[=true|false]               Show what would be removed or kept, without changing anything or requesting a token
-      --force[=true|false]                 Remove even if a job is running; the job is cancelled
+      --force[=true|false]                 Remove even if a job is running (it is cancelled) or a step fails
       --removal-token-stdin[=true|false]   Read the removal token from standard input instead of using an account
       --unregister[=true|false]            Also remove the runner from GitHub
   -y, --yes[=true|false]                   Remove without asking
+```
+
+## ghrunner runner rename
+
+Give a runner a new name, here and on GitHub
+
+```text
+GitHub cannot rename a runner, so this registers it again under the new name
+and removes the old one. Its files, work folder, user, folder and Docker
+access and toolchains stay. Its service restarts, so a running job is
+protected: wait for it, or pass --force to cancel it. --force also goes on
+when GitHub does not remove the old registration.
+```
+
+```text
+ghrunner runner rename NAME NEW [flags]
+```
+
+Examples:
+
+```sh
+ghrunner runner rename build web-build --dry-run
+ghrunner runner rename build web-build --yes
+```
+
+Flags:
+
+```text
+      --dry-run[=true|false]        Show what would change, without changing anything or requesting a token
+      --force[=true|false]          Rename even if a job is running (it is cancelled) or GitHub does not remove the old name
+      --tokens-stdin[=true|false]   Read the tokens this needs from standard input instead of using an account: one per line, a registration token (to add or rename) before a removal token (to remove or rename)
+  -y, --yes[=true|false]            Rename without asking
 ```
 
 ## ghrunner runner repair
@@ -1201,6 +1246,40 @@ Flags:
 ```text
       --dry-run[=true|false]   Show the switch without changing anything
       --force[=true|false]     Roll back even if a job is running or its state is unknown; a running job is cancelled
+```
+
+## ghrunner runner scale
+
+Set how many jobs a runner takes at the same time, by adding or removing copies
+
+```text
+A GitHub runner takes one job at a time, so more jobs need more runners. This
+adds copies of NAME with the same settings, each with its own work folder, or
+removes the highest-numbered copies with their work folders and the users
+setup created for them. The copies are NAME-2, NAME-3 and so on, and NAME
+itself becomes NAME-1; --keep-name leaves it as it is. A copy that is running a
+job is not removed unless you pass --force, which cancels the job.
+```
+
+```text
+ghrunner runner scale NAME JOBS [flags]
+```
+
+Examples:
+
+```sh
+ghrunner runner scale build 4 --dry-run   # build-1, build-2, build-3, build-4
+ghrunner runner scale build-1 2 --yes
+```
+
+Flags:
+
+```text
+      --dry-run[=true|false]        Show the runners it would add, remove and rename, without changing anything
+      --force[=true|false]          Cancel running jobs, and remove copies even when a step fails
+      --keep-name[=true|false]      Leave the runner's own name as it is instead of adding -1
+      --tokens-stdin[=true|false]   Read the tokens this needs from standard input instead of using an account: one per line, a registration token (to add or rename) before a removal token (to remove or rename)
+  -y, --yes[=true|false]            Apply without asking
 ```
 
 ## ghrunner runner start

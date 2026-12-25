@@ -21,6 +21,55 @@ func (c *Console) ReconfigureRunner(ctx context.Context, want runners.Request, a
 	return runners.ReconfigureHost(ctx, want, force, c.progress(want.Name))
 }
 
+// PlanRunnerRename lists what a rename changes, changing nothing.
+func (c *Console) PlanRunnerRename(name, to string) ([]runners.ReviewItem, error) {
+	return runners.PlanRename(name, to)
+}
+
+// RenameRunner gives a runner a new name here and on GitHub. The account
+// requests the two tokens; otherwise they are the ones pasted from GitHub.
+func (c *Console) RenameRunner(ctx context.Context, name, to, accountID, registration, removal string, force bool) (*runners.Record, error) {
+	rec, err := runners.LoadRecord(name)
+	if err != nil {
+		return nil, err
+	}
+	want, registration, removal, err := prepareRename(ctx, rec, to, accountID, registration, removal, force)
+	if err != nil {
+		return nil, err
+	}
+	return runners.RenameHost(ctx, name, want, registration, removal, force, c.progress(name))
+}
+
+func prepareRename(ctx context.Context, rec *runners.Record, to, account, registration, removal string, force bool) (runners.Request, string, string, error) {
+	if account == "" {
+		want, err := runners.RenamedWith(rec, to)
+		return want, registration, removal, err
+	}
+	client, err := accountFor(ctx, account, rec.Request.Target.Host)
+	if err != nil {
+		return runners.Request{}, "", "", err
+	}
+	return runners.PrepareRename(ctx, client, rec, to, force)
+}
+
+// ScaleReview is a plan for the number of jobs at the same time, with what it
+// changes in words.
+type ScaleReview struct {
+	runners.ScalePlan
+	Review []runners.ReviewItem `json:"review"`
+}
+
+// PlanRunnerScale works out the copies to add or remove so that a runner takes
+// jobs jobs at the same time, changing nothing.
+func (c *Console) PlanRunnerScale(name string, jobs int) (ScaleReview, error) {
+	plan, err := runners.PlanScale(name, jobs)
+	if err != nil {
+		return ScaleReview{}, err
+	}
+	items, err := plan.Review(name)
+	return ScaleReview{ScalePlan: plan, Review: items}, err
+}
+
 // CloneRunnerRequest copies a runner's settings for a new runner; review and
 // add it with PreviewRunner and AddRunner.
 func (c *Console) CloneRunnerRequest(source, name string) (runners.Request, error) {
@@ -69,7 +118,7 @@ func (c *Console) BulkRunners(ctx context.Context, action string, names []string
 	if len(names) == 0 {
 		return nil, errors.New("choose at least one runner")
 	}
-	reqs, err := runners.BulkRequests(action, names, force, version)
+	reqs, err := runners.BulkRequests(action, names, force, version, runners.RemoveOptions{Force: force})
 	if err != nil {
 		return nil, err
 	}
