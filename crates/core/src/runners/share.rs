@@ -41,7 +41,10 @@ pub(super) fn walk_any(root: &Path, visit: &mut dyn FnMut(&Path, &Metadata) -> R
     };
     for entry in entries {
         let path = entry?.path();
-        let info = fs_err::symlink_metadata(&path)?;
+        let info = match fs_err::symlink_metadata(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue, // deleted meanwhile
+            info => info?,
+        };
         if info.is_dir() {
             walk_any(&path, visit)?;
         }
