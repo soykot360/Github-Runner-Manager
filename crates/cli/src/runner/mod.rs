@@ -156,6 +156,9 @@ fn list() -> Cmd {
 pub async fn with_github(c: &Call, found: &mut [runners::Status], seconds: u64) {
     for runner in found {
         let request = &runner.record.request;
+        if request.target.host.is_empty() {
+            continue; // the record can't be read, and the runner says so already
+        }
         match c.within(seconds, async { find_remote(&c.client(&request.target.host).await?, &request.target, &request.name).await }).await {
             Ok(remote) => runner.github = Some(remote),
             Err(e) => runner.problem = format!("{} GitHub: {e:#}", runner.problem).trim().to_owned(),

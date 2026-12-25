@@ -33,6 +33,16 @@ async fn exit_codes() {
     assert!(result.is_ok() && out.contains("Available Commands:"));
 }
 
+/// It has no GitHub address to ask, which is no Enterprise host either.
+#[tokio::test]
+async fn a_damaged_record_keeps_its_own_message() {
+    let io = Io::new(Some(Vec::new()), Buffer::default(), Buffer::default());
+    let call = tree::Call::for_test(command(), &[], Arc::new(io));
+    let mut found = [ghrunner_core::runners::Status { problem: "it can't be read".into(), ..Default::default() }];
+    crate::runner::with_github(&call, &mut found, 1).await;
+    assert_eq!(found[0].problem, "it can't be read");
+}
+
 const HEADER: &str = "# CLI reference
 
 <!-- Generated from the command tree by the test in crates/cli/src/tests.rs.

@@ -19,7 +19,8 @@ Ubuntu and Fedora container digests pinned in `.github/scripts/ci.sh`. SQLCipher
 and OpenSSL come as source with their Rust packages (`sqlcipher-src`,
 `openssl-src`) and are updated with them.
 
-CI checks `Cargo.lock` against known vulnerabilities with OSV-Scanner, and
+CI checks `Cargo.lock` against known vulnerabilities with OSV-Scanner. Accepted
+notices, with a reason and an end date, are in `osv-scanner.toml`. In the same way
 `.github/scripts/rust_inventory.py` refuses a package whose licence is not
 approved, before it collects the notices and writes the SBOMs.
 

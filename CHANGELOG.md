@@ -2,8 +2,21 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The whole application is rewritten in Rust: the command line, the Desktop and its
+  interface. It looks and works the same, with the same commands, files, accounts and
+  services, and takes over from an installed version as an ordinary update.
+- The packages bring their own SQLCipher and OpenSSL. The CLI needs no extra library any
+  more, and the Desktop on Linux uses GTK 3 and WebKitGTK 4.1.
+
 ### Fixed
 
+- Links to the runner settings of an organization led to pages that don't exist.
+- The terminal manager's review said "No change" when a list, such as labels or folders,
+  became empty.
+- A token pasted right when the terminal asked for it could be shown.
+- After an account was removed, the keyboard focus could get lost.
 - An error in a long Desktop dialog, such as **Removal didn’t finish**, is now scrolled into
   view. Before, it could sit below the visible part of the dialog.
 
