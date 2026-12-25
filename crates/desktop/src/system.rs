@@ -41,6 +41,34 @@ pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().filter(|unit| *unit != 0).chain([0]).collect()
 }
 
+/// tao brings its events through an invisible window of its own. A program that
+/// asks all windows to close, such as taskkill, would destroy it, and the app
+/// would run on without reacting to anything.
+#[cfg(windows)]
+pub fn keep_events() {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, GetClassNameW, WM_CLOSE};
+    unsafe extern "system" fn stay(window: HWND, kind: u32, first: WPARAM, second: LPARAM, _: usize, _: usize) -> LRESULT {
+        // SAFETY: passed on as it came.
+        if kind == WM_CLOSE { 0 } else { unsafe { DefSubclassProc(window, kind, first, second) } }
+    }
+    unsafe extern "system" fn each(window: HWND, _: LPARAM) -> windows_sys::core::BOOL {
+        let mut name = [0; 64];
+        // SAFETY: the size matches the buffer, and the window belongs to this thread.
+        unsafe {
+            let size = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+            if name[..size as usize].iter().copied().eq("Tao Thread Event Target".encode_utf16()) {
+                SetWindowSubclass(window, Some(stay), 1, 0);
+            }
+        }
+        1
+    }
+    // SAFETY: each has the asked form and is only called during this call.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(each), 0) };
+}
+
 #[cfg(target_os = "linux")]
 pub fn copy(_: &Window, text: &str) -> Result<()> {
     let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);

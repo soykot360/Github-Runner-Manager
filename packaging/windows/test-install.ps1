@@ -40,13 +40,15 @@ function Test-DesktopWindow([string]$Directory) {
         }
         # Closing the window keeps the app in the notification area; opening it again shows the same one.
         # A console window left beside it would show up here too.
-        for ($try = 1; $try -le 6 -and !$desktop.HasExited -and $desktop.MainWindowHandle -ne 0; $try++) {
+        for ($try = 1; $try -le 6 -and !$desktop.HasExited -and $desktop.MainWindowTitle; $try++) {
             Write-Host "Close $try of window $($desktop.MainWindowHandle) '$($desktop.MainWindowTitle)': $($desktop.CloseMainWindow())"
             Start-Sleep -Seconds 4
             $desktop.Refresh()
         }
         if ($desktop.HasExited) { throw 'Closing the window ended the Desktop' }
-        if ($desktop.MainWindowHandle -ne 0) { throw "Closing the window left '$($desktop.MainWindowTitle)' open" }
+        if ($desktop.MainWindowTitle) { throw "Closing the window left '$($desktop.MainWindowTitle)' open" }
+        # The invisible window that brings the app its events must outlive a request to close, as taskkill sends it.
+        if ($desktop.MainWindowHandle -ne 0) { $null = $desktop.CloseMainWindow() }
         $second = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
         if (!$second.WaitForExit(15000)) {
             $second.Kill()
@@ -56,8 +58,8 @@ function Test-DesktopWindow([string]$Directory) {
         do {
             Start-Sleep -Milliseconds 250
             $desktop.Refresh()
-        } while (!$desktop.HasExited -and $desktop.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
-        if ($desktop.HasExited -or $desktop.MainWindowHandle -eq 0) { throw 'Opening the Desktop again did not show its window' }
+        } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
+        if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') { throw 'Opening the Desktop again did not show its window' }
     } finally {
         if (!$desktop.HasExited) {
             $desktop.Kill()

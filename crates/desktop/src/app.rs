@@ -331,6 +331,8 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
     gtk::glib::set_prgname(Some(crate::ID)); // by this, desktops find the app's icon and name
     #[allow(unused_mut)]
     let mut events: EventLoop<Ask> = EventLoopBuilder::with_user_event().build();
+    #[cfg(windows)]
+    system::keep_events();
     let asker = events.create_proxy();
     let smoke = cfg!(feature = "smoke");
     // macOS itself opens the running app again. A test of a package must run by itself.
