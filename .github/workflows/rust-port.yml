@@ -5,9 +5,6 @@ on:
     branches: [claude/rust-port]
 permissions:
   contents: read
-concurrency:
-  group: rust-port
-  cancel-in-progress: true
 jobs:
   test:
     name: Rust (${{ matrix.os }})
@@ -30,9 +27,11 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component clippy
           rustup default 1.100.1
+      - name: Perl for OpenSSL
+        if: runner.os == 'Windows'
+        run: Get-Command perl -All | Format-Table Source, Version
+      # Not in Git Bash: its Perl lacks the modules OpenSSL's build needs.
       - name: Tests
-        shell: bash
         run: cargo test --workspace --locked
       - name: Lints
-        shell: bash
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
