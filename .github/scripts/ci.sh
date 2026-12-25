@@ -200,6 +200,7 @@ ubuntu_tests() {
         export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
         mkdir -m 700 "$XDG_DATA_HOME"
         printf "%s" ci-test-password | gnome-keyring-daemon --unlock --components=secrets
+        gdbus wait --session --timeout 20 org.freedesktop.secrets # else the first question starts a second one
         GHRUNNER_TEST_NATIVE_VAULT=1 cargo test --locked --package ghrunner-core native_vault
         xvfb-run -a "$RUNNER_TEMP/ghrunner-desktop-smoke"
 SCRIPT
