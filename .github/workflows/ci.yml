@@ -225,6 +225,21 @@ jobs:
       - name: Remove the sandbox, its volume and the workspace
         if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
         run: scripts/ci-dind.sh --cleanup
+  cross:
+    name: Windows and macOS lints on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint the Windows and macOS code
+        run: exec scripts/ci-dind.sh -e NODE_VERSION bash .github/scripts/ci.sh box ubuntu-24.04 cross
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   ui:
     name: Desktop UI layout, accessibility and visual tests
     runs-on: ubuntu-24.04
@@ -260,7 +275,7 @@ jobs:
   gate:
     name: CI passed
     if: always()
-    needs: [linux, native, fedora, security, ui]
+    needs: [linux, native, fedora, security, cross, ui]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
@@ -270,8 +285,9 @@ jobs:
           NATIVE: ${{ needs.native.result }}
           FEDORA: ${{ needs.fedora.result }}
           SECURITY: ${{ needs.security.result }}
+          CROSS: ${{ needs.cross.result }}
           UI: ${{ needs.ui.result }}
-        run: test "$LINUX" = success && test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$UI" = success
+        run: test "$LINUX" = success && test "$NATIVE" = success && test "$FEDORA" = success && test "$SECURITY" = success && test "$CROSS" = success && test "$UI" = success
   attest-preview:
     name: Attest preview artifacts
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/production' && github.repository == 'soykot360/Github-Runner-Manager'

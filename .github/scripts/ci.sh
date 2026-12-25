@@ -46,7 +46,7 @@ apt_install() {
 
 rust_version() { sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml; }
 
-# Rust in Cargo.toml's version, for this machine and for the interface, and Node.js in $NODE_VERSION, checked against
+# Rust in Cargo.toml's version, for this machine, the interface and the targets given, and Node.js in $NODE_VERSION, checked against
 # their publishers' checksums.
 toolchain() {
     local arch node file folder version part
@@ -54,7 +54,7 @@ toolchain() {
     case "$arch" in x86_64) node=x64 ;; aarch64) node=arm64 ;; *) exit 1 ;; esac
     folder=$(mktemp -d)
     version=$(rust_version)
-    for part in "rust-$version-$arch-unknown-linux-gnu" "rust-std-$version-wasm32-unknown-unknown"; do
+    for part in "rust-$version-$arch-unknown-linux-gnu" "${@/#/rust-std-$version-}" "rust-std-$version-wasm32-unknown-unknown"; do
         curl -fsSL --retry 3 -o "$folder/$part.tar.xz" "https://static.rust-lang.org/dist/$part.tar.xz"
         curl -fsSL --retry 3 "https://static.rust-lang.org/dist/$part.tar.xz.sha256" | (cd "$folder" && sha256sum --check --strict)
         tar -C "$folder" --no-same-owner -xJf "$folder/$part.tar.xz"
@@ -239,6 +239,31 @@ security() {
     lints
 }
 
+# Lints the Windows and macOS code on Linux: mistakes show long before the jobs on those systems end. Lints need no
+# machine code, so the C libraries are "compiled" to empty files. Building, testing and signing need the real systems.
+cross() {
+    local tools target name
+    apt_install --no-install-recommends ca-certificates curl gcc libc6-dev clang perl make xz-utils
+    toolchain x86_64-pc-windows-gnu aarch64-apple-darwin
+    tools=$(mktemp -d)
+    cat > "$tools/cc" <<'EOF'
+#!/usr/bin/env bash
+out="" previous="" compile=""
+for argument in "$@"; do
+    if [ "$previous" = -o ]; then out=$argument; fi
+    if [ "$argument" = -c ]; then compile=1; fi
+    previous=$argument
+done
+if [ -n "$compile" ] && [ -n "$out" ]; then : > "$out"; else exec clang "$@"; fi
+EOF
+    chmod +x "$tools/cc"
+    for target in x86_64-pc-windows-gnu aarch64-apple-darwin; do
+        name=${target//-/_}
+        export "CC_$name=$tools/cc" "CXX_$name=$tools/cc" "AR_$name=ar" "RANLIB_$name=true"
+        cargo clippy --workspace --exclude ghrunner-ui --all-targets --locked --target "$target" -- -D warnings
+    done
+}
+
 # Screenshots and, after a failure, the report go to stdout as a tar archive: the sandbox hands files back only when all passed.
 ui() {
     exec 3>&1 1>&2
@@ -266,6 +291,6 @@ toolchain_update() {
 case "${1:-}" in
     summary) shift; "$@" | tee -a "$GITHUB_STEP_SUMMARY" ;;
     box) [ $# = 3 ] || exit 2; box "$2" "$3" ;;
-    lints|tests|frontend|desktop|cli|official-runner|notices|sbom|ubuntu|ubuntu-tests|fedora|security|ui|toolchain-update) "${1//-/_}" ;;
+    lints|tests|frontend|desktop|cli|official-runner|notices|sbom|ubuntu|ubuntu-tests|fedora|security|cross|ui|toolchain-update) "${1//-/_}" ;;
     *) echo "usage: ci.sh box HOST STEP | summary COMMAND | STEP" >&2; exit 2 ;;
 esac
