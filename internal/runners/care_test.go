@@ -145,7 +145,7 @@ func TestClean(t *testing.T) {
 	}
 	rec, _ := LoadRecord("build")
 	nested := *rec
-	nested.Request.Name, nested.Workspace = "nested", filepath.Join(ws, "nested")
+	nested.Request.Name, nested.Workspace = "nested", filepath.Join(rec.Workspace, "nested")
 	if err := nested.save(); err != nil {
 		t.Fatal(err)
 	}

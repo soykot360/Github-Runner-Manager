@@ -65,7 +65,7 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
   ],
   RenameRunner: () => ({ steps: [] }),
   PlanRunnerClean: ([name]) => [
-    { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
+    { title: 'Running job', detail: 'None' },
     { title: 'Deleted', detail: `Checkouts, downloaded actions and temporary files in /opt/github-runner-manager/work/${name}`, risk: 'Files a job left there on purpose are deleted too' },
     { title: 'Kept', detail: `The tool cache in /opt/github-runner-manager/work/${name}/_tool, the registration and all settings` },
   ],
