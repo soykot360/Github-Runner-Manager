@@ -62,8 +62,14 @@ func (c *Console) hostCalls(product string) map[string]any {
 		},
 		"Version": c.Version, "RunnerDefaults": c.RunnerDefaults, "PreviewRunner": c.PreviewRunner,
 		"PlanRunnerControl": c.PlanRunnerControl, "PlanRunnerUpdate": c.PlanRunnerUpdate, "PlanRunnerRemoval": c.PlanRunnerRemoval,
-		"PlanRunnerRename": c.PlanRunnerRename, "PlanRunnerScale": c.PlanRunnerScale,
-		"ControlRunner": c.ControlRunner, "RepairRunner": c.RepairRunner, "UpdateRunner": c.UpdateRunner, "BulkRunners": c.BulkRunners,
+		"PlanRunnerRename": c.PlanRunnerRename, "PlanRunnerScale": c.PlanRunnerScale, "PlanRunnerRegister": c.PlanRunnerRegister, "PlanRunnerClean": c.PlanRunnerClean,
+		"ControlRunner": c.ControlRunner, "RepairRunner": c.RepairRunner, "UpdateRunner": c.UpdateRunner, "BulkRunners": c.BulkRunners, "CleanRunner": c.CleanRunner,
+		"WhenIdle": func(ctx context.Context, method string, args []json.RawMessage) (json.RawMessage, error) {
+			return invoke(runners.WhenIdle(ctx), c.hostCalls(product)[method], args)
+		},
+		"Register": func(ctx context.Context, name, token string, force bool) (*runners.Record, error) {
+			return runners.RegisterHost(ctx, name, token, force, c.progress(name))
+		},
 		"RunnerLogs": c.RunnerLogs, "RunnerDependencies": c.RunnerDependencies, "InstallRunnerDependencies": c.InstallRunnerDependencies,
 		"CloneRunnerRequest": c.CloneRunnerRequest, "Preflight": c.Preflight,
 		"Inventory": runners.Inventory, "Health": runners.HostHealth, "Record": runners.LoadRecord,
@@ -202,6 +208,17 @@ func (c *Console) callHost(ctx context.Context, computer string, out any, method
 			return err
 		}
 		req.Args = append(req.Args, raw)
+	}
+	if runners.Waits(ctx) {
+		raw, err := json.Marshal(method)
+		if err != nil {
+			return err
+		}
+		rest, err := json.Marshal(req.Args)
+		if err != nil {
+			return err
+		}
+		req.Method, req.Args = "WhenIdle", []json.RawMessage{raw, rest}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -378,6 +395,32 @@ func (c *Console) OnComputer(ctx context.Context, computer, method string, args 
 			return rec, err
 		}
 		return deleteLeftOver(ctx, rec, opts, account), nil
+	case "WhenIdle":
+		var inner []json.RawMessage
+		if err := decode(args, &name, &inner); err != nil {
+			return nil, err
+		}
+		return c.OnComputer(runners.WhenIdle(ctx), computer, name, inner)
+	case "RegisterRunner":
+		if err := decode(args, &name, &account, &token, &force); err != nil {
+			return nil, err
+		}
+		var rec *runners.Record
+		if account != "" {
+			if err := c.callHost(ctx, computer, &rec, "Record", name); err != nil {
+				return nil, err
+			}
+			if rec == nil {
+				return nil, errIncomplete
+			}
+			var err error
+			if token, err = mintToken(ctx, account, rec.Request.Target, false); err != nil {
+				return nil, err
+			}
+			rec = nil
+		}
+		err := c.callHost(ctx, computer, &rec, "Register", name, token, force)
+		return rec, err
 	case "RenameRunner":
 		if err := decode(args, &name, &to, &account, &token, &removal, &force); err != nil {
 			return nil, err

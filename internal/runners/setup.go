@@ -23,7 +23,7 @@ type Progress func(Step)
 // retry must repeat the recorded request. token is the registration token; it
 // is only needed until registration succeeds and is never stored.
 func Install(ctx context.Context, h Host, req Request, token string, owner int, progress Progress) (*Record, error) {
-	if err := errors.Join(req.Validate(), req.Target.Supported()); err != nil {
+	if err := errors.Join(req.Validate(), req.Target.Supported(), limitsSupported(h.OS(), &req)); err != nil {
 		return nil, err
 	}
 	unlock, err := lockRunner(req.Name)
@@ -58,13 +58,14 @@ func Install(ctx context.Context, h Host, req Request, token string, owner int, 
 	case removalDone:
 		rec.Steps, rec.Left = nil, nil // the old steps describe a runner that is gone: set it up again from the start
 		if rec.Registered {            // kept on GitHub, but its credentials here are deleted
-			rec.Registered, replace = false, true
+			rec.Registered, rec.Replace = false, true
 		}
 	}
 	if _, err := peers(rec); err != nil { // a shared user's needs must be known before anything changes
 		return nil, err
 	}
-	rec.replace = replace
+	rec.Replace = rec.Replace || replace
+	useProxy(&rec.Request)
 	if rec.Registered {
 		if err := guardJob(h, rec, false, "finishing setup reinstalls its service"); err != nil {
 			return nil, err
@@ -177,10 +178,15 @@ func guardJob(h Host, rec *Record, force bool, why string) error {
 	case err != nil:
 		return fmt.Errorf("could not tell whether %s is running a job (%v); %s, which would cancel a running job. Retry, or force it", rec.Request.Name, err, why)
 	case busy:
-		return fmt.Errorf("%s is running a job and %s, which would cancel it; wait for the job to finish, or force it", rec.Request.Name, why)
+		return jobRunning(fmt.Sprintf("%s is running a job and %s, which would cancel it; wait for the job to finish, or force it", rec.Request.Name, why))
 	}
 	return nil
 }
+
+type jobRunning string
+
+func (e jobRunning) Error() string { return string(e) }
+func (jobRunning) Unwrap() error   { return errJobRunning }
 
 func sameRequest(a, b Request) bool {
 	a.Replace, b.Replace = false, false // a choice for one attempt, not a setting
@@ -269,17 +275,23 @@ func installStep(ctx context.Context, h Host, rec *Record, step, token string) (
 		if token == "" {
 			return "", errors.New("a registration token is needed to finish; get a fresh one from GitHub and retry")
 		}
+		if err := writeEnv(rec, acct); err != nil { // before config.sh, which may need the proxy
+			return "", fmt.Errorf("set the runner's variables: %w", err)
+		}
 		args := configArgs(req)
-		if rec.replace {
+		if rec.Replace {
 			args = append(args, "--replace")
 		}
 		out, err := h.RunAs(ctx, acct, InstallDir(req.Name), []string{"ACTIONS_RUNNER_INPUT_TOKEN=" + token}, configCommand, args...)
 		if err != nil {
 			return "", fmt.Errorf("GitHub registration failed: %s", tail(Redact(out, token), 6))
 		}
-		rec.Registered = true
+		rec.Registered, rec.Replace = true, false
 		return "Registered with " + req.Target.URL(), nil
 	case StepService:
+		if err := writeEnv(rec, acct); err != nil {
+			return "", fmt.Errorf("set the runner's variables: %w", err)
+		}
 		if err := h.InstallService(rec, acct); err != nil {
 			return "", err
 		}

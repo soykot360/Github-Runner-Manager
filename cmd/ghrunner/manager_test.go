@@ -230,7 +230,7 @@ func TestEveryCommandIsInTheManagerOrCLIOnly(t *testing.T) {
 }
 
 func TestManagerOffersForceWhenTheCommandRefusesABusyRunner(t *testing.T) {
-	m, calls, out := fakeManager(lines("y", "y"), map[string]string{"runner reconfigure": `{"current":{},"new":{}}`})
+	m, calls, out := fakeManager(lines("y", "n", "y"), map[string]string{"runner reconfigure": `{"current":{},"new":{}}`})
 	run := m.run
 	m.run = func(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) error {
 		line := strings.Join(args, " ")
@@ -246,8 +246,22 @@ func TestManagerOffersForceWhenTheCommandRefusesABusyRunner(t *testing.T) {
 	if last := (*calls)[len(*calls)-1].args; last != "runner reconfigure r1 --labels x --force" {
 		t.Fatalf("ran %q\n%s", last, out)
 	}
+	// Waiting is offered first.
+	m, calls, _ = fakeManager(lines("y", "y"), nil)
+	m.run = func(_ context.Context, args []string, _ io.Reader, stdout io.Writer) error {
+		line := strings.Join(args, " ")
+		*calls = append(*calls, call{line, ""})
+		if strings.Contains(line, "--dry-run") || strings.Contains(line, "--wait") {
+			_, err := io.WriteString(stdout, `{"current":{},"new":{}}`)
+			return err
+		}
+		return errors.New("busy; force it")
+	}
+	if err := m.apply("runner reconfigure", []string{"r1"}, change{canSkip: true}); err != nil || (*calls)[len(*calls)-1].args != "runner reconfigure r1 --wait" {
+		t.Fatalf("waiting: %v, ran %v", err, *calls)
+	}
 	// Declining leaves the refusal in place.
-	m, _, _ = fakeManager(lines("y", "n"), nil)
+	m, _, _ = fakeManager(lines("y", "n", "n"), nil)
 	m.run = func(_ context.Context, args []string, _ io.Reader, stdout io.Writer) error {
 		if strings.Contains(strings.Join(args, " "), "--dry-run") {
 			_, err := io.WriteString(stdout, `{"current":{},"new":{}}`)

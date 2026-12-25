@@ -61,6 +61,8 @@ var sharedOwner = 0
 
 func giveTo(path string, a Account) error { return os.Chown(path, a.UID, a.GID) }
 
+func giveFile(f *os.File, a Account) error { return f.Chown(a.UID, a.GID) }
+
 // handedOver reports whether a staged tree already belongs to the runner user.
 func handedOver(info fs.FileInfo, _ Account) bool { return ownerOf(info) != 0 }
 

@@ -1056,10 +1056,10 @@ WorkingDirectory=%s
 KillMode=process
 KillSignal=SIGTERM
 TimeoutStopSec=5min
-%s%s
+%s%s%s
 [Install]
 WantedBy=multi-user.target
-`, r.Request.Name, deps, script, a.Name, dir, env, strings.Join(append(props, ""), "\n"))
+`, r.Request.Name, deps, script, a.Name, dir, env, limitLines(&r.Request), strings.Join(append(props, ""), "\n"))
 	name := ServiceName(r.Request.Name)
 	if err := os.WriteFile(unitPath(name), []byte(unit), 0o644); err != nil {
 		return err
@@ -1075,6 +1075,19 @@ WantedBy=multi-user.target
 	}
 	_, err = command(ctx, "/usr/bin/systemctl", "start", name)
 	return err
+}
+
+// limitLines are the unit's processor and memory limits. A job over the memory
+// limit is ended without taking the runner down with it.
+func limitLines(r *Request) string {
+	lines := ""
+	if r.CPUPercent != 0 {
+		lines += fmt.Sprintf("CPUQuota=%d%%\n", r.CPUPercent)
+	}
+	if r.MemoryMB != 0 {
+		lines += fmt.Sprintf("MemoryMax=%dM\nOOMPolicy=continue\n", r.MemoryMB)
+	}
+	return lines
 }
 
 func (linuxHost) RemoveService(name string) error {

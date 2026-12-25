@@ -66,7 +66,7 @@ the app runs as administrator.
    - **User and work folder**: the profile and who runs the jobs. A new
      dedicated user with the Restricted profile always gets the default work
      folder.
-   - **Folders, Docker and network**: read or read/write access to folders,
+   - **Folders, Docker, network and limits**: read or read/write access to folders,
      Docker, and the outbound limit.
 
    ![Add runner options: profile, runner user and work folder](images/add-runner-user.png)

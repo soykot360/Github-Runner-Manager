@@ -29,6 +29,7 @@ var pipeName = regexp.MustCompile(`^\\\\\.\\pipe\\ghrunner-helper-[0-9a-f]{32}$`
 // that only this account and elevated administrators can open, and only
 // after checking that the other end is the very process UAC started.
 func Call(ctx context.Context, req HelperRequest, progress Progress) (HelperResult, error) {
+	req.Wait = req.Wait || Waits(ctx)
 	req.Version = helperProtocol
 	if privileged() {
 		return Dispatch(ctx, NativeHost(), req, currentOwner(), progress), nil

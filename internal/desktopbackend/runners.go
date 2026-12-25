@@ -161,7 +161,11 @@ func withGitHubState(ctx context.Context, items []runners.Status, accountID stri
 }
 
 func (c *Console) ControlRunner(ctx context.Context, name, action string, force bool) error {
-	return runners.ControlRunner(ctx, name, action, force)
+	err := runners.ControlRunner(ctx, name, action, force)
+	if err == nil {
+		c.expectStopped(action, name)
+	}
+	return err
 }
 
 // RepairRunner reapplies setup; force goes ahead while a job may be running.

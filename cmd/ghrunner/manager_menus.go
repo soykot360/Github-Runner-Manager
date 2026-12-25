@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,6 +195,8 @@ func (m *manager) runnerMenu(name string) error {
 		if r.Registered {
 			items = append(items, entry("Repair", "reinstall the service, reapply user, folders and access", "", func() error {
 				return m.apply("runner repair", []string{name}, change{canSkip: true})
+			}), entry("Register again", "when GitHub no longer has this runner", map[bool]string{true: onGitHub}[old], func() error {
+				return m.apply("runner register", []string{name}, m.withTokens(req, true, false, change{canSkip: true, ask: "Register " + name + " again?"}))
 			}))
 		} else {
 			why := ""
@@ -201,6 +206,9 @@ func (m *manager) runnerMenu(name string) error {
 			items = append(items, entry("Finish setup", "continue from the failed step with the same settings", why, func() error { return m.resume(req) }))
 		}
 		items = append(items,
+			entry("Clean work folder", "delete what jobs left there to free disk space", "", func() error {
+				return m.apply("runner clean", []string{name}, change{canSkip: true, ask: "Delete these files?"})
+			}),
 			entry("Logs", "service and runner diagnostics, secrets removed", "", func() error { return m.show("runner logs", name) }),
 			entry("Recent jobs", "", firstNonEmpty(onGitHub, notRepo), func() error { return m.show("runner jobs", req.Target.Name, name) }),
 			entry("Edit labels", "custom labels on GitHub", onGitHub, func() error {
@@ -220,7 +228,7 @@ func (m *manager) runnerMenu(name string) error {
 			entry("Roll back version", "to "+firstNonEmpty(r.PreviousVersion, "the version the last update replaced"), map[bool]string{true: "no earlier version is kept"}[r.PreviousVersion == ""], func() error {
 				return m.apply("runner rollback", []string{name}, change{canSkip: true})
 			}),
-			entry("Reconfigure", "labels, group, boot, Docker, outbound, extra folders", "", func() error { return m.reconfigure(req) }),
+			entry("Reconfigure", "labels, group, boot, Docker, outbound, folders, variables, limits", "", func() error { return m.reconfigure(req) }),
 			entry("Clone", "new runner with these settings", "", func() error { return m.clone(req) }),
 			entry("Rename", "here and on GitHub; it registers again", map[bool]string{true: onGitHub}[old], func() error {
 				to, err := m.required("New name", "")
@@ -358,7 +366,8 @@ func (m *manager) remove(s runners.Status) error {
 // request collects add settings; flags turns them into runner add flags.
 type request struct {
 	url, name, labels, group, user, existing, profile, workspace, docker, outbound string
-	reads, writes                                                                  []string
+	reads, writes, env                                                             []string
+	cpus, memory                                                                   int // percent and MB
 	jit, ephemeral, noUpdate, noBoot, token                                        bool
 }
 
@@ -377,6 +386,15 @@ func (q request) flags() []string {
 	add("--profile", q.profile)
 	add("--workspace", q.workspace)
 	add("--outbound", q.outbound)
+	for _, v := range q.env {
+		f = append(f, "--env", v)
+	}
+	if q.cpus != 0 {
+		f = append(f, "--cpus", cpuText(q.cpus))
+	}
+	if q.memory != 0 {
+		f = append(f, "--memory", strconv.Itoa(q.memory))
+	}
 	for _, p := range q.reads {
 		f = append(f, "--read", p)
 	}
@@ -395,9 +413,21 @@ func (q request) flags() []string {
 	return f
 }
 
+func cpuText(percent int) string {
+	return strconv.FormatFloat(float64(percent)/100, 'f', -1, 64)
+}
+
+func envPairs(env map[string]string) []string {
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
 func fromRequest(r runners.Request) request {
 	q := request{url: r.Target.URL(), name: r.Name, labels: strings.Join(r.Labels, ","), group: r.Group, profile: r.Profile,
-		workspace: r.Workspace, outbound: r.Outbound, jit: r.JIT, ephemeral: r.Ephemeral, noUpdate: r.DisableUpdate, noBoot: !r.StartAtBoot}
+		workspace: r.Workspace, outbound: r.Outbound, jit: r.JIT, ephemeral: r.Ephemeral, noUpdate: r.DisableUpdate, noBoot: !r.StartAtBoot, env: envPairs(r.Env), cpus: r.CPUPercent, memory: r.MemoryMB}
 	if r.CreateUser {
 		q.user = r.User
 	} else {
@@ -746,6 +776,41 @@ func (m *manager) reconfigure(r runners.Request) error {
 		}
 		if !any {
 			args = append(args, "--no-folders")
+		}
+	}
+	fmt.Fprintf(m.out, "Variables for jobs now: %s\n", firstNonEmpty(strings.Join(envPairs(r.Env), "; "), "none"))
+	if edit, err = m.yesNo("Replace the variables?", false); err != nil {
+		return err
+	}
+	if edit {
+		var pairs []string
+		for {
+			pair, err := m.ask("NAME=VALUE, such as HTTPS_PROXY=http://proxy:3128 (empty: done)", "")
+			if err != nil {
+				return err
+			}
+			if pair == "" {
+				break
+			}
+			pairs = append(pairs, "--env", pair)
+		}
+		if len(pairs) == 0 {
+			pairs = []string{"--no-env"}
+		}
+		args = append(args, pairs...)
+	}
+	if runtime.GOOS == "linux" {
+		for _, limit := range []struct{ question, flag, current string }{
+			{"Most processors, such as 1.5 (0: no limit)", "--cpus", cpuText(r.CPUPercent)},
+			{"Most memory in MB (0: no limit)", "--memory", strconv.Itoa(r.MemoryMB)},
+		} {
+			value, err := m.ask(limit.question, limit.current)
+			if err != nil {
+				return err
+			}
+			if value != limit.current {
+				args = append(args, limit.flag, value)
+			}
 		}
 	}
 	if len(args) == 1 {
