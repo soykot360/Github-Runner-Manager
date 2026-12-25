@@ -3,7 +3,7 @@
 use crate::app::{Ask, Asker};
 #[cfg(not(target_os = "macos"))]
 use ghrunner_core::platform::VERSION;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::runtime::Runtime;
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -17,7 +17,7 @@ fn again(message: &str) -> Ask {
 fn message() -> String {
     let args: Vec<_> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     let folder = std::env::current_dir().map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
-    json!({ "args": args, "workingDir": folder, "additionalData": { "version": VERSION } }).to_string()
+    serde_json::json!({ "args": args, "workingDir": folder, "additionalData": { "version": VERSION } }).to_string()
 }
 
 /// Whether another one runs and took over. Without a session bus there is no telling, and this one runs.
@@ -129,7 +129,7 @@ mod windows {
             && !data.lpData.is_null()
         {
             let bytes = unsafe { std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize) };
-            let text: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
+            let text: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).take_while(|unit| *unit != 0).collect();
             if let Some(asker) = ASKER.get() {
                 let _ = asker.send_event(again(&String::from_utf16_lossy(&text)));
             }

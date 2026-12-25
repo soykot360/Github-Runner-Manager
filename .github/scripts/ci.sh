@@ -242,7 +242,7 @@ security() {
 # Lints the Windows and macOS code on Linux: mistakes show long before the jobs on those systems end. Lints need no
 # machine code, so the C libraries are "compiled" to empty files. Building, testing and signing need the real systems.
 cross() {
-    local tools target name
+    local tools target name failed=0
     apt_install --no-install-recommends ca-certificates curl gcc libc6-dev clang perl make xz-utils
     toolchain x86_64-pc-windows-gnu aarch64-apple-darwin
     tools=$(mktemp -d)
@@ -260,8 +260,9 @@ EOF
     for target in x86_64-pc-windows-gnu aarch64-apple-darwin; do
         name=${target//-/_}
         export "CC_$name=$tools/cc" "CXX_$name=$tools/cc" "AR_$name=ar" "RANLIB_$name=true"
-        cargo clippy --workspace --exclude ghrunner-ui --all-targets --locked --target "$target" -- -D warnings
+        cargo clippy --workspace --exclude ghrunner-ui --all-targets --locked --target "$target" -- -D warnings || failed=1
     done
+    return "$failed" # after both, to show the mistakes of both
 }
 
 # Screenshots and, after a failure, the report go to stdout as a tar archive: the sandbox hands files back only when all passed.

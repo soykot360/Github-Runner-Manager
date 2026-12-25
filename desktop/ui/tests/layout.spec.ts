@@ -318,3 +318,28 @@ test('Back and Forward move between views', async ({ app: page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible();
 });
+
+test('the way to connect an account from Runners asks once, not on every later visit', async ({ page }) => {
+  await mockBackend(page, { Accounts: () => [], CLISessions: () => [], LocalRunners: () => [] });
+  await page.goto('/');
+  await page.getByRole('main').getByRole('button', { name: 'Connect GitHub account' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect GitHub account' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await openView(page, 'Runners');
+  await openView(page, 'Accounts');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('a control reached with the keyboard is scrolled into view in a long dialog', async ({ page }) => {
+  await page.setViewportSize(viewports.minimum);
+  await mockBackend(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const content = dialog.locator('.cds--modal-content');
+  const last = content.locator('input:not([type=hidden]), button, select, summary').last();
+  await last.evaluate((element) => (element as HTMLElement).focus({ preventScroll: true }));
+  await expect(last).toBeInViewport({ ratio: 1 });
+});

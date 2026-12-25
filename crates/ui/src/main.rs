@@ -145,6 +145,7 @@ fn App() -> Html {
     };
     let show = move |next: &'static str| {
         add_runner.quiet(None);
+        connect_request.quiet(0); // else every later visit would ask again
         navigate(next, String::new());
     };
     let open_updates = move || {
@@ -157,6 +158,7 @@ fn App() -> Html {
         let asked = EventListener::new(&window(), "application:update-check", move |_| open_updates());
         let moved = EventListener::new(&window(), "popstate", move |_| {
             add_runner.quiet(None);
+            connect_request.quiet(0);
             view.quiet(view_from(&hash()));
             runner.set(runner_from_hash());
         });
@@ -228,8 +230,8 @@ fn App() -> Html {
         if twice { format!("{} · {}", account.label(), account.id.chars().take(8).collect::<String>()) } else { account.label() }
     };
     let connect = move || {
-        connect_request.quiet(connect_request.get() + 1);
-        show("accounts");
+        connect_request.quiet(1);
+        navigate("accounts", String::new());
     };
     let show_add = move |token: bool| {
         add_runner.quiet(Some(token));

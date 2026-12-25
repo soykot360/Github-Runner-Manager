@@ -1,6 +1,6 @@
 //! Starting the app when the person signs in. The entries look the same as in earlier versions, so one made by those
 //! is still found.
-use crate::{BACKGROUND, NAME};
+use crate::BACKGROUND;
 use anyhow::{Context, Result};
 #[cfg(not(windows))]
 use std::io::Write;
@@ -101,7 +101,7 @@ mod entry {
         if program.chars().any(|c| special(c) || c == ' ' || c == '\t') {
             quoted = format!("\"{quoted}\"");
         }
-        Ok(format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec={quoted} {BACKGROUND}\nX-GNOME-Autostart-enabled=true\nHidden=false\nNoDisplay=false\nTerminal=false\n"))
+        Ok(format!("[Desktop Entry]\nType=Application\nName={}\nExec={quoted} {BACKGROUND}\nX-GNOME-Autostart-enabled=true\nHidden=false\nNoDisplay=false\nTerminal=false\n", crate::NAME))
     }
 
     /// The program that an entry starts.

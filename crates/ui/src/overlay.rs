@@ -297,8 +297,8 @@ pub fn Dialog(props: &DialogProps) -> Html {
             <Button kind={if props.danger { "danger" } else { "primary" }} disabled={props.disabled} onclick={submit}>{ props.primary.clone() }</Button>
         </div>
     };
-    // Focus that moves below or above what is visible scrolls there.
-    let onfocus = {
+    // Focus that moves below or above what is visible scrolls there. Unlike focus, focusin reaches the parents.
+    let onfocusin = {
         let content = content.clone();
         move |event: FocusEvent| {
             let Some(target) = event.target().and_then(|target| target.dyn_into::<Element>().ok()) else { return };
@@ -324,7 +324,7 @@ pub fn Dialog(props: &DialogProps) -> Html {
                         if passive { { shut }{ header } } else { { header }{ shut } }
                     </div>
                     <div ref={content} id={format!("cds--modal-body--{id}")} tabindex={scrolls.then_some("0")} role={scrolls.then_some("region")} aria-label={(scrolls && !named).then(|| name.clone())}
-                        aria-labelledby={(scrolls && named).then_some(label_id)} {onfocus}
+                        aria-labelledby={(scrolls && named).then_some(label_id)} {onfocusin}
                         class={classes!("cds--layer-two", "cds--modal-content", scrolls.then_some("cds--modal-scroll-content"), short.get().then_some("cds--modal-scroll-content--no-fade"))}>
                         // A passive dialog would otherwise focus the Close button, whose tooltip swallows the first Escape.
                         if passive { <div class="dialog-body" tabindex="-1" data-modal-primary-focus="true">{ props.children.clone() }</div> } else { { props.children.clone() } }
