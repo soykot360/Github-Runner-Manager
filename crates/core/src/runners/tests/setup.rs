@@ -304,6 +304,27 @@ fn a_running_job_is_protected() {
 }
 
 #[test]
+fn start_at_boot_stays_as_it_was_last_set() {
+    let (host, _) = installed("build");
+    let boot = || (host.state().service.start_at_boot, load_record("build").unwrap().request.start_at_boot);
+    let again = || drop(repair(&go(), &host, "build", 0, false, &quiet).unwrap());
+    control(&host, "build", "disable", false, 0).unwrap();
+    again();
+    assert_eq!(boot(), (false, false));
+    host.state().service.start_at_boot = true; // as earlier versions left it: turned on, but not saved
+    again();
+    assert_eq!(boot(), (true, true));
+    let mut saved = load_record("build").unwrap();
+    saved.request.start_at_boot = false;
+    saved.save().unwrap();
+    let want = Request { labels: vec!["gpu".into()], ..saved.request };
+    reconfigure(&go(), &host, &want, 0, false, &quiet).unwrap();
+    assert_eq!(boot(), (true, true), "a change of labels keeps it");
+    reconfigure(&go(), &host, &want, 0, false, &quiet).unwrap();
+    assert_eq!(boot(), (false, false));
+}
+
+#[test]
 fn update_and_rollback() {
     let (host, _) = installed("build");
     let install = install_dir("build");

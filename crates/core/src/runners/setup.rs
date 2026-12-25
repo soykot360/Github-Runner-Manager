@@ -1,5 +1,5 @@
 use super::care::{limits_supported, use_proxy, write_env};
-use super::host::{Account, Host};
+use super::host::{Account, Host, ServiceState};
 use super::native;
 use super::adopt::read_runner_folder;
 use super::paths::{dir, exists, file_name, files, gone, join, make_dir, remove_all, resolve, set_mode, unless_missing, within};
@@ -107,6 +107,7 @@ pub fn repair(cancel: &CancellationToken, host: &dyn Host, name: &str, owner: i6
     }
     guard_job(host, &record, force, "repair reinstalls its service")?;
     peers(&record)?;
+    record.request.start_at_boot = starts_at_boot(&record.request, &host.service_state(&service_name(name))?);
     for name in HOST_STEPS {
         let step = record.step(name);
         if step.status != SKIPPED {
@@ -875,13 +876,24 @@ pub fn control(host: &dyn Host, name: &str, action: &str, force: bool, owner: i6
     if !["start", "stop", "restart", "enable", "disable"].contains(&action) {
         bail!("action must be start, stop, restart, enable or disable");
     }
-    let record = load_record(name)?;
-    record.check_owner(owner)?;
     let _runner = lock_runner(name)?;
+    let mut record = load_record(name)?;
+    record.check_owner(owner)?;
     if action == "stop" || action == "restart" {
         guard_job(host, &record, force, &format!("{action} would stop it"))?;
     }
-    host.control_service(&service_name(name), action)
+    host.control_service(&service_name(name), action)?;
+    if ["enable", "disable"].contains(&action) && !record.request.jit {
+        record.request.start_at_boot = action == "enable"; // repair and update install the service with it
+        record.save()?;
+    }
+    Ok(())
+}
+
+/// Whether a service installed again starts at boot. Earlier versions did not
+/// save it when that was turned on later.
+pub(super) fn starts_at_boot(request: &Request, service: &ServiceState) -> bool {
+    request.start_at_boot || (service.start_at_boot && !request.jit)
 }
 
 /// Recent service and runner diagnostic lines, without secrets.

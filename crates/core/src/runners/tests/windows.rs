@@ -12,7 +12,9 @@ use tokio::net::windows::named_pipe::ClientOptions;
 
 /// Whether this is a disposable machine the tests may change.
 fn disposable() -> bool {
-    std::env::var("GHRM_WINDOWS_HOST_TEST").is_ok_and(|v| v == "1") && native::privileged()
+    let wanted = std::env::var("GHRM_WINDOWS_HOST_TEST").is_ok_and(|v| v == "1");
+    assert!(!wanted || native::privileged(), "GHRM_WINDOWS_HOST_TEST needs administrator rights");
+    wanted
 }
 
 #[test]

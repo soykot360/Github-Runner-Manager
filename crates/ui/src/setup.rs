@@ -481,7 +481,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
             <>
                 <p>{ "This is what setup will do. The recommended settings are filled in; change them only if your jobs need it." }</p>
                 <div class="toolbar" role="group" aria-label="Options">
-                    { for OPTIONS.iter().map(|option| html! { <Button key={option.title()} size="sm" kind="tertiary" disabled={busy} onclick={move |_| { error.quiet(String::new()); page.set(*option); }}>{ format!("{}…", option.title()) }</Button> }) }
+                    { for OPTIONS.iter().map(|option| html! { <Button key={option.title()} size="sm" kind="tertiary" disabled={busy} onclick={move |_| { error.quiet(String::new()); page.set(*option); }}>{ option.title() }{ "…" }</Button> }) }
                     if plan.is_none() && !busy { <Button size="sm" onclick={move |_| again()}>{ "Check again" }</Button> }
                 </div>
                 if let Some(plan) = plan {

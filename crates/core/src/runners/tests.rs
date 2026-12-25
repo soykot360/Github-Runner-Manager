@@ -203,8 +203,8 @@ impl Host for Fake {
         }
         Ok(String::new())
     }
-    fn install_service(&self, _: &Record, _: &Account) -> Result<()> {
-        self.state().service = ServiceState { installed: true, running: true, ..ServiceState::default() };
+    fn install_service(&self, record: &Record, _: &Account) -> Result<()> {
+        self.state().service = ServiceState { installed: true, running: true, start_at_boot: record.request.start_at_boot, ..ServiceState::default() };
         Ok(())
     }
     fn remove_service(&self, _: &str) -> Result<()> {
@@ -212,7 +212,11 @@ impl Host for Fake {
         Ok(())
     }
     fn control_service(&self, _: &str, action: &str) -> Result<()> {
-        self.state().service.running = action == "start" || action == "restart";
+        let service = &mut self.state().service;
+        match action {
+            "enable" | "disable" => service.start_at_boot = action == "enable",
+            _ => service.running = action != "stop",
+        }
         Ok(())
     }
     fn service_state(&self, _: &str) -> Result<ServiceState> {

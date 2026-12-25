@@ -3,7 +3,7 @@ use super::host::{Account, Host};
 use super::paths::{dir, file_name, files, gone, join, make_dir, remove_all};
 use super::record::*;
 use super::request::{Request, ReviewItem, base, default_user, first_set, install_dir, service_name};
-use super::setup::{HOST_STEPS, apply_all, guard_job, release_grants, remove_docker};
+use super::setup::{HOST_STEPS, apply_all, guard_job, release_grants, remove_docker, starts_at_boot};
 use super::{Progress, native, note, share};
 use crate::errors::join as join_errors;
 use crate::runnerpkg::{self, VERSION};
@@ -71,7 +71,7 @@ const NO_EARLIER_VERSION: &str = "there is no earlier runner version to go back 
 /// Locks a runner that finished setup and has no job running.
 pub(super) fn start(host: &dyn Host, name: &str, owner: i64, force: bool, why: &str) -> Result<(Record, Account, Lock)> {
     let lock = lock_runner(name)?;
-    let record = load_record(name)?;
+    let mut record = load_record(name)?;
     record.check_owner(owner)?;
     if !record.managed() || !record.installed {
         bail!("finish setting up this runner first");
@@ -79,6 +79,7 @@ pub(super) fn start(host: &dyn Host, name: &str, owner: i64, force: bool, why: &
     let user = &record.request.user;
     let account = host.lookup_user(user)?.with_context(|| format!("user {user} no longer exists"))?;
     guard_job(host, &record, force, why)?;
+    record.request.start_at_boot = starts_at_boot(&record.request, &host.service_state(&service_name(name))?);
     Ok((record, account, lock))
 }
 
@@ -270,7 +271,11 @@ pub(super) fn in_place(want: &Request, have: &Request) -> Result<()> {
 /// this keeps the journal in step.
 pub fn reconfigure(cancel: &CancellationToken, host: &dyn Host, want: &Request, owner: i64, force: bool, progress: Progress) -> Result<Record> {
     join_errors([want.validate(), limits_supported(host.os(), want)])?;
+    let saved = load_record(&want.name)?.request.start_at_boot;
     let (mut record, account, _lock) = start(host, &want.name, owner, force, "reconfiguring restarts its service")?;
+    // Left as it was saved, it stays as the service has it.
+    let start_at_boot = if want.start_at_boot == saved { record.request.start_at_boot } else { want.start_at_boot };
+    let want = &Request { start_at_boot, ..want.clone() };
     let _host = lock_host(cancel)?;
     in_place(want, &record.request)?;
     let result = reconfigure_record(cancel, host, &mut record, &account, want, progress);
@@ -298,6 +303,10 @@ fn reconfigure_record(cancel: &CancellationToken, host: &dyn Host, record: &mut 
             Ok(outcome) => note(progress, DOCKER, outcome.detail()),
             Err(e) => return join_errors([Err(e.context("removing Docker access")), record.save()]),
         }
+    }
+    let service = service_name(&want.name);
+    if old.start_at_boot && !want.start_at_boot && host.service_state(&service)?.installed {
+        host.control_service(&service, "disable")?; // first, so a repair after a failure below does not turn it on again
     }
     record.request = want.clone();
     for step in HOST_STEPS {

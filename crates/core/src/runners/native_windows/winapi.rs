@@ -439,11 +439,13 @@ pub fn logon_sid(token: &OwnedHandle) -> Result<String> {
 }
 
 pub fn elevated() -> bool {
-    // SAFETY: the pseudo handle of this process is always valid, and Windows
-    // wrote a TOKEN_ELEVATION.
+    let (mut info, mut size) = (TOKEN_ELEVATION { TokenIsElevated: 0 }, 0);
+    // Windows refuses this class with a buffer of any other size.
+    let exact = size_of::<TOKEN_ELEVATION>() as u32;
+    // SAFETY: the pseudo handle of this process is always valid, and the size matches the buffer.
     unsafe {
-        let info = open_token(GetCurrentProcess(), TOKEN_QUERY).and_then(|t| token_info(&t, TokenElevation));
-        info.is_ok_and(|i| (*i.as_ptr().cast::<TOKEN_ELEVATION>()).TokenIsElevated != 0)
+        let read = open_token(GetCurrentProcess(), TOKEN_QUERY).and_then(|t| check(GetTokenInformation(t.as_raw_handle(), TokenElevation, (&raw mut info).cast(), exact, &mut size)));
+        read.is_ok() && info.TokenIsElevated != 0
     }
 }
 

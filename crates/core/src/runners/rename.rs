@@ -11,7 +11,7 @@ use super::process::tail;
 use super::record::*;
 use super::request::{Request, ReviewItem, default_workspace, first_set, install_dir, service_name};
 use super::service::{account_token, find_remote, job_state, plan_removal, recorded};
-use super::setup::{RemoveOptions, apply_all, guard_job, redact};
+use super::setup::{RemoveOptions, apply_all, guard_job, redact, starts_at_boot};
 use super::shared::peers;
 use super::toolchains::{load_tool_state, save_state};
 use super::{Progress, native, note};
@@ -178,6 +178,8 @@ pub fn rename(
     guard_job(host, &record, force, "renaming registers it again")?;
     let service = service_name(name);
     let before = host.service_state(&service)?;
+    record.request.start_at_boot = starts_at_boot(&record.request, &before);
+    let want = Request { start_at_boot: record.request.start_at_boot, ..want.clone() };
     let stopped = before.installed && !before.running; // also a JIT runner, which starts for each job
     let reinstall = |record: &Record| if before.installed { host.install_service(record, &account) } else { Ok(()) };
 
