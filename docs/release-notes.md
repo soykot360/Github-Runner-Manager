@@ -8,7 +8,8 @@ back a runner GitHub deleted, and hear about problems while the window is closed
 - **Wait for the job.** Restart, update, repair and other changes can start when the
   running job finishes; you approve them now. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - **Notifications.** The app tells you when a runner stops or disk space runs low, also
-  with its window closed, and can start when you sign in. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+  with its window closed, and can start when you sign in. Not tested on Windows ARM64,
+  where the test machine shows no notifications. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - **Register again.** A runner GitHub deleted comes back with its files, user and
   settings. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - **Clean work folder.** Free the disk space jobs left behind. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)

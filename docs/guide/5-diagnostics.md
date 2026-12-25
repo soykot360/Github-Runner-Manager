@@ -44,7 +44,8 @@ problem, and it notifies you once when a runner stops, when disk space or memory
 runs low, or when a runner has another problem. Stopping a runner in the app
 yourself doesn't count. Under **Health and backup → Health → While the window is
 closed** you can turn notifications off and choose **Start the app when I sign in**.
-On macOS its window then opens too. Other computers are not checked: use `monitor` there.
+On macOS its window then opens too. Choosing a notification opens the window, except on
+Windows: use the icon there. Other computers are not checked: use `monitor` there.
 
 ## Watch it automatically
 

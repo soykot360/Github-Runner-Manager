@@ -581,7 +581,8 @@ test('a removal that fails can be forced and says what it left behind', async ({
   await expect(dialog.getByText('remove: folder access: setfacl failed')).toBeVisible();
   await axe(page, 'failed removal');
   await dialog.getByRole('button', { name: 'Force removal' }).click();
-  await expect(dialog).toBeFocused(); // the pressed button is gone
+  // The pressed button is gone. toBeFocused also needs the browser window focused, which WebKit lost once in CI after axe closed its own page.
+  await expect.poll(() => dialog.evaluate((element) => element === document.activeElement)).toBe(true);
   await expect(dialog.getByText('Left behind')).toBeVisible();
   await expect(dialog.getByText('folder access: setfacl failed')).toBeVisible();
   await dialog.getByRole('button', { name: 'Done' }).click();
