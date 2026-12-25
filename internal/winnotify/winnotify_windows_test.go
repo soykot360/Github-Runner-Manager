@@ -1,6 +1,7 @@
 package winnotify
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"unsafe"
@@ -24,10 +25,37 @@ func TestFields(t *testing.T) {
 }
 
 func TestShow(t *testing.T) {
-	if window, _, _ := user32.NewProc("GetShellWindow").Call(); window == 0 {
-		t.Skip("no Windows shell is running")
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// What this computer's shell accepts at all: a CI machine may have no working notification area.
+	class, _ := windows.UTF16PtrFromString("STATIC")
+	accepts := func(parent, flags uintptr) bool {
+		window, _, err := createWindow.Call(0, uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, parent, 0, 0, 0)
+		if window == 0 {
+			t.Fatal(err)
+		}
+		defer destroyWindow.Call(window)
+		data := iconData{window: window, id: 1, flags: uint32(flags)}
+		data.size = uint32(unsafe.Sizeof(data))
+		data.icon, _, _ = loadIcon.Call(0, idiApplication)
+		fill(data.title[:], "test")
+		fill(data.info[:], "test")
+		ok, _, err := shellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
+		t.Logf("parent %x, flags %x: accepted %d (%v)", parent, flags, ok, err)
+		if ok != 0 {
+			shellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&data)))
+		}
+		return ok != 0
 	}
-	if err := Show("build-01", "The runner service is stopped"); err != nil {
+	plain := accepts(0, nifIcon)
+	accepts(hwndMessage, nifIcon)
+	accepts(0, nifIcon|nifInfo)
+	accepts(hwndMessage, nifIcon|nifInfo)
+	err := Show("build-01", "The runner service is stopped")
+	if err != nil && !plain {
+		t.Skip("the shell here takes no icon at all: ", err)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }
