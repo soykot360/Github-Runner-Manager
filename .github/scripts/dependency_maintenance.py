@@ -20,7 +20,9 @@ WEB_FLOW_ID = 19864447
 MERGEABLE = {"clean", "blocked"}
 REQUIRED_WORKFLOWS = ("ci.yml", "codeql.yml")
 DISPATCH_WORKFLOWS = ("ci.yml", "codeql.yml", "privacy.yml")
+# The workflows and the script their jobs run
 WORKFLOW_FILES = {
+    ".github/scripts/ci.sh",
     ".github/workflows/ci.yml",
     ".github/workflows/codeql.yml",
     ".github/workflows/dependency-maintenance.yml",
@@ -68,12 +70,13 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 USE = re.compile(rf"^(\s*(?:- )?uses:\s+)(\S+)@([0-9a-f]{{40}}) # (v{VERSION})$")
 GO_RUN_TOOL = re.compile(rf"^(.*?\bgo run )([\w./-]+)@(v{VERSION})(\b.*)$")
 NODE_ENV = re.compile(rf"^(\s*(?:NODE_VERSION|node-version):\s*')({VERSION})(')$")
-PLAYWRIGHT_IMAGE = re.compile(r"^(\s*image:\s*mcr\.microsoft\.com/playwright@sha256:)([0-9a-f]{64})$")
+PLAYWRIGHT_IMAGE = re.compile(r"^(PLAYWRIGHT_IMAGE=mcr\.microsoft\.com/playwright@sha256:)([0-9a-f]{64})$")
 PLAYWRIGHT_SCRIPT = re.compile(
     r'^(docker run --rm --ipc=host -v "\$PWD":/work -v /work/node_modules -w /work '
     r'-e PLAYWRIGHT_VISUAL=1 mcr\.microsoft\.com/playwright@sha256:)([0-9a-f]{64})( sh -c .+ sh)$'
 )
-FEDORA_IMAGE = re.compile(r"^(\s*(?:image:\s*|FROM\s+)fedora:45@sha256:)([0-9a-f]{64})$")
+BASE_IMAGES = (("ubuntu", "26.04"), ("ubuntu", "24.04"), ("fedora", "45"))
+BASE_IMAGE = re.compile(r"^(\w+_IMAGE=(ubuntu|fedora):([\d.]+)@sha256:)([0-9a-f]{64})$")
 COSIGN_DL = re.compile(
     rf'^(\s*gh release download v)({VERSION})( --repo sigstore/cosign --pattern cosign-linux-amd64 --output "\$tool")$'
 )
@@ -359,10 +362,9 @@ def workflow_updates(path, original, updated, state):
         if p_old and p_new and p_old[1] == p_new[1] and p_old[2] != p_new[2]:
             state["playwright_ci_digest"] = p_new[2]
             continue
-        f_old, f_new = FEDORA_IMAGE.fullmatch(old), FEDORA_IMAGE.fullmatch(new)
-        if f_old and f_new and f_old[1] == f_new[1] and f_old[2] != f_new[2]:
-            state["fedora_digests"].add(f_new[2])
-            state["checks"].append(("fedora_image", "45", f_new[2]))
+        b_old, b_new = BASE_IMAGE.fullmatch(old), BASE_IMAGE.fullmatch(new)
+        if b_old and b_new and b_old[1] == b_new[1] and b_old[4] != b_new[4]:
+            state["checks"].append(("base_image", b_new[2], b_new[3], b_new[4]))
             continue
         g_old, g_new = GO_RUN_TOOL.fullmatch(old), GO_RUN_TOOL.fullmatch(new)
         if g_old and g_new and (g_old[1], g_old[2], g_old[4]) == (g_new[1], g_new[2], g_new[4]):
@@ -556,7 +558,6 @@ def assess(files):
         "pins": set(),
         "checks": [],
         "node_versions": set(),
-        "fedora_digests": set(),
     }
     try:
         if "go.mod" in files or "go.sum" in files:
@@ -591,8 +592,6 @@ def assess(files):
             state["checks"].append(("playwright_image", pw_npm, pw_ci))
         if len(state["node_versions"]) > 1:
             raise ValueError("workflow Node.js versions must move to a single LTS version")
-        if len(state["fedora_digests"]) > 1:
-            raise ValueError("Fedora 45 image digests must match across workflows")
     except (AttributeError, TypeError, IndexError, KeyError, json.JSONDecodeError):
         return Decision("invalid dependency data")
     except ValueError as error:
@@ -664,6 +663,12 @@ def oci_index_digest(registry_url, token=None):
     return digest.removeprefix("sha256:")
 
 
+def hub_digest(name, tag):
+    """The digest an official Docker Hub image's tag has now."""
+    tok, _ = fetch_json(f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/{name}:pull")
+    return oci_index_digest(f"https://registry-1.docker.io/v2/library/{name}/manifests/{tag}", tok["token"])
+
+
 def verify_upstream(decision):
     for action, version, sha in decision.pins:
         repo = "/".join(action.split("/")[:2])
@@ -685,12 +690,10 @@ def verify_upstream(decision):
             got = oci_index_digest(f"https://mcr.microsoft.com/v2/playwright/manifests/v{pw_ver}-noble")
             if got != digest:
                 return "Playwright container digest does not match official MCR release"
-        elif kind == "fedora_image":
-            _, tag, digest = check
-            tok, _ = fetch_json(f"https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/fedora:pull")
-            got = oci_index_digest(f"https://registry-1.docker.io/v2/library/fedora/manifests/{tag}", tok["token"])
-            if got != digest:
-                return "Fedora container digest does not match official Docker Hub index"
+        elif kind == "base_image":
+            _, name, tag, digest = check
+            if hub_digest(name, tag) != digest:
+                return f"{name}:{tag} container digest does not match official Docker Hub index"
         elif kind == "go_tool":
             _, repo, version = check
             if repo == "golang/vuln":

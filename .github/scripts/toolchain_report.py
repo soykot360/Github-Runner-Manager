@@ -50,6 +50,7 @@ def match(pattern, text):
 
 def main():
     ci = Path(".github/workflows/ci.yml").read_text()
+    tools = Path(".github/scripts/ci.sh").read_text()
     module = Path("go.mod").read_text()
     toolchain = {
         "Go": (match(r"^go (\S+)", module), lambda: next(
@@ -73,7 +74,7 @@ def main():
         ("govulncheck", "cmd/govulncheck", "golang/vuln"),
     ):
         provider = action_release if repo == "golang/vuln" else release
-        toolchain[name] = (match(re.escape(path) + r"@(\S+)", ci),
+        toolchain[name] = (match(re.escape(path) + r"@(\S+)", tools),
                            lambda repo=repo, provider=provider: provider(repo))
     for file in sorted(Path(".github/workflows").glob("*.yml")):
         for repo, sha, version in re.findall(r"uses: ([\w/.-]+)@([0-9a-f]{40}) # (v[\d.]+)", file.read_text()):

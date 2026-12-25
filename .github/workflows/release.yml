@@ -44,15 +44,20 @@ jobs:
       - name: Verify native artifacts and generate release manifest
         shell: bash
         env:
+          CI_DIND_APK: github-cli
+          CI_DIND_OUT: release-assets
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 -B .github/scripts/release.py assemble "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
+        run: exec scripts/ci-dind.sh -e GH_TOKEN python3 -B .github/scripts/release.py assemble "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
       - name: Sign and verify the release manifest with Cosign
         shell: bash
         env:
+          CI_DIND_APK: github-cli
+          CI_DIND_OUT: release-assets
           GH_TOKEN: ${{ github.token }}
         run: |
-          tool="$RUNNER_TEMP/cosign-linux-amd64"
+          # Cosign asks GitHub for the job's identity itself, so it needs the two token variables.
+          exec scripts/ci-dind.sh -e GH_TOKEN -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -euo pipefail -s <<'SCRIPT'
+          tool="$(mktemp -d)/cosign-linux-amd64"
           gh release download v3.1.7 --repo sigstore/cosign --pattern cosign-linux-amd64 --output "$tool"
           printf '51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  %s\n' "$tool" | sha256sum --check --strict
           chmod 755 "$tool"
@@ -60,6 +65,7 @@ jobs:
           "$tool" verify-blob --bundle release-assets/manifest.cosign.bundle.json \
             --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/production" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com release-assets/release-manifest.json
+          SCRIPT
       - id: sign
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -75,6 +81,9 @@ jobs:
           name: signed-release-assets
           path: release-assets/
           if-no-files-found: error
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   publish:
     needs: prepare
     runs-on: ubuntu-24.04
@@ -94,6 +103,9 @@ jobs:
       - name: Upload to an immutable GitHub Release and verify each asset
         shell: bash
         env:
+          CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 -B .github/scripts/release.py publish "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
+        run: exec scripts/ci-dind.sh -e GH_TOKEN python3 -B .github/scripts/release.py publish "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup

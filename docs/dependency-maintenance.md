@@ -16,7 +16,8 @@ workflow compares build selections against official upstream releases and
 proposes a verified single-commit `ci/toolchain-*` pull request whenever safe
 compatible updates exist for Go, Node.js LTS, Playwright and its container,
 Wails, the official GitHub Actions runner, macOS and MSYS2 SQLCipher, Go
-security and SBOM tools, Cosign, or the Fedora 45 container digest. Windows CI
+security and SBOM tools, Cosign, or the Ubuntu and Fedora container digests
+pinned in `.github/scripts/ci.sh`. Windows CI
 pins SQLCipher 4.20.0-1 on x64 and ARM64 and verifies its package checksum
 and distribution signature before installation.
 

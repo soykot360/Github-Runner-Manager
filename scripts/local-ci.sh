@@ -172,7 +172,7 @@ osv() {
     for id in $(accepted osv "$f"); do printf '[[IgnoredVulns]]\nid = "%s"\nreason = ".github/security-exceptions.json"\n' "$id" >> "$t/osv.toml"; done
     [ ! -s "$t/osv.toml" ] || conf=(--config "$t/osv.toml")
     rc=0; "$bin" scan source ${conf[@]+"${conf[@]}"} -L "$f" || rc=$?
-    case $rc in 0) ;; 128) echo "no packages in $f" ;; *) rm -rf "$t"; return 1 ;; esac
+    case $rc in 0) ;; 128) echo "no packages in $f" ;; *) [ "$rc" = 1 ] || echo "✗ OSV-Scanner failed on $f (exit $rc)" >&2; rm -rf "$t"; return 1 ;; esac
   done <<< "$any_osv"
   rm -rf "$t"
 }

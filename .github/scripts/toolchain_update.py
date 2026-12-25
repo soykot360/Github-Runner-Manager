@@ -12,6 +12,7 @@ import tarfile
 from urllib.error import HTTPError, URLError
 
 from dependency_maintenance import (
+    BASE_IMAGES,
     GO_TOOLS,
     REPO,
     SHA,
@@ -25,6 +26,7 @@ from dependency_maintenance import (
     dispatch_branch,
     fetch_bytes,
     fetch_json,
+    hub_digest,
     oci_index_digest,
     repo_api,
     verify_upstream,
@@ -87,7 +89,7 @@ def update_node_lts(root, summary):
     for wf in (".github/workflows/codeql.yml", ".github/workflows/toolchain-report.yml"):
         path = root / wf
         if path.is_file():
-            path.write_text(re.sub(rf"(node-version:\s*'){VERSION}(')", rf"\g<1>{new}\g<2>", path.read_text()))
+            path.write_text(re.sub(rf"((?:node-version|NODE_VERSION):\s*'){VERSION}(')", rf"\g<1>{new}\g<2>", path.read_text()))
     readme = root / "README.md"
     readme.write_text(readme.read_text().replace(f"Node.js {cur}", f"Node.js {new}"))
     maint = root / "docs/dependency-maintenance.md"
@@ -100,7 +102,7 @@ def update_node_lts(root, summary):
 
 def update_playwright(root, summary):
     pkg_path = root / "desktop/ui/package.json"
-    ci_path = root / ".github/workflows/ci.yml"
+    ci_path = root / ".github/scripts/ci.sh"
     pkg = json.loads(pkg_path.read_text())
     cur = pkg["devDependencies"]["@playwright/test"]
     meta, _ = fetch_json("https://registry.npmjs.org/@playwright/test/latest")
@@ -271,7 +273,7 @@ def update_sqlcipher(root, summary):
 
 
 def update_tools_and_containers(root, summary):
-    ci_path = root / ".github/workflows/ci.yml"
+    ci_path = root / ".github/scripts/ci.sh"
     ci_text = ci_path.read_text()
     for tool_path, gh_repo in sorted(GO_TOOLS.items()):
         m = re.search(re.escape(tool_path) + rf"@v({VERSION})", ci_text)
@@ -299,12 +301,13 @@ def update_tools_and_containers(root, summary):
             ))
         summary.append(f"`{gh_repo}` `v{cur}` -> `v{new}`")
 
-    tok, _ = fetch_json("https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/fedora:pull")
-    fedora_digest = oci_index_digest("https://registry-1.docker.io/v2/library/fedora/manifests/45", tok["token"])
-    cur_fedora = re.search(r"fedora:45@sha256:([0-9a-f]{64})", ci_text)[1]
-    if fedora_digest != cur_fedora:
-        ci_text = ci_text.replace(f"fedora:45@sha256:{cur_fedora}", f"fedora:45@sha256:{fedora_digest}")
-        summary.append(f"`fedora:45` container digest `{cur_fedora[:12]}…` -> `{fedora_digest[:12]}…`")
+    for name, tag in BASE_IMAGES:
+        image = f"{name}:{tag}"
+        new = hub_digest(name, tag)
+        cur = re.search(re.escape(image) + r"@sha256:([0-9a-f]{64})", ci_text)[1]
+        if new != cur:
+            ci_text = ci_text.replace(f"{image}@sha256:{cur}", f"{image}@sha256:{new}")
+            summary.append(f"`{image}` container digest `{cur[:12]}…` -> `{new[:12]}…`")
     ci_path.write_text(ci_text)
 
     rel_path = root / ".github/workflows/release.yml"
@@ -346,6 +349,7 @@ def collect_changes(root, originals):
 
 def tracked_originals(root):
     candidates = (
+        ".github/scripts/ci.sh",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
         ".github/workflows/release.yml",
