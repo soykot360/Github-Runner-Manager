@@ -102,6 +102,7 @@ pub struct Tree {
 impl Tree {
     /// Creates dest, which must not exist.
     pub fn create(dest: &Path, dir_mode: u32) -> Result<Tree> {
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, dir_mode);

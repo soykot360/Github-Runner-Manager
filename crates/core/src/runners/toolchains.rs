@@ -6,7 +6,7 @@ use super::{Progress, native, note};
 use crate::errors::join as join_errors;
 use crate::toolchain::{Artifact, Platform, Tool, compare, extract, valid_spec};
 use crate::{json, platform};
-use super::paths::{exists, gone, join, make_dir, remove_all, set_mode};
+use super::paths::{exists, join, make_dir, remove_all, set_mode};
 use anyhow::{Context, Result, anyhow, bail};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -262,7 +262,7 @@ impl Run<'_> {
         #[cfg(unix)]
         let python = {
             let bin = join(tree, "bin");
-            if gone(&join(&bin, "python")) {
+            if super::paths::gone(&join(&bin, "python")) {
                 fs_err::os::unix::fs::symlink("python3", join(&bin, "python"))?;
             }
             join(&bin, "python3")

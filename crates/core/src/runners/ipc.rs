@@ -247,7 +247,12 @@ pub(super) async fn serve_connection(cancel: &CancellationToken, connection: imp
         let _ = send(&mut writer, &Message { step: Some(step), result: None }).await;
     }
     send(&mut writer, &Message { step: None, result: Some(result) }).await?;
-    Ok(writer.shutdown().await?)
+    writer.shutdown().await?;
+    if connected {
+        // Windows drops what the caller has not read when this process ends, so let it hang up first.
+        let _ = tokio::time::timeout(Duration::from_secs(10), reader.read(&mut byte)).await;
+    }
+    Ok(())
 }
 
 async fn dispatch_blocking(cancel: CancellationToken, request: HelperRequest, owner: i64, progress: impl Fn(Step) + Send + Sync + 'static) -> Result<HelperResult> {

@@ -1,5 +1,6 @@
 //! What the runner tests share: a manager folder per test and a computer that
 //! only pretends to change.
+#![cfg_attr(windows, allow(dead_code))] // most of it serves the Unix tests
 use super::host::{Account, AclSnapshot, DockerInfo, Host, ServiceState};
 use super::jit::JitApi;
 use super::process::Failed;
@@ -317,7 +318,7 @@ fn valid() -> Request {
 /// Gives this test a manager folder of its own.
 fn setup_base() -> Request {
     let folder = tempfile::tempdir().unwrap();
-    let path = std::fs::canonicalize(folder.path()).unwrap().to_str().unwrap().to_owned();
+    let path = super::paths::resolve(folder.path().to_str().unwrap()).unwrap();
     BASE.set(Some(path));
     FOLDER.set(Some(folder));
     Request { docker: true, ..valid() }

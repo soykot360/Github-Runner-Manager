@@ -128,3 +128,10 @@ fn a_new_user_gets_an_unused_id() {
     assert!((500..900).contains(&uid));
     assert!(!Command::new("getent").args(["passwd", &uid.to_string()]).output().unwrap().status.success(), "{uid} is taken");
 }
+
+#[test]
+fn permissions_are_only_added() {
+    for (a, b, want) in [("rX", "rw-", "rwX"), ("--x", "r--", "rx"), ("rwX", "", "rwX"), ("r-x", "rX", "rx")] {
+        assert_eq!(crate::runners::native::union_permissions(a, b), want, "{a} {b}");
+    }
+}

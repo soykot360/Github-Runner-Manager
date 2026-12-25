@@ -2,7 +2,7 @@
 use super::*;
 use crate::runners::ipc::{HelperRequest, HelperResult, MAX_REQUEST, Message, PROTOCOL, dispatch, exchange, read_request};
 use crate::runners::lifecycle::{clone_request, reconfigure, rollback_runner, update_runner};
-use crate::runners::native::{apple_script_string, shell_quote, socket_owner, trusted_executable, union_permissions};
+use crate::runners::native::{apple_script_string, shell_quote, socket_owner, trusted_executable};
 use crate::runners::record::*;
 use crate::runners::request::{FolderGrant, OUTBOUND_WEB, READ_ONLY, READ_WRITE, base, check_path_syntax, default_workspace, install_dir};
 use crate::runners::setup::{control, grant_problem, repair};
@@ -236,13 +236,6 @@ fn the_helper_checks_its_socket_and_program() {
     }
 }
 
-#[test]
-fn permissions_are_only_added() {
-    for (a, b, want) in [("rX", "rw-", "rwX"), ("--x", "r--", "rx"), ("rwX", "", "rwX"), ("r-x", "rX", "rx")] {
-        assert_eq!(union_permissions(a, b), want, "{a} {b}");
-    }
-}
-
 // Two runners share one user, its Docker access and a folder. Removing the first keeps everything
 // the second needs and hands over ownership; the last removal undoes it all.
 #[test]
@@ -469,4 +462,18 @@ fn forced_removal_of_a_damaged_record() {
     let record = delete(&host, "build", &force).unwrap();
     assert!(record.left.len() == 1 && !host.state().service.installed && !exists(&install_dir("build")) && exists(&default_workspace("build")));
     assert!(list_strict().unwrap().is_empty() && exists(&format!("{journal}.damaged")));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn members_of_a_group_are_read() {
+    use crate::runners::native::macos::group_members;
+    for (text, want) in [
+        ("No such key: GroupMembership\n", &[][..]), // a group created a moment ago
+        ("GroupMembership: ghr-a ghr-b\n", &["ghr-a", "ghr-b"]),
+        ("GroupMembership:\n ghr-a\n", &["ghr-a"]),
+        ("<dscl_cmd> DS Error: -14136 (eDSRecordNotFound)\n", &[]),
+    ] {
+        assert_eq!(group_members(text), want, "{text}");
+    }
 }
