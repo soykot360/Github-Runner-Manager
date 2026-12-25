@@ -35,8 +35,12 @@ jobs:
           persist-credentials: false
       - name: Review candidate updates
         env:
+          CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B .github/scripts/dependency_maintenance.py >> "$GITHUB_STEP_SUMMARY"
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash -c 'python3 -B .github/scripts/dependency_maintenance.py >> "$GITHUB_STEP_SUMMARY"'
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
   merge:
     if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && (github.event_name == 'schedule' || inputs.apply || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
@@ -54,6 +58,10 @@ jobs:
       - name: Recheck eligibility and apply the protected squash
         shell: bash
         env:
+          CI_DIND_APK: github-cli
           GH_TOKEN: ${{ github.token }}
           POLICY_SHA: ${{ github.sha }}
-        run: python3 -B .github/scripts/dependency_maintenance.py --apply | tee -a "$GITHUB_STEP_SUMMARY"
+        run: exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA bash -o pipefail -c 'python3 -B .github/scripts/dependency_maintenance.py --apply | tee -a "$GITHUB_STEP_SUMMARY"'
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup

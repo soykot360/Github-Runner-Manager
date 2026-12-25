@@ -69,6 +69,18 @@ The desktop build embeds the frontend bundle. The CLI can be built separately
 with `go build ./cmd/ghrunner`. The CI matrix checks native vault integration,
 SQLCipher, desktop startup, and the staged upstream runner executable.
 
+### How CI runs
+
+The jobs' steps are in `.github/scripts/ci.sh`. Every Linux job runs in a
+Docker-in-Docker sandbox that is thrown away with its images and volumes when
+the job ends: `scripts/ci-dind.sh` starts it, and `ci.sh box HOST STEP` runs the
+step inside it in the pinned Ubuntu, Fedora or Playwright container. Windows and
+macOS can't run there, so their jobs run the same steps on GitHub's own machines.
+CodeQL's analysis, the final gate and the steps that only talk to GitHub
+(checkout, artifacts, dependency review, attestations) stay outside the sandbox.
+`scripts/ci-dind.sh` works in GitHub Actions only: it copies the whole workspace,
+and its cleanup empties it.
+
 Schema migrations are applied in a transaction during SQLCipher initialization.
 Preserve old rows, increment the schema version for schema changes, and test
 opening the previous format. The [architecture](architecture.md) describes

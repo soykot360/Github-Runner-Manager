@@ -22,7 +22,7 @@ MARKERS = re.compile(r"^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.
 MANIFEST = re.compile(r"^(package\.json|composer\.json|go\.mod|Cargo\.toml|pyproject\.toml|requirements.*\.txt|pubspec\.yaml|pom\.xml|build\.gradle(\.kts)?|.*\.(cs|fs|vb)proj|Gemfile|Chart\.yaml)$")
 VENDORED = re.compile(r"(^|/)(node_modules|vendor|dist|build|public/build|\.next|target|graphify-out)/")
 # These decide what runs, or how: no shortcut
-ALL = re.compile(r"^(\.github/(workflows|actions|scripts|rulesets)/|\.github/(actionlint\.yaml|security-exceptions\.json|license-policy\.json)|\.githooks/|(\.github/)?scripts/(local-ci\.sh|ci-plan\.py|get-tool\.sh|tool-versions\.env|[\w-]+-check\.(sh|py)|security-exceptions\.py|licenses\.py)|"
+ALL = re.compile(r"^(\.github/(workflows|actions|scripts|rulesets)/|\.github/(actionlint\.yaml|security-exceptions\.json|license-policy\.json)|\.githooks/|(\.github/)?scripts/(local-ci\.sh|ci-plan\.py|ci-dind\.sh|get-tool\.sh|tool-versions\.env|[\w-]+-check\.(sh|py)|security-exceptions\.py|licenses\.py)|"
                  r"\.project-setup\.json$|\.local-ci-exclude$|\.gitmodules$|\.gitattributes$)")
 DOC = re.compile(r"(?i)^((docs?/|\.github/)(.*/)?[^/]+\.(md|rst|adoc|txt|png|jpe?g|gif|svg|webp)|[^/]+\.(md|rst|adoc)|(readme|changelog|contributing|authors|license|licence|notice)(\.txt)?|(.*/)?(readme|changelog|contributing|code_of_conduct|support|security|authors|license|licence|notice)\.(md|rst|adoc)|\.github/(issue_template|pull_request_template)[^/]*(/.*)?)$")
 # Build tools that link folders by names or rules of their own, which this doesn't read
