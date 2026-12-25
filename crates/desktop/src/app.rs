@@ -9,7 +9,7 @@ use ghrunner_core::runners::Check;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
@@ -33,6 +33,9 @@ type Chosen = mpsc::Sender<Result<Option<PathBuf>>>;
 pub enum Ask {
     /// An event for the interface, with its details as JSON.
     Tell(&'static str, String),
+    /// The page's process is gone; rebuild also replaces its view.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    Recover { rebuild: bool },
     /// Opens the window, with the token some Linux desktops want for it.
     Show(Option<String>),
     /// Someone started this app again, maybe in another version.
@@ -131,7 +134,7 @@ fn open_window(target: &EventLoopWindowTarget<Ask>, background: bool) -> Result<
     Ok(window)
 }
 
-fn open_view(window: &Window, context: &mut WebContext, page: Page) -> Result<WebView> {
+fn open_view(window: &Window, context: &mut WebContext, page: Page, asker: &Asker) -> Result<WebView> {
     let page = Arc::new(page);
     let builder = WebViewBuilder::new_with_web_context(context)
         .with_asynchronous_custom_protocol(page::SCHEME.into(), move |_, request, answer| page.answer(request, answer))
@@ -149,9 +152,50 @@ fn open_view(window: &Window, context: &mut WebContext, page: Page) -> Result<We
         use wry::WebViewBuilderExtUnix;
         builder.build_gtk(window.default_vbox().context("the window has no room for its page")?)
     };
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use wry::WebViewBuilderExtDarwin;
+        let asker = asker.clone();
+        builder.with_on_web_content_process_terminate_handler(move || drop(asker.send_event(Ask::Recover { rebuild: false })))
+    };
     #[cfg(not(target_os = "linux"))]
     let view = builder.build(window);
-    view.context("could not open the page of the window")
+    let view = view.context("could not open the page of the window")?;
+    #[cfg(windows)]
+    watch_view(&view, asker.clone())?;
+    #[cfg(target_os = "linux")]
+    let _ = asker; // WebKitGTK is left as in earlier versions
+    Ok(view)
+}
+
+/// Reports when a process of WebView2 is gone: the window would stay blank.
+/// Processes that WebView2 starts again by itself are left to it.
+#[cfg(windows)]
+fn watch_view(view: &WebView, asker: Asker) -> Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use wry::WebViewExtWindows;
+    let failed = webview2_com::ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+        if let Some(args) = args {
+            // SAFETY: kind outlives the call.
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+        }
+        let rebuild = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+        if rebuild || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+            let _ = asker.send_event(Ask::Recover { rebuild });
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: the view is open, and token outlives the call.
+    unsafe { view.webview().add_ProcessFailed(&failed, &mut token) }.context("could not watch the page of the window")
+}
+
+/// Whether a page that broke is opened again: not over and over.
+fn may_recover(earlier: &mut Vec<Instant>, now: Instant) -> bool {
+    earlier.retain(|at| now.duration_since(*at) < Duration::from_secs(60));
+    earlier.push(now);
+    earlier.len() <= 3
 }
 
 /// The icon that keeps the app running while its window is closed.
@@ -342,8 +386,12 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
     let window = open_window(&events, background)?;
     let backend = Arc::new(Backend::new(Arc::new(Desktop(asker.clone()))));
     let mut context = WebContext::new(data_folder());
-    let view = match open_view(&window, &mut context, Page::new(backend.clone(), runtime.handle().clone(), asker.clone())) {
-        Ok(view) => view,
+    let page = {
+        let (backend, handle, asker) = (backend.clone(), runtime.handle().clone(), asker.clone());
+        move || Page::new(backend.clone(), handle.clone(), asker.clone())
+    };
+    let mut view = match open_view(&window, &mut context, page(), &asker) {
+        Ok(view) => Some(view),
         Err(error) => {
             system::failure(None, &format!("{NAME} could not open its window. {error:#}"));
             return Err(error);
@@ -379,15 +427,16 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
 
     let mut tray = None;
     let mut shown = state(&[]);
+    let mut recovered = vec![];
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
-        // Used until the end.
-        let _ = &context;
         #[cfg(target_os = "macos")]
         let _ = &menu;
         match event {
             Event::NewEvents(tao::event::StartCause::Init) => {
                 tray = open_tray().inspect_err(|error| eprintln!("the icon is not available: {error:#}")).ok();
+                #[cfg(windows)]
+                system::keep_events(); // the icon's window exists only now
                 if !smoke {
                     watch_runners(&runtime, backend.clone(), asker.clone());
                 }
@@ -404,7 +453,20 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
             Event::Reopen { .. } => show(&window, None),
             Event::UserEvent(ask) => match ask {
                 Ask::Tell(name, detail) => {
-                    let _ = view.evaluate_script(&page::event(name, &detail));
+                    if let Some(view) = &view {
+                        let _ = view.evaluate_script(&page::event(name, &detail));
+                    }
+                }
+                Ask::Recover { rebuild } => {
+                    eprintln!("the page of the window stopped");
+                    if may_recover(&mut recovered, Instant::now()) {
+                        if rebuild {
+                            view = None; // the old one must let go of the window first
+                            view = open_view(&window, &mut context, page(), &asker).inspect_err(|error| eprintln!("{error:#}")).ok();
+                        } else if let Some(view) = &view {
+                            let _ = view.load_url(page::START);
+                        }
+                    }
                 }
                 Ask::Show(token) => show(&window, token),
                 Ask::Again { args, version } => {
@@ -430,7 +492,9 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
                 Ask::Dark(dark) => {
                     let colour = if dark { DARK } else { LIGHT };
                     window.set_background_color(Some(colour));
-                    let _ = view.set_background_color(colour);
+                    if let Some(view) = &view {
+                        let _ = view.set_background_color(colour);
+                    }
                 }
                 Ask::Problems(text) => {
                     if let Some(tray) = tray.as_ref().filter(|_| text != shown) {
@@ -464,6 +528,15 @@ mod tests {
 
     fn check(name: &str) -> Check {
         Check { name: name.into(), ok: false, detail: "detail".into() }
+    }
+
+    #[test]
+    fn a_broken_page_is_not_opened_again_for_ever() {
+        let (start, mut earlier) = (Instant::now(), vec![]);
+        let at = |second| start + Duration::from_secs(second);
+        assert!([0, 1, 2].iter().all(|second| may_recover(&mut earlier, at(*second))));
+        assert!(!may_recover(&mut earlier, at(3)));
+        assert!(may_recover(&mut earlier, at(100)));
     }
 
     #[test]

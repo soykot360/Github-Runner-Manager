@@ -1533,6 +1533,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tray-icon",
+ "webview2-com",
  "windows-sys 0.61.2",
  "wry",
  "zbus 6.8.0",

@@ -8,6 +8,7 @@ use super::record::*;
 use super::request::{OUTBOUND_WEB, READ_ONLY, READ_WRITE, Request, base, check_path_syntax, first_set, install_dir, service_name, user_home};
 use super::rbac::actor_for;
 use super::rename::settle_rename;
+use super::service::as_installed_on;
 use super::shared::{grant_path, load_priors, peers, release_path, save_added_rights};
 use super::toolchains::forget_tools;
 use super::{Progress, adopt, share};
@@ -54,6 +55,7 @@ pub fn install(cancel: &CancellationToken, host: &dyn Host, request: &Request, t
             if !record.request.same_settings(request) {
                 bail!("a runner named {name} already exists with different settings; remove it or choose another name");
             }
+            record = as_installed_on(host, record);
             same_boot(&record, request)?;
             if record.request.start_at_boot != request.start_at_boot {
                 record.request.start_at_boot = request.start_at_boot;

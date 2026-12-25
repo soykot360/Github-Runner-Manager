@@ -321,8 +321,10 @@ fn start_at_boot_stays_as_it_was_last_set() {
     assert!(shown.start_at_boot, "settings are edited as the service has them");
     reconfigure(&go(), &host, &saved.request, 0, false, &quiet).unwrap();
     assert_eq!(boot(), (false, false), "an explicit no counts");
-    refused(add(&host, &Request { start_at_boot: true, ..saved.request }), "runner enable build");
-    assert_eq!(boot(), (false, false));
+    refused(add(&host, &Request { start_at_boot: true, ..saved.request.clone() }), "runner enable build");
+    host.state().service.start_at_boot = true; // turned on by an earlier version again
+    add(&host, &Request { start_at_boot: true, ..saved.request }).unwrap();
+    assert_eq!(boot(), (true, true));
     // A setup that stopped after installing the service takes the new choice.
     let retry = |on: bool| {
         let mut record = load_record("build").unwrap();

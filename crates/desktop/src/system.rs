@@ -41,9 +41,9 @@ pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().filter(|unit| *unit != 0).chain([0]).collect()
 }
 
-/// tao brings its events through an invisible window of its own. A program that
-/// asks all windows to close, such as taskkill, would destroy it, and the app
-/// would run on without reacting to anything.
+/// tao brings its events through an invisible window of its own, and the icon has
+/// one too. A program that asks all windows to close, such as taskkill, would
+/// destroy them, and the app would run on without reacting or without its icon.
 #[cfg(windows)]
 pub fn keep_events() {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -59,7 +59,8 @@ pub fn keep_events() {
         // SAFETY: the size matches the buffer, and the window belongs to this thread.
         unsafe {
             let size = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
-            if name[..size as usize].iter().copied().eq("Tao Thread Event Target".encode_utf16()) {
+            let name = String::from_utf16_lossy(&name[..size as usize]);
+            if ["Tao Thread Event Target", "tray_icon_app"].contains(&name.as_str()) {
                 SetWindowSubclass(window, Some(stay), 1, 0);
             }
         }

@@ -79,7 +79,7 @@ pub fn preview(request: &Request, credential: &str) -> Result<Plan> {
 pub(super) fn preview_on(host: &dyn Host, request: &Request, credential: &str) -> Result<Plan> {
     request.validate()?;
     let (name, user) = (&request.name, &request.user);
-    let known = load_record(name).ok();
+    let known = load_record(name).ok().map(|record| as_installed_on(host, record));
     if known.as_ref().is_some_and(|r| !r.request.same_settings(request)) {
         bail!("a runner named {name} already exists with different settings");
     }
@@ -269,8 +269,12 @@ pub fn inventory() -> Vec<Status> {
 
 /// The record with start at boot as its service has it, for showing and
 /// changing its settings.
-pub fn as_installed(mut record: Record) -> Record {
-    if let Ok(service) = native::host().service_state(&service_name(&record.request.name)) {
+pub fn as_installed(record: Record) -> Record {
+    as_installed_on(native::host(), record)
+}
+
+pub(super) fn as_installed_on(host: &dyn Host, mut record: Record) -> Record {
+    if let Ok(service) = host.service_state(&service_name(&record.request.name)) {
         record.request.start_at_boot = starts_at_boot(&record.request, &service);
     }
     record

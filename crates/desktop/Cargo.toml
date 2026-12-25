@@ -44,6 +44,7 @@ objc2-user-notifications = "0.3.2"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39" # the version wry uses
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
