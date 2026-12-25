@@ -9,7 +9,10 @@ export function message(error: unknown) {
 }
 
 export function ErrorNotice({ error, title = 'Operation failed' }: { error: string; title?: string }) {
-  return error ? <InlineNotification kind="error" title={title} subtitle={error} hideCloseButton lowContrast /> : null;
+  const box = useRef<HTMLDivElement>(null);
+  // A long dialog would otherwise show it below what fits, with nothing that says so.
+  useEffect(() => { if (error && box.current?.closest('[role=dialog]')) box.current.scrollIntoView({ block: 'nearest' }); }, [error]);
+  return error ? <div ref={box}><InlineNotification kind="error" title={title} subtitle={error} hideCloseButton lowContrast /></div> : null;
 }
 
 // Shows two lines of a long value, and the rest on request, so one cell can't stretch its row.
