@@ -67,7 +67,8 @@ the app runs as administrator.
      dedicated user with the Restricted profile always gets the default work
      folder.
    - **Folders, Docker, network and limits**: read or read/write access to folders,
-     Docker, and the outbound limit.
+     Docker, the outbound limit, variables for jobs such as a
+     [proxy](4-operate.md#change-settings-in-place), and processor and memory limits.
 
    ![Add runner options: profile, runner user and work folder](images/add-runner-user.png)
 

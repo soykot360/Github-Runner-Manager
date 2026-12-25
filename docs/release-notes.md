@@ -1,10 +1,19 @@
 ## GitHub Runner Manager 0.1.1-beta.10
 
-This prerelease lets you rename runners, force a removal that fails, and numbers the
-runners that share jobs.
+This prerelease lets you rename runners, wait for a job instead of cancelling it, bring
+back a runner GitHub deleted, and hear about problems while the window is closed.
 
 - **Rename a runner.** Choose **Rename…** in its menu, or `ghrunner runner rename`. GitHub
   can't rename a runner, so it is registered again; its files, user and access stay. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+- **Wait for the job.** Restart, update, repair and other changes can start when the
+  running job finishes; you approve them now. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Notifications.** The app tells you when a runner stops or disk space runs low, also
+  with its window closed, and can start when you sign in. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Register again.** A runner GitHub deleted comes back with its files, user and
+  settings. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Clean work folder.** Free the disk space jobs left behind. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
+- **Proxy, variables and limits.** Give every job variables such as a proxy, and limit
+  the runner's processors and memory on Linux. [#107](https://github.com/soykot360/Github-Runner-Manager/pull/107)
 - **Force removal.** Removal can go on when a step fails, and lists what it left
   behind. A runner with a damaged record can be removed too. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 - **Removed means removed.** A runner whose work folder or user you kept says
@@ -14,7 +23,8 @@ runners that share jobs.
 - **Force elsewhere.** Saving settings and lowering the number of jobs can cancel a
   running job when you choose it. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 - **CLI:** `runner scale`, `runner bulk remove`, `runner add --replace` and
-  `runner jit --force`. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
+  `runner jit --force`; `runner register`, `runner clean`, `--wait`, `--env`, `--cpus` and
+  `--memory`. [#106](https://github.com/soykot360/Github-Runner-Manager/pull/106)
 
 Install this version on every computer you manage from the Desktop: renaming and
 changing the number of jobs need it there too.

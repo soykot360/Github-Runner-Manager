@@ -36,6 +36,16 @@ version.
 
 ![Health and backup → Health](images/operations.png)
 
+## Notifications
+
+The Desktop checks this computer's runners every minute, also while its window is
+closed. Its icon in the menu bar or notification area shows whether there is a
+problem, and it notifies you once when a runner stops, when disk space or memory
+runs low, or when a runner has another problem. Stopping a runner in the app
+yourself doesn't count. Under **Health and backup → Health → While the window is
+closed** you can turn notifications off and choose **Start the app when I sign in**.
+On macOS its window then opens too. Other computers are not checked: use `monitor` there.
+
 ## Watch it automatically
 
 `monitor` raises an alert for a stopped runner service, low disk (under
@@ -77,12 +87,12 @@ look at the last lines for the reason.
 | --- | --- | --- |
 | GitHub shows the runner **Offline** | `ghrunner runner list`: is it `"running"`? | If not: `ghrunner runner start NAME`. If it is: read `ghrunner runner logs NAME`, run `ghrunner preflight --url URL` for network or proxy problems, then `ghrunner runner repair NAME` |
 | Jobs wait in the queue and never start | The job's `runs-on` labels; the runner's labels (`ghrunner runner list`) | A job needs a runner with **all** its labels: add the missing label (`ghrunner runner reconfigure NAME --labels …`) or fix `runs-on`. For an organization runner, the repository must be allowed to use its group (`ghrunner groups allow-repo ORG GROUP_ID OWNER/REPO`). A busy runner takes the next job when it is free |
-| The runner is gone from GitHub but still installed here | Its registration was removed on GitHub | Remove it here (`ghrunner runner remove NAME`) and add it again |
+| The runner is gone from GitHub but still installed here | Its registration was removed on GitHub | `ghrunner runner register NAME` (Desktop: **Register again…**) |
 | A job can't read or write a folder outside its work folder | `ghrunner runner list`: the runner's folders | `ghrunner runner reconfigure NAME --read FOLDER` or `--write FOLDER` (this replaces the list: name every folder) |
 | `docker: permission denied` or `Cannot connect to the Docker daemon` in a job | Docker is off for the runner | `ghrunner runner reconfigure NAME --docker` |
 | `actions/setup-node` and similar download on every job | `ghrunner toolchain list` | `ghrunner toolchain install node 22 --runner NAME` ([toolchains](6-maintain.md#toolchains)) |
-| `monitor` alerts low disk | `ghrunner monitor`: `disks` | Free space on that disk. Stop the runner before deleting anything in its work folder, then start it again |
-| Stop, update or removal says a job is running | `ghrunner runner stop NAME --dry-run` | Wait for the job, or add `--force` to cancel it |
+| `monitor` alerts low disk | `ghrunner monitor`: `disks` | `ghrunner runner clean NAME` (Desktop: **Clean work folder…**) deletes what jobs left ([more](4-operate.md#free-disk-space)) |
+| Stop, update or removal says a job is running | `ghrunner runner stop NAME --dry-run` | Add `--wait` to go ahead when the job finishes, or `--force` to cancel it |
 | Setup ended with exit code 3 | The message names the failed step | Fix it and run the same command again; a registration token may need renewing |
 | `administrator authorization` is refused | Where the app is installed | Run the installed package, not a copy in your home folder ([install](1-install.md#where-to-install)) |
 | The Desktop can't reach another computer | `ssh ADDRESS` in a terminal: does it sign in without asking anything? | See the [messages for other computers](4-operate.md#other-computers) |
