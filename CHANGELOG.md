@@ -327,6 +327,7 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[1.0.0-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.1
 [0.1.1-beta.12]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.11...v0.1.1-beta.12
 [0.1.1-beta.11]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.11
 [0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9
