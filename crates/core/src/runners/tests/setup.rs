@@ -323,6 +323,17 @@ fn start_at_boot_stays_as_it_was_last_set() {
     assert_eq!(boot(), (false, false), "an explicit no counts");
     add(&host, &Request { start_at_boot: true, ..saved.request }).unwrap(); // the command that set it up, run again
     assert_eq!(boot(), (false, false));
+    // A setup that stopped after installing the service takes the new choice.
+    let retry = |on: bool| {
+        let mut record = load_record("build").unwrap();
+        record.installed = false;
+        record.save().unwrap();
+        add(&host, &Request { start_at_boot: on, ..record.request }).unwrap();
+        assert_eq!(boot(), (on, on));
+    };
+    retry(true);
+    refused(add(&host, &Request { start_at_boot: false, ..load_record("build").unwrap().request }), "runner disable build");
+    retry(false);
 }
 
 #[test]
