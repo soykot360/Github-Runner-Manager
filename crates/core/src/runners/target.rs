@@ -91,10 +91,15 @@ impl Target {
 
     /// The page where GitHub shows a registration token.
     pub fn settings_url(&self) -> String {
+        self.runners_url() + "/new"
+    }
+
+    /// The page that lists the runners, where Remove shows a removal token.
+    pub fn runners_url(&self) -> String {
         if self.scope == "org" {
-            return format!("https://{}/organizations/{}/settings/actions/runners/new", self.host, self.name);
+            return format!("https://{}/organizations/{}/settings/actions/runners", self.host, self.name);
         }
-        format!("{}/settings/actions/runners/new", self.url())
+        format!("{}/settings/actions/runners", self.url())
     }
 
     /// Whether the target is exactly what parsing its URL would build. Legacy

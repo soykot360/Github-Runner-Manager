@@ -52,15 +52,15 @@ pub use ipc::{HelperRequest, HelperResult, UNATTENDED, serve, set_helper_command
 #[cfg(unix)]
 pub(crate) use ipc::unattended;
 pub use lifecycle::{clone_request, plan_update};
-pub use native::host as native_host;
+pub use native::{host as native_host, hostname};
 #[cfg(windows)]
 pub(crate) use native::known_folder;
 pub(crate) use paths::resolve;
 pub use preflight::{Check, Disk, Health, Memory, host_health, preflight};
 pub use rbac::{AccessGrant, AccessPolicy, AccessView};
 pub use record::{
-    AppliedGrant, CANCELLED, DONE, DamagedJournal, DependenciesUnknown, FAILED, Incomplete, Isolation, PENDING, Person, RUNNING, Record, RootlessState, SKIPPED, Step, list,
-    list_strict, load_record,
+    AppliedGrant, CANCELLED, DONE, DamagedJournal, DependenciesUnknown, FAILED, Incomplete, Isolation, PENDING, Person, RUNNING, Record, RootlessState, SKIPPED, Step, is_missing,
+    list, list_strict, load_record,
 };
 pub use rename::{MAX_JOBS, PreparedRename, ScalePlan, plan_rename, plan_scale, prepare_rename, remove_copy, rename_host, renamed_request};
 pub use request::{FolderGrant, OUTBOUND_WEB, READ_ONLY, READ_WRITE, RESTRICTED, Request, ReviewItem, STANDARD, base, default_user, default_workspace, install_dir, service_name};

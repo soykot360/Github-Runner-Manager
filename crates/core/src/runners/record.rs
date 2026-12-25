@@ -291,7 +291,7 @@ fn read_dir() -> String {
     owner_dir(native::current_owner())
 }
 
-pub(super) fn is_missing(error: &anyhow::Error) -> bool {
+pub fn is_missing(error: &anyhow::Error) -> bool {
     error.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
@@ -301,7 +301,7 @@ pub fn load_record(name: &str) -> Result<Record> {
         bail!("invalid runner name");
     }
     let data = match fs_err::read(join(&read_dir(), &format!("{name}.json"))) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(e.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(anyhow::Error::from(e).context(format!("no runner named {name} is set up on this computer"))),
         read => read.map_err(|e| anyhow!("the runner journal for {name} cannot be read: {e}"))?,
     };
     json::decode::<Record>(&data)

@@ -2,8 +2,6 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use serde_json::ser::Formatter;
-use std::io::{self, Write};
 
 pub fn decode<T: DeserializeOwned>(data: &[u8]) -> serde_json::Result<T> {
     let mut value: Value = serde_json::from_slice(data)?;
@@ -25,24 +23,22 @@ pub fn drop_nulls(value: &mut Value) {
 /// Compact JSON exactly as Go's encoding/json writes it. The audit trail
 /// hashes these bytes, so entries written by either version verify in both.
 pub fn encode<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    value.serialize(&mut serde_json::Serializer::with_formatter(&mut out, HtmlSafe))?;
-    Ok(out)
+    Ok(html_safe(serde_json::to_string(value)?).into_bytes())
 }
 
-struct HtmlSafe;
+/// The same with an indent of two spaces, as commands print results.
+pub fn pretty<T: Serialize>(value: &T) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(value).map(html_safe)
+}
 
-impl Formatter for HtmlSafe {
-    fn write_string_fragment<W: ?Sized + Write>(&mut self, out: &mut W, text: &str) -> io::Result<()> {
-        let mut rest = text;
-        while let Some(at) = rest.find(['<', '>', '&', '\u{2028}', '\u{2029}']) {
-            let (plain, tail) = rest.split_at(at);
-            let special = tail.chars().next().unwrap();
-            write!(out, "{plain}\\u{:04x}", special as u32)?;
-            rest = &tail[special.len_utf8()..];
+/// These characters appear in JSON only inside strings.
+fn html_safe(mut json: String) -> String {
+    for special in ['<', '>', '&', '\u{2028}', '\u{2029}'] {
+        if json.contains(special) {
+            json = json.replace(special, &format!("\\u{:04x}", special as u32));
         }
-        out.write_all(rest.as_bytes())
     }
+    json
 }
 
 /// Decodes text and refuses fields the type does not have, at any depth.

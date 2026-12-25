@@ -54,6 +54,9 @@ fn read(data: &[u8]) -> Result<FleetFile> {
         value.apply_merge()?;
         serde_json::to_value(value)?
     };
+    if value.is_null() {
+        return Ok(FleetFile::default()); // an empty file
+    }
     json::decode_strict(value)
 }
 

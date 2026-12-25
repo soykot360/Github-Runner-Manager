@@ -438,7 +438,7 @@ pub(super) fn protect_runner_key(key: Vec<u8>) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-pub(super) fn hostname() -> String {
+pub fn hostname() -> String {
     rustix::system::uname().nodename().to_string_lossy().into_owned()
 }
 

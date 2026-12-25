@@ -1,8 +1,8 @@
 # CLI reference
 
-<!-- Generated from the command tree by TestCLIReference in cmd/ghrunner/reference_test.go.
+<!-- Generated from the command tree by the test in crates/cli/src/tests.rs.
      Do not edit by hand: change the command, then run
-     UPDATE_CLI_REFERENCE=1 go test ./cmd/ghrunner -run TestCLIReference -->
+     UPDATE_CLI_REFERENCE=1 cargo test -p ghrunner reference -->
 
 Every `ghrunner` command with its arguments, flags and examples, exactly as
 `ghrunner COMMAND --help` prints them. For step-by-step tasks, start with the

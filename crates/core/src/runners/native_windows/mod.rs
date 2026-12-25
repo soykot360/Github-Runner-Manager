@@ -197,7 +197,7 @@ fn computer_name(kind: COMPUTER_NAME_FORMAT) -> io::Result<String> {
     Ok(text_in(&name))
 }
 
-pub(super) fn hostname() -> String {
+pub fn hostname() -> String {
     computer_name(ComputerNamePhysicalDnsHostname).unwrap_or_default()
 }
 

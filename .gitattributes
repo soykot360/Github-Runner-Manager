@@ -5,3 +5,6 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sh text eol=lf
+# Signed files keep their exact bytes, and shells need plain line ends
+crates/core/tests/data/** -text
+crates/cli/src/completion/* text eol=lf
