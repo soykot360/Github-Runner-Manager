@@ -8,7 +8,7 @@ use super::paths::{dir, gone};
 use super::rbac::AccessView;
 use super::record::*;
 use super::request::{OUTBOUND_WEB, Request, ReviewItem, first_set, install_dir, service_name};
-use super::setup::{RemoveOptions, grant_problem, may_unregister, names};
+use super::setup::{RemoveOptions, grant_problem, may_unregister, names, starts_at_boot};
 use super::shared::{needed_by_peers, peers};
 use super::target::Target;
 use super::toolchains::{ToolRequest, ToolState};
@@ -264,6 +264,15 @@ pub fn inventory() -> Vec<Status> {
     inventory_on(native::host())
 }
 
+/// The record with start at boot as its service has it, for showing and
+/// changing its settings.
+pub fn as_installed(mut record: Record) -> Record {
+    if let Ok(service) = native::host().service_state(&service_name(&record.request.name)) {
+        record.request.start_at_boot = starts_at_boot(&record.request, &service);
+    }
+    record
+}
+
 pub(super) fn inventory_on(host: &dyn Host) -> Vec<Status> {
     let (records, damaged) = list_all();
     // Damaged ones are shown, so the owner sees why shared changes are refused.
@@ -272,10 +281,13 @@ pub(super) fn inventory_on(host: &dyn Host) -> Vec<Status> {
         problem: DependenciesUnknown(vec![journal]).to_string(),
         ..Status::default()
     });
-    let known = records.into_iter().map(|record| {
+    let known = records.into_iter().map(|mut record| {
         let mut row = Status::default();
         match host.service_state(&service_name(&record.request.name)) {
-            Ok(service) => row.service = service,
+            Ok(service) => {
+                record.request.start_at_boot = starts_at_boot(&record.request, &service);
+                row.service = service;
+            }
             Err(e) => row.problem = format!("{e:#}"),
         }
         if let Ok(Some(account)) = host.lookup_user(&record.request.user) {

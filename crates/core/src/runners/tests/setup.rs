@@ -317,10 +317,11 @@ fn start_at_boot_stays_as_it_was_last_set() {
     let mut saved = load_record("build").unwrap();
     saved.request.start_at_boot = false;
     saved.save().unwrap();
-    let want = Request { labels: vec!["gpu".into()], ..saved.request };
-    reconfigure(&go(), &host, &want, 0, false, &quiet).unwrap();
-    assert_eq!(boot(), (true, true), "a change of labels keeps it");
-    reconfigure(&go(), &host, &want, 0, false, &quiet).unwrap();
+    let shown = service::inventory_on(&host).remove(0).record.request;
+    assert!(shown.start_at_boot, "settings are edited as the service has them");
+    reconfigure(&go(), &host, &saved.request, 0, false, &quiet).unwrap();
+    assert_eq!(boot(), (false, false), "an explicit no counts");
+    add(&host, &Request { start_at_boot: true, ..saved.request }).unwrap(); // the command that set it up, run again
     assert_eq!(boot(), (false, false));
 }
 

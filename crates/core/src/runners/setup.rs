@@ -49,10 +49,13 @@ pub fn install(cancel: &CancellationToken, host: &dyn Host, request: &Request, t
     settle_rename(name)?;
     let mut record = match find_record(name)? {
         None => Record { request: Request { replace: false, ..request.clone() }, owner, owner_sid: native::owner_sid(owner), ..Record::default() },
-        Some(record) => {
+        Some(mut record) => {
             record.check_owner(owner)?;
             if !record.request.same_settings(request) {
                 bail!("a runner named {name} already exists with different settings; remove it or choose another name");
+            }
+            if !record.installed {
+                record.request.start_at_boot = request.start_at_boot;
             }
             record
         }

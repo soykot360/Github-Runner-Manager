@@ -153,9 +153,10 @@ pub(super) fn first_set<'a>(a: &'a str, b: &'a str) -> &'a str {
 
 impl Request {
     /// Whether both ask for the same runner. Replacing a name on GitHub is a
-    /// choice for one attempt, not a setting.
+    /// choice for one attempt, not a setting, and start at boot can be turned
+    /// on and off at any time.
     pub(super) fn same_settings(&self, other: &Request) -> bool {
-        *self == Request { replace: self.replace, ..other.clone() }
+        *self == Request { replace: self.replace, start_at_boot: self.start_at_boot, ..other.clone() }
     }
 
     /// Whether the restricted service-user profile applies: no login, SSH or

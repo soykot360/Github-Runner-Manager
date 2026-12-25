@@ -271,11 +271,7 @@ pub(super) fn in_place(want: &Request, have: &Request) -> Result<()> {
 /// this keeps the journal in step.
 pub fn reconfigure(cancel: &CancellationToken, host: &dyn Host, want: &Request, owner: i64, force: bool, progress: Progress) -> Result<Record> {
     join_errors([want.validate(), limits_supported(host.os(), want)])?;
-    let saved = load_record(&want.name)?.request.start_at_boot;
     let (mut record, account, _lock) = start(host, &want.name, owner, force, "reconfiguring restarts its service")?;
-    // Left as it was saved, it stays as the service has it.
-    let start_at_boot = if want.start_at_boot == saved { record.request.start_at_boot } else { want.start_at_boot };
-    let want = &Request { start_at_boot, ..want.clone() };
     let _host = lock_host(cancel)?;
     in_place(want, &record.request)?;
     let result = reconfigure_record(cancel, host, &mut record, &account, want, progress);

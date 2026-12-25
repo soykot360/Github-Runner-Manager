@@ -201,7 +201,7 @@ fn apply_job_settings(c: &Call, request: &mut Request) -> Result<()> {
 
 fn reconfigure() -> Cmd {
     let command = cmd("reconfigure NAME", "Change folders, Docker, start at boot, outbound limit, labels, group, variables or limits in place", Args::Exactly(1), async |c: &Call| {
-        let current = runners::load_record(&c.args[0]).map_err(invalid)?.request;
+        let current = runners::as_installed(runners::load_record(&c.args[0]).map_err(invalid)?).request;
         let mut want = current.clone();
         if c.given("labels") {
             want.labels = split_list(&c.text("labels"));

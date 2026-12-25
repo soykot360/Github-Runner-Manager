@@ -12,7 +12,7 @@ pub fn fleet() -> Cmd {
             .flag("force", "Go ahead while a job may be running; it is cancelled")
             .yes("Apply without asking"),
         cmd("export", "Print this computer's managed runners as a fleet file", Args::None, async |c: &Call| {
-            c.io.print(&(runners::export_fleet(&runners::list_strict()?)? + "\n"))
+            c.io.print(&(runners::export_fleet(&installed()?)? + "\n"))
         }),
     ];
     group("fleet", "Declare this computer's runners in a file; plan and apply the difference", commands).long(
@@ -30,9 +30,14 @@ labels, groups and unregistering."#,
     )
 }
 
+/// This computer's runners as they are now.
+fn installed() -> Result<Vec<runners::Record>> {
+    Ok(runners::list_strict()?.into_iter().map(runners::as_installed).collect())
+}
+
 fn plan(file: &str) -> Result<Vec<FleetChange>> {
     let (want, prune) = runners::parse_fleet(&read_limited(file, 1 << 20)?).map_err(invalid)?;
-    Ok(runners::plan_fleet(&want, prune, &runners::list_strict()?))
+    Ok(runners::plan_fleet(&want, prune, &installed()?))
 }
 
 async fn apply(c: &Call) -> Result<()> {

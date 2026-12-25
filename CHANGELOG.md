@@ -19,7 +19,9 @@
 - After an account was removed, the keyboard focus could get lost.
 - Changed settings, such as variables, folders or limits, reached a running runner on Linux and
   Windows only after its next restart. Saving or repairing now restarts it.
-- Turning off **Start at boot** had no effect on Linux.
+- Turning off **Start at boot** in a runner's settings had no effect on Linux. Changed from the
+  runner's menu or with `ghrunner runner enable` and `disable`, it was not saved, so a later
+  repair or update could undo it.
 - `ghrunner fleet apply` took a runner whose setup had stopped partway for finished.
 - A removed runner no longer keeps shared toolchains in use or passes them on to a new runner
   of the same name, and a toolchain rollback that failed can be tried again.
