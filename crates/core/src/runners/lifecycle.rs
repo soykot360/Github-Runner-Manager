@@ -3,6 +3,7 @@ use super::host::{Account, Host};
 use super::paths::{dir, file_name, files, gone, join, make_dir, remove_all};
 use super::record::*;
 use super::request::{Request, ReviewItem, base, default_user, first_set, install_dir, service_name};
+use super::service::as_installed;
 use super::setup::{HOST_STEPS, apply_all, guard_job, release_grants, remove_docker, starts_at_boot};
 use super::{Progress, native, note, share};
 use crate::errors::join as join_errors;
@@ -316,7 +317,7 @@ fn reconfigure_record(cancel: &CancellationToken, host: &dyn Host, record: &mut 
 /// the source alone is replaced by one for the clone; a shared user stays
 /// shared. The clone gets its own default workspace.
 pub fn clone_request(source: &str, name: &str) -> Result<Request> {
-    let record = load_record(source)?;
+    let record = as_installed(load_record(source)?);
     let own = default_user(first_set(&record.user_for, source));
     let mut request = record.request;
     if load_record(name).is_ok() {

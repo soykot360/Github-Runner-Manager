@@ -8,7 +8,7 @@ use super::paths::{dir, gone};
 use super::rbac::AccessView;
 use super::record::*;
 use super::request::{OUTBOUND_WEB, Request, ReviewItem, first_set, install_dir, service_name};
-use super::setup::{RemoveOptions, grant_problem, may_unregister, names, starts_at_boot};
+use super::setup::{RemoveOptions, grant_problem, may_unregister, names, same_boot, starts_at_boot};
 use super::shared::{needed_by_peers, peers};
 use super::target::Target;
 use super::toolchains::{ToolRequest, ToolState};
@@ -82,6 +82,9 @@ pub(super) fn preview_on(host: &dyn Host, request: &Request, credential: &str) -
     let known = load_record(name).ok();
     if known.as_ref().is_some_and(|r| !r.request.same_settings(request)) {
         bail!("a runner named {name} already exists with different settings");
+    }
+    if let Some(record) = &known {
+        same_boot(record, request)?;
     }
     let me = native::person(&native::current_id());
     if !request.workspace.is_empty() {

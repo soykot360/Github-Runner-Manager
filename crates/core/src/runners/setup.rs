@@ -54,13 +54,10 @@ pub fn install(cancel: &CancellationToken, host: &dyn Host, request: &Request, t
             if !record.request.same_settings(request) {
                 bail!("a runner named {name} already exists with different settings; remove it or choose another name");
             }
+            same_boot(&record, request)?;
             if record.request.start_at_boot != request.start_at_boot {
-                if !record.installed {
-                    record.request.start_at_boot = request.start_at_boot;
-                    record.step(SERVICE).status = PENDING.into();
-                } else if !request.start_at_boot {
-                    bail!("a runner named {name} already exists and starts at boot; turn that off with: ghrunner runner disable {name}");
-                } // else it was turned off after setup, and stays off
+                record.request.start_at_boot = request.start_at_boot;
+                record.step(SERVICE).status = PENDING.into();
             }
             record
         }
@@ -894,6 +891,15 @@ pub fn control(host: &dyn Host, name: &str, action: &str, force: bool, owner: i6
     if ["enable", "disable"].contains(&action) && !record.request.jit {
         record.request.start_at_boot = action == "enable"; // repair and update install the service with it
         record.save()?;
+    }
+    Ok(())
+}
+
+/// Refuses another choice for start at boot once setup has finished.
+pub(super) fn same_boot(record: &Record, request: &Request) -> Result<()> {
+    if record.installed && record.request.start_at_boot != request.start_at_boot {
+        let (now, change) = if request.start_at_boot { ("does not start", "enable") } else { ("starts", "disable") };
+        bail!("a runner named {0} already exists and {now} at boot; change that with: ghrunner runner {change} {0}", request.name);
     }
     Ok(())
 }
