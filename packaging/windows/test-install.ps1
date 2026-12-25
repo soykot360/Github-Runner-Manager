@@ -27,6 +27,30 @@ function Invoke-Silent([string]$Executable) {
     if ($process.ExitCode -ne 0) { throw "$Executable failed with exit code $($process.ExitCode)" }
 }
 
+# The WebView2 processes of the app: of one type, or its browser process.
+function Get-PageProcess([int]$App, [string]$Type) {
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
+    $browser = @($all | Where-Object { $_.ParentProcessId -eq $App })
+    if (!$Type) { return $browser }
+    @($all | Where-Object { $_.ParentProcessId -in $browser.ProcessId -and $_.CommandLine -match "--type=$Type\b" })
+}
+
+# A page that crashed must come back: else the window stays blank.
+function Test-PageRecovery([int]$App, [string]$Type) {
+    $name = $Type ? $Type : 'browser'
+    $before = @(Get-PageProcess $App $Type | ForEach-Object { $_.ProcessId })
+    if (!$before) { throw "The Desktop has no $name process" }
+    $old = $before + @(Get-PageProcess $App 'renderer' | ForEach-Object { $_.ProcessId })
+    $before | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 500
+        $now = @(Get-PageProcess $App 'renderer' | Where-Object { $_.ProcessId -notin $old })
+    } while (!$now -and [DateTime]::UtcNow -lt $deadline)
+    if (!$now) { throw "The Desktop did not open its page again after its $name process ended" }
+    Write-Host "The page is back after its $name process ended"
+}
+
 function Test-DesktopWindow([string]$Directory) {
     $desktop = Start-Process -FilePath (Join-Path $Directory ghrunner-desktop.exe) -PassThru
     try {
@@ -60,6 +84,9 @@ function Test-DesktopWindow([string]$Directory) {
             $desktop.Refresh()
         } while (!$desktop.HasExited -and $desktop.MainWindowTitle -ne 'GitHub Runner Manager' -and [DateTime]::UtcNow -lt $deadline)
         if ($desktop.HasExited -or $desktop.MainWindowTitle -ne 'GitHub Runner Manager') { throw 'Opening the Desktop again did not show its window' }
+        Test-PageRecovery $desktop.Id 'renderer'
+        Start-Sleep -Seconds 3
+        Test-PageRecovery $desktop.Id ''
     } finally {
         if (!$desktop.HasExited) {
             $desktop.Kill()

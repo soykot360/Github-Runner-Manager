@@ -464,7 +464,7 @@ pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
                             view = None; // the old one must let go of the window first
                             view = open_view(&window, &mut context, page(), &asker).inspect_err(|error| eprintln!("{error:#}")).ok();
                         } else if let Some(view) = &view {
-                            let _ = view.load_url(page::START);
+                            let _ = view.reload(); // load_url would need the address as WebView2 knows it
                         }
                     }
                 }
