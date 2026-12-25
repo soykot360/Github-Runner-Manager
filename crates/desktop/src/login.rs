@@ -13,7 +13,7 @@ use std::path::PathBuf;
 const ENTRY: &str = "github-runner-manager";
 
 fn program() -> Result<PathBuf> {
-    let program = std::env::current_exe().context("could not find this program")?;
+    let program = ghrunner_core::platform::program().context("could not find this program")?;
     Ok(program.canonicalize().map(plain).unwrap_or(program))
 }
 

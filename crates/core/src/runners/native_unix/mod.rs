@@ -476,7 +476,7 @@ pub(super) const SUDOERS: &str = "/etc/sudoers.d/github-runner-manager";
 
 /// This program's real path.
 fn executable() -> Result<PathBuf> {
-    Ok(std::env::current_exe()?.canonicalize()?)
+    Ok(crate::platform::program()?.canonicalize()?)
 }
 
 /// Quotes the characters sudoers gives meaning to in a command.

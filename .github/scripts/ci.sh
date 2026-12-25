@@ -99,8 +99,10 @@ cli() {
     # refuses to run unelevated; Windows CI is already elevated, so there it refuses
     # anything but its own private pipe.
     plan="$("./dist/ghrunner$suffix" runner add --url https://github.com/octo/app --name ci-dry-run --dry-run </dev/null)"
+    echo "$plan"
     grep -q '"Operating-system user"' <<<"$plan"
     if out="$("./dist/ghrunner$suffix" helper --socket /nonexistent/s 2>&1)"; then exit 1; fi
+    echo "$out"
     if [ "$os" = Windows ]; then
         grep -q 'invalid helper pipe name' <<<"$out"
     else
@@ -163,16 +165,20 @@ writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
 JS
 }
 
+# An ordinary account, as on a computer: root would hide permission mistakes and get around the sandbox rules.
+as_ci() {
+    setpriv --reuid ci --regid ci --init-groups env HOME=/home/ci USER=ci LOGNAME=ci "$@"
+}
+
 ubuntu() {
     apt_install ca-certificates curl git sudo build-essential perl xz-utils python3 procps apparmor \
         pkg-config gnome-keyring dbus libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth \
         dpkg-dev desktop-file-utils xdotool
     toolchain
-    # An ordinary account with sudo, as on a computer: root would hide permission mistakes and get around the sandbox rules.
     useradd --create-home --groups adm,sudo ci
     echo 'ci ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ci
     chown -R ci: /work
-    setpriv --reuid ci --regid ci --init-groups env HOME=/home/ci USER=ci LOGNAME=ci bash .github/scripts/ci.sh ubuntu-tests
+    as_ci bash .github/scripts/ci.sh ubuntu-tests
 }
 
 ubuntu_tests() {
@@ -213,7 +219,8 @@ fedora() {
     cargo build --release --locked --package ghrunner --package ghrunner-desktop
     cp target/release/ghrunner target/release/ghrunner-desktop dist/
     test "$(./dist/ghrunner version)" = "$APP_VERSION"
-    cargo test --locked --package ghrunner-core -- state:: accounts::
+    useradd --create-home ci
+    as_ci CARGO_TARGET_DIR=/home/ci/target cargo test --locked --package ghrunner-core -- state:: accounts::
     # The dependency notices the Ubuntu build of the same commit collected.
     mv dist/ubuntu/third-party-notices.tar.gz dist/
     rm -r dist/ubuntu

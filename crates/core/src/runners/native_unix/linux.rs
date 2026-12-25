@@ -3,7 +3,7 @@ use super::*;
 use crate::platform::look_path;
 use crate::runnerpkg::Asset;
 use crate::runners::host::{AclRecord, AclSnapshot, DockerInfo, ServiceState};
-use crate::runners::paths::{dir, gone, remove_all};
+use crate::runners::paths::{dir, remove_all};
 use crate::runners::record::{Isolation, RootlessState, journal_dir};
 use crate::runners::request::{OUTBOUND_WEB, READ_ONLY, READ_WRITE, Request, first_set, service_name};
 use crate::runners::setup::stage_into;
@@ -134,6 +134,9 @@ impl Host for Native {
         // Default ACLs make new files and folders inherit the grant; they only exist on folders.
         change_acl(&["-d", "-m", &entry("")], &folders)?;
         for file in &prior.files {
+            if !in_place(&file.path)? {
+                continue; // deleted or replaced since
+            }
             // Never take away access the account already had.
             if !file.access.is_empty() {
                 change_acl(&["-m", &entry(&file.access)], &[(&file.path).into()])?;
@@ -148,8 +151,8 @@ impl Host for Native {
     /// Removes the account's entries, puts back its original entries and
     /// masks, and drops masks or default ACLs that only the grant had created.
     fn restore_acl(&self, path: &str, account: &Account, prior: &AclSnapshot) -> Result<()> {
-        if gone(path) {
-            return Ok(());
+        if !in_place(path)? {
+            return Ok(()); // deleted, or moved with a link left behind
         }
         let who = format!("u:{}", account.name);
         if prior.recursive {
@@ -168,7 +171,7 @@ impl Host for Native {
         let mut before = BTreeMap::new();
         for file in &prior.files {
             before.insert(file.path.as_str(), file);
-            if !std::fs::symlink_metadata(&file.path).is_ok_and(|now| !now.is_symlink()) {
+            if !in_place(&file.path)? {
                 continue; // deleted or replaced since
             }
             let put = |default: bool, who: &str, access: &str| match access {
@@ -596,6 +599,15 @@ fn kill_processes(account: &Account) {
 fn setfacl(args: &[&str]) -> Result<()> {
     system("/usr/bin/setfacl", args)?;
     Ok(())
+}
+
+/// Whether the path, recorded without links, still leads to a file by itself.
+fn in_place(path: &str) -> io::Result<bool> {
+    match fs_err::canonicalize(path) {
+        Ok(now) => Ok(now == Path::new(path)),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) || e.raw_os_error() == Some(libc::ELOOP) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Changes ACL entries through open handles: whoever owns one of the folders can

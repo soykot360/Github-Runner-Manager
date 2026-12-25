@@ -226,7 +226,11 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
         if document().active_element().is_some_and(|element| element.tag_name() != "BODY") {
             return;
         }
-        focus_first(&[".cds--modal.is-visible .cds--modal-container [data-modal-primary-focus]", ".cds--modal.is-visible .cds--modal-container"]);
+        focus_first(&[
+            ".cds--modal.is-visible .cds--modal-container [data-modal-primary-focus]",
+            ".cds--modal.is-visible .cds--modal-footer .cds--btn:last-child:not(:disabled)",
+            ".cds--modal.is-visible .cds--modal-container",
+        ]);
     });
 
     let next = {

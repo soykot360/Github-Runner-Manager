@@ -169,5 +169,17 @@ fn folder_access_never_goes_through_a_link() {
     assert!(acl(&format!("{other}/secret")).access.is_empty());
     Native.restore_acl(&tree, &account, &before).unwrap();
     assert!(!holds(seen(), "nobody"));
+    // The folder moved and a link took its place.
+    Native.grant(&tree, &account, READ_WRITE, &before).unwrap();
+    std::fs::rename(&tree, format!("{tree}-moved")).unwrap();
+    std::os::unix::fs::symlink(format!("{tree}-moved"), &tree).unwrap();
+    Native.restore_acl(&tree, &account, &before).unwrap();
+    std::fs::remove_file(&tree).unwrap();
+    std::fs::rename(format!("{tree}-moved"), &tree).unwrap();
+    // A file with access of its own was replaced by a link.
+    let mut had = before.clone();
+    had.files.push(AclRecord { path: format!("{tree}/link"), access: "r--".into(), ..AclRecord::default() });
+    Native.grant(&tree, &account, READ_WRITE, &had).unwrap();
+    Native.restore_acl(&tree, &account, &had).unwrap();
     assert!(acl(&format!("{tree}/sub/run.sh")).access.is_empty() && !acl(&tree).has_default);
 }

@@ -221,6 +221,17 @@ test('a job that starts while the bulk dialog is open is named and needs consent
   await expect(consent).not.toBeChecked();
 });
 
+test('an options page without a field to type in gives the focus to its button', async ({ app: page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save options' })).toBeFocused();
+});
+
 test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
@@ -229,6 +240,10 @@ test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   const menu = page.getByRole('menu');
   await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(0); // positioned after it opens
   await withinViewport(page, '[role=menu]');
+  const items = menu.locator('[role=menuitem]:not([aria-disabled=true])');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
 });
 
 test('runner state refreshes by itself, and a failed refresh keeps the last list', async ({ page }) => {

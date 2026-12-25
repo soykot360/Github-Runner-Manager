@@ -407,6 +407,9 @@ impl Entry {
     }
 }
 
+/// The items of a menu that can be chosen.
+const ITEMS: &str = "[role^=menuitem]:not([aria-disabled=true])";
+
 #[derive(Properties, PartialEq)]
 pub struct MenuButtonProps {
     pub label: AttrValue,
@@ -456,7 +459,10 @@ pub fn MenuButton(props: &MenuButtonProps) -> Html {
                     let _ = menu.style().set_property("left", &format!("{left}px"));
                     let _ = menu.style().set_property("top", &format!("{}px", vertical(&anchor, size.height(), align.starts_with("top"))));
                 });
-                focus(&menu);
+                focus(&menu); // when every item is disabled
+                if let Some(first) = menu.cast::<Element>().and_then(|menu| all(&menu, ITEMS).into_iter().next()) {
+                    let _ = first.focus();
+                }
                 placed
             });
             move || drop(placed)
@@ -484,7 +490,7 @@ pub fn MenuButton(props: &MenuButtonProps) -> Html {
             }
             event.prevent_default();
             let Some(menu) = menu.cast::<Element>() else { return };
-            let items = all(&menu, "[role^=menuitem]:not([aria-disabled=true])");
+            let items = all(&menu, ITEMS);
             let at = active().and_then(|active| items.iter().position(|item| *item == active));
             let next = match at {
                 None => 0,

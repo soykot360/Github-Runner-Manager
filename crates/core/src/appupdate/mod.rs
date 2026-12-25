@@ -372,6 +372,6 @@ fn verify_payload(reader: impl Read, asset: &Artifact) -> Result<()> {
 }
 
 fn executable() -> Result<PathBuf> {
-    let program = std::env::current_exe()?.into_os_string().into_string().map_err(|_| anyhow!("the path of this program is not valid text"))?;
+    let program = crate::platform::program()?.into_os_string().into_string().map_err(|_| anyhow!("the path of this program is not valid text"))?;
     Ok(crate::runners::resolve(&program)?.into())
 }

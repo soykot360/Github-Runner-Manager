@@ -6,7 +6,6 @@ use ghrunner_backend::{Backend, Backup, Choice, Shell, watch};
 use ghrunner_core::appupdate::relaunch;
 use ghrunner_core::platform::VERSION;
 use ghrunner_core::runners::Check;
-use rfd::AsyncFileDialog;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -263,33 +262,24 @@ fn backup(kind: Backup) -> (&'static str, &'static str, &'static [&'static str])
 
 /// The dialog opens on the window's thread; its answer is awaited elsewhere.
 fn choose(window: &Window, runtime: &Runtime, choice: Choice, answer: Chosen) {
-    let dialog = AsyncFileDialog::new().set_parent(window);
-    let picked = match choice {
+    use system::Pick;
+    let (title, filter, pick) = match choice {
         Choice::Open(kind) => {
             let (kind, _, endings) = backup(kind);
-            dialog.set_title(format!("Open a {kind} backup")).add_filter("Runner Manager backup", endings).pick_file().boxed()
+            (format!("Open a {kind} backup"), Some(("Runner Manager backup", endings)), Pick::File)
         }
         Choice::Save(kind) => {
             let (kind, name, endings) = backup(kind);
-            dialog.set_title(format!("Save an encrypted {kind} backup")).set_file_name(name).add_filter("Runner Manager backup", endings).save_file().boxed()
+            (format!("Save an encrypted {kind} backup"), Some(("Runner Manager backup", endings)), Pick::Save(name))
         }
-        Choice::AppKey => dialog.set_title("Choose the GitHub App private key").add_filter("Private key", &["pem"]).pick_file().boxed(),
-        Choice::DownloadFolder => dialog.set_title("Choose where to save the application update").pick_folder().boxed(),
-        Choice::Package => dialog.set_title("Choose a downloaded application package").pick_file().boxed(),
+        Choice::AppKey => ("Choose the GitHub App private key".into(), Some(("Private key", &["pem"][..])), Pick::File),
+        Choice::DownloadFolder => ("Choose where to save the application update".into(), None, Pick::Folder),
+        Choice::Package => ("Choose a downloaded application package".into(), None, Pick::File),
     };
-    runtime.spawn(async move {
-        let picked = picked.await;
-        let _ = answer.send(Ok(picked.map(|file| file.path().to_owned())));
+    system::choose(window, runtime, &title, filter, pick, move |path| {
+        let _ = answer.send(Ok(path));
     });
 }
-
-trait Boxed: Future + Send + Sized + 'static {
-    fn boxed(self) -> std::pin::Pin<Box<dyn Future<Output = Self::Output> + Send>> {
-        Box::pin(self)
-    }
-}
-
-impl<F: Future + Send + 'static> Boxed for F {}
 
 /// Asks before it switches to a version installed while this one kept running, because quitting ends whatever is still
 /// going on in the window.
@@ -336,7 +326,7 @@ fn watch_runners(runtime: &Runtime, backend: Arc<Backend>, asker: Asker) {
 }
 
 pub fn launch(runtime: Runtime, background: bool) -> Result<()> {
-    let program = std::env::current_exe().context("could not find this program")?;
+    let program = ghrunner_core::platform::program().context("could not find this program")?;
     #[cfg(target_os = "linux")]
     gtk::glib::set_prgname(Some(crate::ID)); // by this, desktops find the app's icon and name
     #[allow(unused_mut)]

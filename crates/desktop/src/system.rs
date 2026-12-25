@@ -1,5 +1,6 @@
 //! What every system does in its own way: the clipboard, opening a page in the browser, questions, and the icon.
 use anyhow::{Result, bail};
+use std::path::PathBuf;
 use tao::monitor::MonitorHandle;
 use tao::window::Window;
 use tokio::runtime::Runtime;
@@ -167,6 +168,64 @@ pub fn question(window: &Window, runtime: &Runtime, text: &str, yes: impl FnOnce
             yes();
         }
     });
+}
+
+/// What a dialog for files is for.
+pub enum Pick {
+    File,
+    Folder,
+    /// A new file, with the name it proposes.
+    Save(&'static str),
+}
+
+/// Files of one kind: its name and the endings.
+type Filter = Option<(&'static str, &'static [&'static str])>;
+
+/// Asks for a file or folder; nothing was picked when the person cancels.
+#[cfg(target_os = "linux")]
+pub fn choose(window: &Window, _: &Runtime, title: &str, filter: Filter, pick: Pick, picked: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    use gtk::FileChooserAction::{Open, Save, SelectFolder};
+    use gtk::prelude::{FileChooserExt, NativeDialogExt};
+    use tao::platform::unix::WindowExtUnix;
+    let (action, accept) = match pick {
+        Pick::File => (Open, "_Open"),
+        Pick::Folder => (SelectFolder, "_Open"),
+        Pick::Save(_) => (Save, "_Save"),
+    };
+    let dialog = gtk::FileChooserNative::new(Some(title), Some(window.gtk_window()), action, Some(accept), Some("_Cancel"));
+    dialog.set_modal(true);
+    if let Pick::Save(name) = pick {
+        dialog.set_current_name(name);
+        dialog.set_do_overwrite_confirmation(true);
+    }
+    if let Some((name, endings)) = filter {
+        let kind = gtk::FileFilter::new();
+        kind.set_name(Some(name));
+        endings.iter().for_each(|ending| kind.add_pattern(&format!("*.{ending}")));
+        dialog.add_filter(kind);
+    }
+    // GTK does not keep the dialog; it lives in its own answer until that comes.
+    let open = std::cell::Cell::new(Some((dialog.clone(), picked)));
+    dialog.connect_response(move |dialog, answer| {
+        if let Some((_, picked)) = open.take() {
+            picked(dialog.filename().filter(|_| answer == gtk::ResponseType::Accept));
+        }
+    });
+    dialog.show();
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn choose(window: &Window, runtime: &Runtime, title: &str, filter: Filter, pick: Pick, picked: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    let mut dialog = rfd::AsyncFileDialog::new().set_parent(window).set_title(title);
+    if let Some((name, endings)) = filter {
+        dialog = dialog.add_filter(name, endings);
+    }
+    let answer: std::pin::Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match pick {
+        Pick::File => Box::pin(dialog.pick_file()),
+        Pick::Folder => Box::pin(dialog.pick_folder()),
+        Pick::Save(name) => Box::pin(dialog.set_file_name(name).save_file()),
+    };
+    runtime.spawn(async move { picked(answer.await.map(|file| file.path().to_owned())) });
 }
 
 /// Tells about a failure that the page can't show.

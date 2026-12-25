@@ -33,6 +33,19 @@ fn set(name: &str) -> Option<OsString> {
     env::var_os(name).filter(|v| !v.is_empty())
 }
 
+/// This program's file. After an upgrade Linux still names the replaced one,
+/// with a note behind it; the new one has its place.
+pub fn program() -> io::Result<PathBuf> {
+    env::current_exe().map(in_place)
+}
+
+fn in_place(program: PathBuf) -> PathBuf {
+    match program.to_str().and_then(|path| path.strip_suffix(" (deleted)")) {
+        Some(path) if cfg!(target_os = "linux") => path.into(),
+        _ => program,
+    }
+}
+
 /// The folder for this person's settings.
 pub fn config_dir() -> Result<PathBuf> {
     if cfg!(windows) {
@@ -153,4 +166,15 @@ pub fn hide_console(command: &mut std::process::Command) {
     std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000); // CREATE_NO_WINDOW
     #[cfg(not(windows))]
     let _ = command;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_replaced_program_is_found_where_it_was() {
+        let path = |text: &str| super::in_place(text.into()).into_os_string().into_string().unwrap();
+        assert_eq!(path("/usr/bin/ghrunner"), "/usr/bin/ghrunner");
+        let after = if cfg!(target_os = "linux") { "/usr/bin/ghrunner" } else { "/usr/bin/ghrunner (deleted)" };
+        assert_eq!(path("/usr/bin/ghrunner (deleted)"), after);
+    }
 }
