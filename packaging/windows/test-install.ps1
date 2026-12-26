@@ -12,6 +12,15 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
 $savedPath = $env:PATH
 $savedLocalAppData = $env:LOCALAPPDATA
 
+# Windows can hold a program's file for a moment after it ended.
+function Remove-Scratch {
+    for ($try = 1; $try -lt 20 -and (Test-Path -LiteralPath $scratch); $try++) {
+        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $scratch) { Start-Sleep -Milliseconds 500 }
+    }
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+
 function Check-Programs([string]$Directory) {
     $cli = Join-Path $Directory ghrunner.exe
     $desktop = Join-Path $Directory ghrunner-desktop.exe
@@ -118,7 +127,7 @@ try {
 } finally {
     $env:PATH = $savedPath
     $env:LOCALAPPDATA = $savedLocalAppData
-    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+    Remove-Scratch
 }
 if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $archive -PathType Leaf)) {
     throw 'Expected Windows preview installer and archive'
@@ -159,5 +168,5 @@ try {
     if ((Test-Path -LiteralPath $installed) -and !(Get-ChildItem -Force -LiteralPath $installed)) {
         Remove-Item -LiteralPath $installed
     }
-    Remove-Item -LiteralPath $scratch -Recurse -Force
+    Remove-Scratch
 }
