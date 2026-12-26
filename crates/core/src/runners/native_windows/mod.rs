@@ -826,7 +826,16 @@ impl Host for Native {
     fn remove_service(&self, name: &str) -> Result<()> {
         let Some(service) = open_service(name)? else { return Ok(()) };
         service.stop()?;
-        Ok(service.delete()?)
+        service.delete()?;
+        drop(service);
+        // Windows keeps it until every program that looks at it, such as a monitor, has let go.
+        for _ in 0..40 {
+            if !matches!(open_service(name), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        Ok(())
     }
 
     fn control_service(&self, name: &str, action: &str) -> Result<()> {

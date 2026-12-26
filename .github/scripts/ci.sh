@@ -218,13 +218,13 @@ fedora() {
     frontend
     export GHRUNNER_VERSION=$APP_VERSION
     cargo build --release --locked --package ghrunner --package ghrunner-desktop
+    mkdir -p dist
     cp target/release/ghrunner target/release/ghrunner-desktop dist/
     test "$(./dist/ghrunner version)" = "$APP_VERSION"
     useradd --create-home ci
     as_ci CARGO_TARGET_DIR=/home/ci/target cargo test --locked --package ghrunner-core -- state:: accounts::
     # The dependency notices the Ubuntu build of the same commit collected.
-    mv dist/ubuntu/third-party-notices.tar.gz dist/
-    rm -r dist/ubuntu
+    mv ubuntu/third-party-notices.tar.gz dist/
     bash packaging/fedora/build.sh dist
     bash packaging/fedora/test-install.sh dist "$APP_VERSION"
     sbom fedora
