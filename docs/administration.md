@@ -6,7 +6,7 @@ Run the Desktop and CLI in the same regular user's session. Encrypted profile
 metadata and vault entries belong to that user's desktop identity. On Ubuntu an
 unlocked Secret Service collection must be running. Windows uses Credential
 Manager. macOS uses the active user's Keychain. See [installation](installation.md)
-for compatible preview packages and verification steps. On a server without a
+for compatible packages and verification steps. On a server without a
 desktop session, add runners with registration tokens instead; they need no
 vault.
 

@@ -9,8 +9,7 @@ the checksum before it installs anything, and refuses older versions.
 
 **Channels:** **stable** takes stable releases only; **beta** also takes
 beta, alpha and release-candidate versions. Until you choose one, a beta uses
-the beta channel and a stable version the stable channel. While the app is in
-preview, releases are betas, so keep beta.
+the beta channel and a stable version the stable channel.
 
 **Desktop:** **Application updates** (or **About → Check for updates**).
 Choose the channel and how often to check, then **Install update**: the app
@@ -23,7 +22,7 @@ you already have.
 **CLI:** the same from a terminal.
 
 ```sh
-ghrunner update preferences set beta 24      # channel, and hours between Desktop checks: 0 (manual), 6 or 24
+ghrunner update preferences set stable 24    # channel, and hours between Desktop checks: 0 (manual), 6 or 24
 ghrunner update check                         # "status": "up_to_date" or "available"
 ghrunner update install                       # Ubuntu asks for administrator approval
 ghrunner update install --channel beta        # one-off, without changing the preference
