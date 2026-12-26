@@ -114,6 +114,7 @@ jobs:
         run: |
           keychain="$RUNNER_TEMP/runner-manager-test.keychain"
           security create-keychain -p ci-test-password "$keychain"
+          security set-keychain-settings "$keychain" # no auto-lock: a slow build outlasts the default 5 minutes
           trap 'security delete-keychain "$keychain"' EXIT
           security list-keychains -d user -s "$keychain"
           security default-keychain -d user -s "$keychain"
