@@ -1,6 +1,10 @@
-## GitHub Runner Manager 1.0.0
+## GitHub Runner Manager 1.0.1
 
-The first stable release. It sets up and manages GitHub Actions self-hosted
+Two small text fixes since 1.0.0: `repos`, `orgs` and other commands that need an account
+no longer suggest a registration token, and `ghrunner toolchain list` shows an empty list
+as `null` again. Nothing else in the app changed.
+
+GitHub Runner Manager sets up and manages GitHub Actions self-hosted
 runners on Linux, macOS and Windows, from a desktop app or the `ghrunner` command.
 
 - **Add a runner in two steps.** Choose the repository or organization, check
@@ -25,7 +29,7 @@ runners on Linux, macOS and Windows, from a desktop app or the `ghrunner` comman
   it is installed. On Ubuntu one update covers the desktop app and the command.
 
 **Coming from a beta:** the whole app is written in Rust since 1.0.0-beta.2 and works as
-before. Install 1.0.0 under **Application updates**; your runners,
+before. Install 1.0.1 under **Application updates**; your runners,
 accounts and settings stay. The beta channel also offers stable releases. Choose
 **Stable only** there if you don't want later betas.
 

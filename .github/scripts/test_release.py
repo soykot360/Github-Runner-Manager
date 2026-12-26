@@ -9,8 +9,8 @@ import release
 
 class ReleaseTests(unittest.TestCase):
     def test_release_needs_its_own_notes(self):
-        self.assertEqual(release.notes("1.0.0").name, "stable-release-notes.md")
-        for version in ("1.0.1", "0.0.1-beta.1"):
+        self.assertEqual(release.notes("1.0.1").name, "stable-release-notes.md")
+        for version in ("0.0.1", "0.0.1-beta.1"):
             with self.subTest(version=version), mock.patch.object(release, "repo_api") as api:
                 with self.assertRaisesRegex(ValueError, "does not describe"):
                     release.evidence(version, 1, 2, "a" * 40)

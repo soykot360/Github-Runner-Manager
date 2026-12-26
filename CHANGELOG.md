@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-26
+
 ### Fixed
 
 - Without an account, `repos`, `orgs` and other commands that need one no longer suggest a
@@ -343,6 +345,7 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[1.0.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/soykot360/Github-Runner-Manager/compare/v1.0.0-beta.2...v1.0.0
 [1.0.0-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.2
 [0.1.1-beta.12]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.11...v0.1.1-beta.12
