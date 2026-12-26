@@ -1,4 +1,4 @@
-## GitHub Runner Manager 1.0.0-beta.1
+## GitHub Runner Manager 1.0.0-beta.2
 
 **The whole app is now written in Rust.** The Desktop and the `ghrunner` command look and
 work as before, and your runners, accounts and settings stay. This prerelease is the last
@@ -37,7 +37,7 @@ download with the published SHA-256 checksums and `gh attestation verify`,
 then approve the app once as described in [installation](https://github.com/soykot360/Github-Runner-Manager/blob/production/docs/installation.md).
 Keep Gatekeeper and SmartScreen on. This is a prerelease.
 
-Compare: [v0.1.1-beta.12...v1.0.0-beta.1](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.1).
+Compare: [v0.1.1-beta.12...v1.0.0-beta.2](https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.2).
 
 ## GitHub Runner Manager 0.1.1-beta.12
 
