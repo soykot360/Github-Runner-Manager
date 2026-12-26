@@ -191,7 +191,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: preview-binaries-${{ matrix.os }}
-          path: dist/ubuntu
+          path: ubuntu # not in dist: what is there on this machine is uploaded with the packages
       - name: Build, test and package in a Fedora container
         env:
           CI_DIND_OUT: dist
@@ -308,7 +308,7 @@ jobs:
         shell: bash
         run: |
           for platform in ubuntu-26.04 ubuntu-26.04-arm ubuntu-24.04 ubuntu-24.04-arm windows-2025 windows-11-arm macos-26 macos-26-intel fedora-45-amd64 fedora-45-arm64; do
-            (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS)
+            (cd "preview/preview-binaries-$platform" && sha256sum --check SHA256SUMS && diff <(cut -c67- SHA256SUMS | sort) <(find . -mindepth 1 -maxdepth 1 ! -name SHA256SUMS -printf '%f\n' | sort))
           done
       - id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

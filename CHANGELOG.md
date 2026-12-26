@@ -2,7 +2,10 @@
 
 ## [Unreleased]
 
-## [1.0.0-beta.1] - 2026-12-26
+## [1.0.0-beta.2] - 2026-12-26
+
+There is no 1.0.0-beta.1 release: its Fedora packages came with a leftover folder, and the
+release check refused them.
 
 ### Changed
 
@@ -32,6 +35,8 @@
   to somebody else got stricter checks.
 - `ghrunner toolchain remove` said it was done when no such version was installed; it now names the
   installed ones. Java versions can be installed, repaired and removed by their full name.
+- On Windows a removed runner's service could still be there for a moment, so adding the same
+  runner again at once could fail. Removal now waits until it is gone.
 - A just-in-time runner waited for ever once GitHub stopped accepting its credential.
 - Failures that went unreported: restoring folder access on macOS, reading a runner's variables
   and handing over a new password on Windows, and looking up a user for the outbound limit.
@@ -327,7 +332,7 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
-[1.0.0-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.1
+[1.0.0-beta.2]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.2
 [0.1.1-beta.12]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.11...v0.1.1-beta.12
 [0.1.1-beta.11]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.11
 [0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9
