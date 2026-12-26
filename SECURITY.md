@@ -1,7 +1,7 @@
 # Security policy
 
-This development preview is intended for evaluation with a regular operating
-system user. Fixes ship in the newest prerelease; update before reporting. Use disposable VMs for untrusted runner workloads. Access to a
+Run GitHub Runner Manager as a regular operating
+system user. Fixes ship in the newest release; update before reporting. Use disposable VMs for untrusted runner workloads. Access to a
 rootful Docker socket grants administrator-equivalent control over the host.
 
 Report vulnerabilities through

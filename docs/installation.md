@@ -1,7 +1,7 @@
-# Install the preview
+# Installation and verification
 
 Download standalone packages from [GitHub Releases](https://github.com/soykot360/Github-Runner-Manager/releases).
-The preview manages repository and organization runners on github.com:
+GitHub Runner Manager manages repository and organization runners on github.com:
 discovery, setup with a registration token or a saved account, restricted
 service users, operation and removal, here and on your other computers over
 SSH. See the
@@ -20,7 +20,7 @@ payload's size and SHA-256 digest.
 
 ```sh
 repo=soykot360/Github-Runner-Manager
-tag=v1.0.0-beta.2    # the release you chose
+tag=v1.0.0    # the release you chose
 gh release verify "$tag" --repo "$repo"
 cosign verify-blob --bundle manifest.cosign.bundle.json \
   --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/heads/production" \
@@ -54,7 +54,7 @@ For the CLI, extract the matching `ghrunner-cli_*.tar.gz`, run
 `./ghrunner-cli/ghrunner version`. Copy the executable to a directory on your
 user PATH if desired. To uninstall, remove the app and the CLI copy.
 
-![The mounted macOS beta DMG in Finder showing the app, Applications shortcut and drag-and-drop instructions](images/macos-dmg-finder.png)
+![The mounted macOS DMG in Finder showing the app, Applications shortcut and drag-and-drop instructions](images/macos-dmg-finder.png)
 
 ## Ubuntu 26.04 and 24.04 LTS
 

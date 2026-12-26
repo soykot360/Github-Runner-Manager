@@ -5,11 +5,11 @@
   <img src="assets/branding/wordmark-light.svg" alt="GitHub Runner Manager" width="440">
 </picture>
 
-[**User guide**](docs/guide/README.md) · [Download the preview](https://github.com/soykot360/Github-Runner-Manager/releases) · [Installation and verification](docs/installation.md) · [CLI reference](docs/guide/cli-reference.md) · [Brand assets](assets/branding/README.md)
+[**User guide**](docs/guide/README.md) · [Download](https://github.com/soykot360/Github-Runner-Manager/releases) · [Installation and verification](docs/installation.md) · [CLI reference](docs/guide/cli-reference.md) · [Brand assets](assets/branding/README.md)
 
 [![Production branch CI](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml/badge.svg?branch=production)](https://github.com/soykot360/Github-Runner-Manager/actions/workflows/ci.yml?query=branch%3Aproduction)
 
-Development preview of a cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md)). The Desktop also manages the runners of your other Linux and macOS computers [over SSH](docs/guide/4-operate.md#other-computers).
+A cross-platform, local-first GitHub Actions runner administration platform. It manages repository and organization runners on github.com: GitHub account profiles and discovery, and setting up and operating self-hosted runners on Linux, macOS and Windows from the Desktop app or CLI ([capabilities](docs/runner-capabilities.md)). The Desktop also manages the runners of your other Linux and macOS computers [over SSH](docs/guide/4-operate.md#other-computers).
 
 ![The Desktop app: runners on this computer with their service and GitHub state](docs/guide/images/runners.png)
 
@@ -60,11 +60,11 @@ Use `ghrunner runner package download DIRECTORY` to download the pinned upstream
 runner archive for the current OS and architecture. The command verifies SHA-256
 and size before returning the path. Run it with an existing directory.
 
-## Build the desktop preview
+## Build the Desktop
 
 Use Node.js 26.15.1 and the CLI build prerequisites above. On Linux also install
 `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` (Fedora: `gtk3-devel` and
-`webkit2gtk4.1-devel`). On Windows the desktop preview uses
+`webkit2gtk4.1-devel`). On Windows the Desktop uses
 the Microsoft Edge WebView2 runtime.
 
 ```sh
@@ -86,7 +86,7 @@ List runner groups with `ghrunner --account ID groups list org ORGANIZATION`.
 GitHub makes them available according to the
 selected token's permissions and the target's plan.
 
-## Preview build evidence
+## Build evidence
 
 See [installation and verification](docs/installation.md) for the native packages
 and how to verify their publisher. [Third-party notices](THIRD_PARTY_NOTICES.md) describe

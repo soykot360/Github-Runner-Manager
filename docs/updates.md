@@ -50,11 +50,11 @@ use here and installs it there over SSH (Ubuntu 24.04 and 26.04). It needs root 
 ```sh
 ghrunner version
 ghrunner update preferences
-ghrunner update preferences set beta 24
-ghrunner update check --channel beta
-ghrunner update install --channel beta
-ghrunner update download ~/Downloads --channel beta
-ghrunner update verify ~/Downloads/PACKAGE --channel beta
+ghrunner update preferences set stable 24
+ghrunner update check
+ghrunner update install
+ghrunner update download ~/Downloads
+ghrunner update verify ~/Downloads/PACKAGE
 ```
 
 The CLI offers the CLI package and prints JSON. Desktop offers the Desktop

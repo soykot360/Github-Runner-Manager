@@ -10,7 +10,7 @@ healthy result looks like.
 | # | Check | Healthy result | If not |
 | --- | --- | --- | --- |
 | 1 | `ghrunner version` | The version you expect | [Update](6-maintain.md#app-updates) |
-| 2 | `ghrunner update check --channel beta` | `"status": "up_to_date"` | `ghrunner update install --channel beta` |
+| 2 | `ghrunner update check` | `"status": "up_to_date"` | `ghrunner update install` |
 | 3 | `ghrunner doctor` | `"systemctl": true` on Linux (`"launchctl"` on macOS, `"sc.exe"` on Windows); `"git": true`; `"docker": true` if jobs use Docker | Install the missing tool |
 | 4 | `ghrunner monitor` | `"alerts": []` | Read each alert; see the table below |
 | 5 | `ghrunner runner list` | Every runner has `"installed": true, "running": true` | `ghrunner runner start NAME`, then `ghrunner runner logs NAME` |
