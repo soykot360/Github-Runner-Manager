@@ -1,0 +1,97 @@
+version: 2
+updates:
+  # The default branch is production. Omitting target-branch also applies
+  # the security-update grouping and labels to default-branch security PRs.
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: cron
+      cronjob: "17 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, rust]
+    allow:
+      - dependency-type: all
+    groups:
+      native-security-rust:
+        patterns: ["sigstore-*", "rusqlite", "*-src", "aws-lc-*", "rustls*", "aes-gcm", "argon2", "pkcs8", "wry", "tao", "tray-icon", "rfd", "windows-sys", "objc2*", "zbus*"]
+        update-types: [minor, patch]
+      compatible-rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      rust-security-fixes:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: fix
+      include: scope
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: cron
+      cronjob: "37 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, github_actions]
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
+      routine-build-actions:
+        patterns: ["actions/*", "msys2/setup-msys2"]
+        update-types: [minor, patch]
+      actions-security-fixes:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: ci
+      include: scope
+  - package-ecosystem: npm
+    directory: "/desktop/ui"
+    schedule:
+      interval: cron
+      cronjob: "57 3 * * *"
+    rebase-strategy: auto
+    open-pull-requests-limit: 5
+    labels: [dependencies, javascript]
+    groups:
+      native-frontend:
+        patterns: ["@ibm/plex-*"]
+        update-types: [minor, patch]
+      compatible-frontend:
+        patterns: ["*"]
+        exclude-patterns: ["@playwright/test"]
+        update-types: [minor, patch]
+      frontend-security-fixes:
+        applies-to: security-updates
+        patterns: ["*"]
+        exclude-patterns: ["@playwright/test"]
+        update-types: [minor, patch]
+    # Coupled with the pinned Playwright container image; updated atomically by toolchain_update.py.
+    ignore:
+      - dependency-name: "@playwright/test"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+  - package-ecosystem: pip
+    directory: "/packaging/macos"
+    schedule:
+      interval: cron
+      cronjob: "27 4 * * *"
+    open-pull-requests-limit: 3
+    rebase-strategy: auto
+    labels: [dependencies]
+    groups:
+      macos-packaging-python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      pip-security-fixes:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: build
+      include: scope

@@ -1,0 +1,27 @@
+# Reviewed notices about packages that are no longer maintained. None is a vulnerability and none has a
+# fixed version. They fail CI again after the date: look for a Yew or tray-icon release without them first.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+effectiveUntil = 2027-03-31
+reason = "bincode: unmaintained, no vulnerability. Comes with Yew (gloo-worker), which the interface doesn't use"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+effectiveUntil = 2027-03-31
+reason = "proc-macro-error: unmaintained, no vulnerability. Yew's macros use it while compiling only"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+effectiveUntil = 2027-03-31
+reason = "zvariant: merged into zbus 6, no vulnerability. Comes with ksni (tray icon on Linux)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+effectiveUntil = 2027-03-31
+reason = "zbus_names: merged into zbus 6, no vulnerability. Comes with ksni"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+effectiveUntil = 2027-03-31
+reason = "zvariant_derive: merged into zbus 6, no vulnerability. Comes with ksni"

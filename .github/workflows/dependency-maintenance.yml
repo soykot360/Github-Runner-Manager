@@ -1,0 +1,67 @@
+name: Dependency maintenance
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  # GitHub skips most scheduled runs, so also review as soon as a check finishes. The job runs
+  # production's own code and never checks out the branch that was tested.
+  workflow_run:
+    workflows: [CI, CodeQL]
+    types: [completed]
+    branches: [production, 'dependabot/**', 'ci/toolchain-*']
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Merge the first eligible update
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: dependency-maintenance-production
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && github.event_name == 'workflow_dispatch' && !inputs.apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review candidate updates
+        env:
+          CI_DIND_APK: github-cli
+          GH_TOKEN: ${{ github.token }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/dependency_maintenance.py
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
+  merge:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && (github.event_name == 'schedule' || inputs.apply || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recheck eligibility and apply the protected squash
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          GH_TOKEN: ${{ github.token }}
+          POLICY_SHA: ${{ github.sha }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA bash .github/scripts/ci.sh summary python3 -B .github/scripts/dependency_maintenance.py --apply
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup

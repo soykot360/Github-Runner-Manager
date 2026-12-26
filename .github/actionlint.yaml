@@ -1,0 +1,5 @@
+# Extend the labels recognized by actionlint 1.7.12 for GitHub-hosted Ubuntu.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

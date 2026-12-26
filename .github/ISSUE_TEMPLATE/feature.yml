@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest an improvement to runner management.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private reporting link for vulnerabilities. Omit credentials and sensitive logs.
+  - type: textarea
+    id: details
+    attributes:
+      label: Use case
+      description: Describe the problem and the outcome you need.
+    validations:
+      required: true

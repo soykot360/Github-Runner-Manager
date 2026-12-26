@@ -1,0 +1,64 @@
+name: Toolchain version review
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Open or refresh an automated toolchain update pull request
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: toolchain-maintenance-production
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && github.event_name == 'workflow_dispatch' && !inputs.apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare upstream stable versions
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          GH_TOKEN: ${{ github.token }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/toolchain_report.py
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
+  update:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production' && (github.event_name == 'schedule' || inputs.apply)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare upstream stable versions
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          GH_TOKEN: ${{ github.token }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN bash .github/scripts/ci.sh summary python3 -B .github/scripts/toolchain_report.py
+      - name: Propose verified toolchain and container updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY_SHA: ${{ github.sha }}
+          NODE_VERSION: '26.15.1'
+        run: >-
+          exec scripts/ci-dind.sh -e GH_TOKEN -e POLICY_SHA -e NODE_VERSION
+          bash .github/scripts/ci.sh summary bash .github/scripts/ci.sh box ubuntu-24.04 toolchain-update
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup

@@ -1,0 +1,845 @@
+@use '@carbon/styles' as carbon with ($css--font-face: false);
+
+// Themes live on <html>, not on a wrapper, so <body>, the native window gaps and overlays that
+// Carbon portals into <body> all share the active theme. Carbon already emits the white theme on
+// :root; dark applies when the system asks for it unless the user chose light, or when the user chose dark.
+:root {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    @include carbon.theme(carbon.$g100);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  @include carbon.theme(carbon.$g100);
+
+  color-scheme: dark;
+}
+
+// Softer than Carbon's square default: one radius for controls, one for the surfaces around them.
+:root {
+  --radius-control: 0.375rem;
+  --radius-surface: 0.625rem;
+}
+
+.cds--btn, .cds--menu-button__trigger, .cds--search-input, .cds--inline-notification, .choice {
+  border-radius: var(--radius-control);
+}
+
+.cds--text-input, .cds--select-input, .cds--list-box, .cds--number input[type='number'], .cds--number input[type='text'] {
+  border: 1px solid carbon.$border-strong-01;
+  border-radius: var(--radius-control);
+}
+
+.cds--modal-container, .workspace .cds--data-table-container, .cds--menu {
+  overflow: hidden;
+  border-radius: var(--radius-surface);
+}
+
+.cds--menu {
+  overflow-y: auto;
+}
+
+// Dialog buttons sit at the end at their natural size, instead of filling the whole footer.
+.cds--modal-container .cds--modal-footer {
+  display: flex;
+  block-size: auto;
+  justify-content: flex-end;
+  gap: carbon.$spacing-03;
+  padding: carbon.$spacing-05;
+}
+
+.cds--modal-container .cds--modal-footer.cds--modal-footer .cds--btn.cds--btn {
+  flex: 0 1 auto;
+  align-items: center;
+  inline-size: auto;
+  min-inline-size: 7rem;
+  max-inline-size: none;
+  min-block-size: 2.5rem;
+  block-size: auto;
+  padding-block: carbon.$spacing-03;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+// The window is the viewport: the shell fills it exactly and only the content area scrolls.
+html, body, #root {
+  block-size: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+// The window is a container, so its narrow layout follows zoom and the root text size, not only pixels.
+#root {
+  container: window / inline-size;
+}
+
+html {
+  background-color: carbon.$background;
+}
+
+code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.shell {
+  display: grid;
+  block-size: 100%;
+  grid-template:
+    'header header' auto
+    'nav main' minmax(0, 1fr) / 13rem minmax(0, 1fr);
+  color: carbon.$text-primary;
+}
+
+.topbar {
+  grid-area: header;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: carbon.$spacing-05;
+  min-block-size: 3rem;
+  padding-inline: carbon.$spacing-05 carbon.$spacing-03;
+  border-block-end: 1px solid carbon.$border-subtle;
+  background-color: carbon.$background;
+  color: carbon.$text-primary;
+
+  @include carbon.type-style('heading-compact-01');
+}
+
+.app-brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: carbon.$spacing-04;
+}
+
+// Carbon ghost buttons use link blue; in the application header they read as plain controls.
+.topbar .cds--btn--ghost {
+  color: carbon.$text-primary;
+}
+
+// The actions wrap under the name when the window is narrow or zoomed, instead of overlapping it.
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 30rem;
+  min-inline-size: 0;
+  gap: carbon.$spacing-02 carbon.$spacing-04;
+}
+
+// The current account: every GitHub action uses it, so it stays in view and readable.
+.account-switcher {
+  flex: 0 1 18rem;
+  min-inline-size: 0;
+}
+
+.account-switcher .cds--select-input__wrapper,
+.account-switcher .cds--select-input {
+  inline-size: 100%;
+  min-inline-size: 9rem;
+  max-inline-size: none;
+  text-overflow: ellipsis;
+}
+
+.account-switcher .cds--select--inline .cds--select-input {
+  border-block-end: 1px solid carbon.$border-strong-01;
+}
+
+.account-switcher .cds--select--inline .cds--label {
+  color: carbon.$text-secondary;
+  white-space: nowrap;
+}
+
+.release-channel {
+  display: block;
+  margin-block-start: auto;
+  padding: carbon.$spacing-05 carbon.$spacing-04 0;
+  color: carbon.$text-secondary;
+  overflow-wrap: anywhere;
+
+  @include carbon.type-style('helper-text-01');
+}
+
+.navigation {
+  display: flex;
+  grid-area: nav;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: carbon.$spacing-04 carbon.$spacing-03 carbon.$spacing-05;
+  border-inline-end: 1px solid carbon.$border-subtle-01;
+  background-color: carbon.$layer-01;
+}
+
+.nav-group + .nav-group {
+  margin-block-start: carbon.$spacing-04;
+}
+
+.nav-group__label {
+  display: block;
+  padding: carbon.$spacing-03 carbon.$spacing-04;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('label-01');
+}
+
+.navigation button {
+  display: flex;
+  align-items: center;
+  gap: carbon.$spacing-04;
+  min-block-size: 2.5rem;
+  inline-size: 100%;
+  padding-inline: carbon.$spacing-04;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: carbon.$text-secondary;
+  cursor: pointer;
+  text-align: start;
+
+  @include carbon.type-style('body-compact-01');
+}
+
+.navigation button:hover {
+  background-color: carbon.$layer-hover-01;
+  color: carbon.$text-primary;
+}
+
+.navigation button:focus-visible {
+  outline: 2px solid carbon.$focus;
+  outline-offset: -2px;
+}
+
+.navigation button[aria-current='page'] {
+  background-color: carbon.$layer-selected-01;
+  color: carbon.$text-primary;
+  font-weight: 600;
+}
+
+.workspace {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: carbon.$spacing-05;
+  min-inline-size: 0;
+  overflow: auto;
+  padding: carbon.$spacing-06 clamp(#{carbon.$spacing-05}, 3vw, #{carbon.$spacing-07});
+  background-color: carbon.$background;
+}
+
+// Tables use the whole window; running text and forms keep a readable width of their own.
+.workspace > * {
+  flex-shrink: 0;
+}
+
+// Narrow, zoomed or large-text windows: the navigation becomes an icon rail with the same
+// destinations, and each label stays the button's accessible name.
+@container window (max-width: 44rem) {
+  .shell {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  // Anchors the visually hidden labels, so they stay inside the scrolling navigation.
+  .navigation button, .nav-group {
+    position: relative;
+  }
+
+  .navigation button {
+    justify-content: center;
+    padding-inline: carbon.$spacing-04;
+  }
+
+  .nav-group + .nav-group {
+    border-block-start: 1px solid carbon.$border-subtle-01;
+    margin-block-start: carbon.$spacing-03;
+    padding-block-start: carbon.$spacing-03;
+  }
+
+  // The window's title bar has the name too.
+  .app-brand {
+    position: relative;
+  }
+
+  .app-brand__name, .nav-group__label, .nav-label, .release-channel {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    white-space: nowrap;
+  }
+}
+
+// The heading takes focus when a dialog's opener is gone; it is not in the tab order.
+.workspace h1:focus {
+  outline: none;
+}
+
+.workspace h1 {
+  @include carbon.type-style('heading-04');
+}
+
+.workspace h2, .cds--modal h2.section-title {
+  @include carbon.type-style('heading-03');
+}
+
+.description, .feedback {
+  max-inline-size: 48rem;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('body-01');
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: carbon.$spacing-05;
+  min-inline-size: 0;
+}
+
+// Action bars: buttons keep their natural width and wrap as a group.
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: carbon.$spacing-03;
+}
+
+// Form rows: fields grow and wrap onto new lines. Actions go in a .toolbar below the row.
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: carbon.$spacing-05;
+  max-inline-size: 64rem;
+}
+
+.form-row > .field {
+  flex: 1 1 24rem;
+  min-inline-size: 0;
+}
+
+.form-row > .field--narrow {
+  flex: 0 1 12rem;
+  min-inline-size: 10rem;
+}
+
+.field--account {
+  max-inline-size: 32rem;
+}
+
+.empty-state {
+  display: grid;
+  gap: carbon.$spacing-03;
+  max-inline-size: 40rem;
+  padding: carbon.$spacing-06 0;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('body-01');
+}
+
+.empty-state > .empty {
+  color: carbon.$text-primary;
+
+  @include carbon.type-style('heading-compact-02');
+}
+
+// Resource picker options: owner muted, name emphasised. Long names wrap instead of truncating, so
+// the picker lets its options grow past Carbon's fixed single-line height.
+.resource-picker .cds--list-box__menu-item,
+.resource-picker .cds--list-box__menu-item__option {
+  block-size: auto;
+}
+
+.resource-picker .cds--list-box__menu-item__option {
+  min-block-size: 2.5rem;
+  padding-block: carbon.$spacing-03;
+  white-space: normal;
+}
+
+.resource-option {
+  display: flex;
+  align-items: center;
+  gap: carbon.$spacing-03;
+  min-inline-size: 0;
+}
+
+.resource-option__name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.resource-option__owner {
+  color: carbon.$text-secondary;
+}
+
+.resource-option .cds--tag {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+// Tables keep their columns inside the content area; long names and paths wrap.
+.workspace .cds--data-table-container {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid carbon.$border-subtle;
+}
+
+// anywhere (not break-word) lets long names shrink a column, so the actions column stays inside the window.
+.workspace .cds--data-table td {
+  overflow-wrap: anywhere;
+}
+
+// Short values such as macOS or offline never break inside the word.
+.workspace .cds--data-table td.short-cell {
+  overflow-wrap: normal;
+}
+
+// The name column: first, or after the selection checkbox.
+.workspace .cds--data-table td:first-child:not(.cds--table-column-checkbox),
+.workspace .cds--data-table td.cds--table-column-checkbox + td {
+  min-inline-size: 10rem;
+}
+
+.workspace .cds--data-table td.actions-cell {
+  inline-size: 1%;
+}
+
+.actions-cell .toolbar {
+  flex-wrap: nowrap;
+
+  // Stacked in a narrow window, so no action is cut off at the right.
+  @media (width < 60rem) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+// Without the room Carbon keeps for an icon, the buttons fit beside the other columns.
+.actions-cell .cds--btn--tertiary {
+  min-inline-size: 0;
+  padding-inline-end: carbon.$spacing-05;
+}
+
+.workspace .cds--data-table td.runners-cell,
+.workspace .cds--data-table td.labels-cell {
+  min-inline-size: 7rem;
+}
+
+.workspace .cds--data-table td.setup-cell {
+  min-inline-size: 11rem;
+}
+
+.details-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: carbon.$spacing-03 carbon.$spacing-06;
+  margin: 0;
+
+  @include carbon.type-style('body-01');
+}
+
+.details-list dt {
+  color: carbon.$text-secondary;
+}
+
+.details-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.permission-list > div, .capability-list > li {
+  margin-block: carbon.$spacing-03;
+  padding-block: carbon.$spacing-03;
+  border-block-start: 1px solid carbon.$border-subtle;
+}
+
+.permission-list dt {
+  font-weight: 600;
+}
+
+.permission-list dd {
+  margin: carbon.$spacing-02 0;
+}
+
+.capability-list .cds--tag {
+  margin-inline-start: carbon.$spacing-03;
+}
+
+.instructions {
+  padding-inline-start: carbon.$spacing-06;
+  list-style: decimal;
+}
+
+// Programmatic focus target for passive dialogs; it is not in the tab order.
+.dialog-body:focus {
+  outline: none;
+}
+
+.release-notes {
+  white-space: pre-wrap;
+}
+
+// A button (it opens a dialog) shown as a Carbon link inside table cells.
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: carbon.$link-primary;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+
+.link-button:hover {
+  color: carbon.$link-primary-hover;
+  text-decoration: underline;
+}
+
+.link-button:focus-visible, .log-view:focus-visible {
+  outline: 2px solid carbon.$focus;
+}
+
+// The plain link colour is under 4.5:1 on a hovered or selected row.
+.cds--data-table :is(tr:hover, .cds--data-table--selected) :is(.link-button, .cds--btn--tertiary:not(:hover, :active, :disabled), .cds--btn--ghost:not(:disabled)) {
+  color: carbon.$link-primary-hover;
+}
+
+.runner-name {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
+}
+
+// Runners on this computer.
+.workspace h2.section-heading {
+  margin-block-start: carbon.$spacing-05;
+}
+
+.stack-tight {
+  display: grid;
+  gap: carbon.$spacing-03;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.details-row {
+  display: contents;
+}
+
+.risk {
+  color: carbon.$text-error;
+}
+
+.cell-detail {
+  display: block;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('helper-text-01');
+}
+
+.bulk-bar {
+  padding: carbon.$spacing-02 carbon.$spacing-05;
+  background: carbon.$layer;
+}
+
+// Selectable runner rows: spare width goes to the name and repository, not to the actions.
+.workspace .cds--data-table td.cds--table-column-checkbox + td {
+  inline-size: 35%;
+}
+
+// Two lines at most, so a long repository name can't stretch the row; runner details show all of it.
+.cell-detail--clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.long-text {
+  display: block;
+  min-inline-size: 0;
+}
+
+.long-text__cut {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.long-text__more {
+  display: block;
+  min-block-size: 1.5rem;
+  white-space: nowrap;
+
+  @include carbon.type-style('helper-text-01');
+}
+
+// Error red is under 4.5:1 on table rows; the status tag carries the colour, the text stays primary.
+.cell-detail--warning {
+  color: carbon.$text-primary;
+  font-weight: 600;
+}
+
+.plain-list {
+  display: grid;
+  gap: carbon.$spacing-03;
+  max-inline-size: 48rem;
+  padding: 0;
+  list-style: none;
+  color: carbon.$text-secondary;
+
+  @include carbon.type-style('body-01');
+}
+
+.step-list {
+  display: grid;
+  gap: carbon.$spacing-03;
+  padding: 0;
+  list-style: none;
+
+  @include carbon.type-style('body-01');
+}
+
+.step-list > li {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  align-items: start;
+  gap: carbon.$spacing-03;
+}
+
+.step-list .cds--tag {
+  margin: 0;
+}
+
+.step-detail {
+  display: block;
+  color: carbon.$text-secondary;
+  overflow-wrap: anywhere;
+}
+
+.log-view {
+  max-block-size: 50vh;
+  overflow: auto;
+  margin: 0;
+  padding: carbon.$spacing-04;
+  background: carbon.$layer-01;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  @include carbon.type-style('code-01');
+}
+
+// One column of controls with even spacing, no wider than is easy to read; tables use the whole width.
+.ops-panel > :not(.cds--data-table-container) {
+  max-inline-size: 48rem;
+}
+
+.ops-panel {
+  display: grid;
+  gap: carbon.$spacing-05;
+  min-inline-size: 0;
+  padding-block: carbon.$spacing-05;
+
+  > .cds--btn,
+  > .cds--inline-loading {
+    justify-self: start;
+  }
+
+  h2.section-heading,
+  h3.section-heading {
+    margin: carbon.$spacing-03 0 0;
+  }
+
+  h3.section-heading {
+    @include carbon.type-style('heading-compact-02');
+  }
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: carbon.$spacing-03;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: carbon.$spacing-02 carbon.$spacing-05;
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.review-list {
+  display: grid;
+  gap: carbon.$spacing-03;
+  padding-inline-start: carbon.$spacing-05;
+  list-style: disc;
+}
+
+.helper {
+  color: var(--cds-text-secondary);
+}
+
+// Page header: title and one line on what the page manages.
+.page-header {
+  display: grid;
+  gap: carbon.$spacing-03;
+}
+
+.page-header .description {
+  margin: 0;
+}
+
+// Sign-in methods: each choice says what it grants before it is chosen.
+.choices {
+  display: grid;
+  gap: carbon.$spacing-03;
+}
+
+.choice {
+  display: grid;
+  gap: carbon.$spacing-02;
+  padding: carbon.$spacing-05;
+  border: 1px solid carbon.$border-subtle;
+  background: carbon.$layer-01;
+  color: carbon.$text-primary;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+
+  @include carbon.type-style('body-compact-01');
+
+  span {
+    color: carbon.$text-secondary;
+  }
+
+  &:hover {
+    background: carbon.$layer-hover-01;
+  }
+
+  &:focus-visible {
+    outline: 2px solid carbon.$focus;
+    outline-offset: -2px;
+  }
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: carbon.$spacing-02;
+
+  .cds--tag {
+    margin: 0;
+  }
+}
+
+.workspace .cds--data-table td .cds--tag {
+  margin: 0;
+}
+
+.runner-name {
+  font-weight: 600;
+}
+
+.details-list dd .cds--tag {
+  margin: 0 carbon.$spacing-02 0 0;
+}
+
+// Narrow windows: tighter cells keep every column, the actions included, inside the table.
+.workspace .cds--data-table-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 36rem) {
+  .workspace .cds--data-table td,
+  .workspace .cds--data-table th,
+  .workspace .cds--data-table th .cds--table-header-label {
+    padding-inline: carbon.$spacing-03;
+  }
+
+  .workspace .cds--data-table td:first-child:not(.cds--table-column-checkbox),
+  .workspace .cds--data-table td.cds--table-column-checkbox + td {
+    min-inline-size: 8rem;
+  }
+}
+
+// The status leads the page of a runner.
+.workspace .cds--data-table td.status-cell {
+  inline-size: 25%;
+  min-inline-size: 9rem;
+}
+
+@container (max-width: 36rem) {
+  .workspace .cds--data-table td.status-cell {
+    min-inline-size: 7rem;
+  }
+
+  // Sortable headers keep room for their arrow and stay in line with the cells.
+  .workspace .cds--data-table .cds--table-sort {
+    padding-inline: carbon.$spacing-02;
+  }
+
+  .workspace .cds--data-table th[aria-sort] {
+    padding-inline: 0;
+  }
+
+  // The built-in labels name the operating system too, and a runner's details its version.
+  .workspace .cds--data-table .os-cell {
+    display: none;
+  }
+}
+
+// Only a wide window has room for how each runner is set up.
+@container (max-width: 68rem) {
+  .workspace .cds--data-table .setup-cell {
+    display: none;
+  }
+}
+
+// Labels are on the runner's page too, so they give way first.
+@container (max-width: 52rem) {
+  .workspace .cds--data-table .labels-cell {
+    display: none;
+  }
+}
+
+.runner-status, .helper, .ops-panel p, .cds--modal-content p:not([class*='cds--']) {
+  @include carbon.type-style('body-01');
+}
+
+.workspace .cds--tab-content {
+  padding-inline: 0;
+}
+
+.workspace h2.section-heading + .details-list {
+  margin-block-start: carbon.$spacing-05;
+}
