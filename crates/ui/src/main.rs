@@ -17,6 +17,7 @@ mod shared;
 mod signin;
 mod state;
 mod updates;
+mod users;
 
 use std::pin::Pin;
 

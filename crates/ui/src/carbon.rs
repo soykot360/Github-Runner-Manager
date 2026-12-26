@@ -422,10 +422,12 @@ pub struct Choice {
     pub value: AttrValue,
     pub text: AttrValue,
     pub disabled: bool,
+    /// More about it, under a radio button.
+    pub detail: AttrValue,
 }
 
 pub fn choice(value: impl Into<AttrValue>, text: impl Into<AttrValue>) -> Choice {
-    Choice { value: value.into(), text: text.into(), disabled: false }
+    Choice { value: value.into(), text: text.into(), disabled: false, detail: AttrValue::default() }
 }
 
 #[derive(Properties, PartialEq)]
@@ -552,14 +554,16 @@ pub fn RadioGroup(props: &RadioGroupProps) -> Html {
             event.target_unchecked_into::<HtmlInputElement>().set_checked(checked);
             onchange.emit(value.clone());
         };
+        let described = (!item.detail.is_empty()).then(|| format!("{id}-detail"));
         html! {
-            <div class="cds--radio-button-wrapper">
+            <div class={classes!("cds--radio-button-wrapper", described.is_some().then_some("choice-detailed"))}>
                 <input class="cds--radio-button" id={id.clone()} type="radio" value={item.value.clone()} {checked} name={props.name.clone()} disabled={props.disabled || item.disabled}
-                    data-modal-primary-focus={(props.first && index == 0).then_some("true")} {onchange} />
+                    data-modal-primary-focus={(props.first && index == 0).then_some("true")} aria-describedby={described.clone()} {onchange} />
                 <label for={id.clone()} class="cds--radio-button__label">
                     <span class="cds--radio-button__appearance"></span>
                     <span class="cds--radio-button__label-text" dir="auto">{ item.text.clone() }</span>
                 </label>
+                if described.is_some() { <p class="choice-detail" id={described}>{ item.detail.clone() }</p> }
             </div>
         }
     };

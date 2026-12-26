@@ -33,10 +33,10 @@ the app runs as administrator.
 | Choice | Default | Change it when |
 | --- | --- | --- |
 | **Name** | This computer's name | You run several runners here: each needs its own name |
-| **Labels** | `self-hosted`, the OS and the architecture | Workflows should pick this runner by a label such as `gpu` or `deploy` |
+| **Labels** | `self-hosted`, the OS, the architecture and, in the Desktop and `ghrunner manager`, the runner's name | Workflows should pick this runner by a label such as `gpu` or `deploy` |
 | **Runner group** | The organization's default group | Organization runners that only some repositories may use |
 | **Profile** | **Restricted**: the runner user can't log in, use SSH or SFTP, or gain root through sudo; its service runs in a sandbox | Choose **Standard** only for jobs that need rootful Docker or system-wide changes |
-| **Run jobs as** | A new dedicated user `ghr-NAME` | Several runners should share one existing non-admin user (they then share its access and Docker) |
+| **Run jobs as** | A new dedicated user `ghr-NAME` | Several runners should share one existing non-admin user (they then share its access and Docker). It can be [changed later](4-operate.md#change-the-user-of-a-runner) |
 | **Work folder** | `/opt/github-runner-manager/work/NAME` | Builds need another disk; only with the Standard profile or an existing user |
 | **Extra folders** | None | Jobs must read (or write) a folder outside the work folder, such as a dataset or a deploy target |
 | **Docker** | Off | Jobs use `docker` or container actions. Rootless Docker runs as the runner user (Linux). Rootful Docker needs the Standard profile and is equivalent to administrator access |
@@ -60,10 +60,12 @@ the app runs as administrator.
 3. **Check and set up** lists every change, including libraries to install.
    The recommended settings are already filled in, so most runners need
    nothing else. To change them, open one of the options and choose **Save
-   options**; the list is made again:
-   - **Labels and startup**: extra labels, runner group, ephemeral, automatic
-     updates and start at boot.
-   - **User and work folder**: the profile and who runs the jobs. A new
+   options**; the list is made again. **Back** returns without a change:
+   - **Labels and startup**: extra labels (they start with the runner's name), runner
+     group, ephemeral, automatic updates and start at boot.
+   - **User and work folder**: the profile and who runs the jobs: a new user, or
+     one from the list of users that already run runners here. A user whose runners
+     have another profile, outbound limit or rootful Docker can't be chosen. A new
      dedicated user with the Restricted profile always gets the default work
      folder.
    - **Folders, Docker, network and limits**: read or read/write access to folders,

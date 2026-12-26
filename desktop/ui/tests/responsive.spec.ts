@@ -34,12 +34,12 @@ for (const size of sizes) test(`long text keeps rows short and tables fill a ${s
     await expect(rows.first()).toBeVisible();
     await expect.poll(async () => Math.max(...await rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))), view).toBeLessThan(200);
     // [unused at the right of the page, cut off at the right of the table]
-    await expect.poll(() => page.locator('main table:visible').evaluate((table) => {
+    await expect.poll(() => page.locator('main table:visible').evaluateAll((tables) => Math.max(...tables.map((table) => {
       const main = document.querySelector('main')!;
       const frame = table.closest('.cds--data-table-container')!.getBoundingClientRect();
       const end = main.getBoundingClientRect().left + main.clientWidth - parseFloat(getComputedStyle(main).paddingRight);
       return Math.max(Math.abs(end - frame.right), table.getBoundingClientRect().right - frame.right);
-    }), view).toBeLessThanOrEqual(1);
+    }))), view).toBeLessThanOrEqual(1);
     expect(await layoutProblems(page, 'light'), view).toEqual([]);
   }
   // The whole text is one click away.

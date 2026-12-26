@@ -283,6 +283,14 @@ pub fn Accounts(props: &AccountsProps) -> Html {
             busy.set(false);
         });
     };
+    // From one way to sign in back to the list of them.
+    let back = move || {
+        if !busy.get() && !session_loading.get() {
+            close();
+            step.set(Some(("connect", None)));
+        }
+    };
+    let back_button = move || html! { <div><Button size="sm" kind="ghost" onclick={move |_| back()}>{ "Back" }</Button></div> };
     let connected: Connected = {
         let (onreload, onselect) = (props.onreload.clone(), props.onselect.clone());
         Callback::from(move |account: Option<Account>| {
@@ -405,10 +413,13 @@ pub fn Accounts(props: &AccountsProps) -> Html {
         let login = account.as_ref().map(|account| account.login.clone()).unwrap_or_default();
         match kind {
             "connect" => return connect_dialog(),
-            "browser" => return html! { <Dialog key="browser" passive=true scrolling=true heading="Sign in with GitHub" onclose={move |()| close()}><BrowserConnection onconnected={connected.clone()} /></Dialog> },
+            "browser" => return html! { <Dialog key="browser" passive=true scrolling=true heading="Sign in with GitHub" onclose={move |()| close()}><div class="stack">{ back_button() }<BrowserConnection onconnected={connected.clone()} /></div></Dialog> },
             "app" | "rotate-app" => return html! {
                 <Dialog key="app" passive=true scrolling=true heading={if account.is_some() { format!("Replace the key of {login}") } else { "Connect a GitHub App".into() }} onclose={move |()| close()}>
-                    <AppConnection rotate={account} onconnected={connected.clone()} />
+                    <div class="stack">
+                        if account.is_none() { { back_button() } }
+                        <AppConnection rotate={account} onconnected={connected.clone()} />
+                    </div>
                 </Dialog>
             },
             _ => {}
@@ -454,8 +465,10 @@ pub fn Accounts(props: &AccountsProps) -> Html {
             },
         };
         let remove = kind == "remove";
+        let first = !remove && kind != "rotate"; // opened from the list of ways to sign in
         html! {
-            <Dialog key={kind} scrolling=true size={if remove { "sm" } else { "" }} danger={remove} heading={verb} label={login} primary={verb} disabled={busy.get() || !ready} onclose={move |()| close()} onsubmit={perform.clone()}>{ content }</Dialog>
+            <Dialog key={kind} scrolling=true size={if remove { "sm" } else { "" }} danger={remove} heading={verb} label={login} primary={verb} disabled={busy.get() || !ready}
+                secondary={if first { "Back" } else { "Cancel" }} onsecondary={first.then(|| Callback::from(move |()| back()))} onclose={move |()| close()} onsubmit={perform.clone()}>{ content }</Dialog>
         }
     };
     let failure = failed.get().filter(|account| !account.legacy());

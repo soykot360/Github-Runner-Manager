@@ -114,7 +114,7 @@ pub fn scale() -> Cmd {
     cmd("scale NAME JOBS", "Set how many jobs a runner takes at the same time, by adding or removing copies", Args::Exactly(2), run_scale)
         .long(
             "A GitHub runner takes one job at a time, so more jobs need more runners. This
-adds copies of NAME with the same settings, each with its own work folder, or
+adds copies of NAME with the same settings and user, each with its own work folder, or
 removes the highest-numbered copies with their work folders and the users
 setup created for them. The copies are NAME-2, NAME-3 and so on, and NAME
 itself becomes NAME-1; --keep-name leaves it as it is. A copy that is running a

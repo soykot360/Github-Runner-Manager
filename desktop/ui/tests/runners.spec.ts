@@ -276,7 +276,7 @@ test('the list shows the result of a change by itself, also when the change fail
   });
   await page.goto('/');
   await openView(page, 'Runners');
-  const row = page.locator('tr', { hasText: 'linux-build-01' });
+  const row = page.locator('tr', { hasText: 'linux-build-01' }).first(); // the second is in the list of users
   await expect(row).toContainText('Running a job');
   await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
   await page.getByRole('menuitem', { name: 'Stop…' }).click();
@@ -965,4 +965,94 @@ test('Escape closes the repository list first, and empties a closed one', async 
   await picker.press('Escape');
   await expect(picker).toHaveValue('');
   await expect(page.getByRole('button', { name: 'List runners' })).toBeDisabled();
+});
+
+test('Back leaves an option page without its changes, and the name starts as a label', async ({ page }) => {
+  const previews: { labels: string[]; name: string }[] = [];
+  await mockBackend(page, { PreviewRunner: ([request]) => { previews.push(request as never); return { supported: true, review: [{ title: 'Runner', detail: 'ok' }] }; } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
+  await dialog.getByLabel('Runner name').fill('web-1');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => previews.at(-1)?.labels).toEqual(['web-1']);
+  for (const option of ['Labels and startup…', 'User and work folder…', 'Folders, Docker, network and limits…']) {
+    await dialog.getByRole('button', { name: option }).click();
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await expect(dialog.getByRole('button', { name: option })).toBeVisible();
+  }
+  const labels = dialog.getByLabel('Extra labels (optional)');
+  await dialog.getByRole('button', { name: 'Labels and startup…' }).click();
+  await labels.fill('gone');
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  expect(previews).toHaveLength(1);
+  // The label follows the name until it is typed.
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await dialog.getByLabel('Runner name').fill('web-2');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => previews.at(-1)?.labels).toEqual(['web-2']);
+  await dialog.getByRole('button', { name: 'Labels and startup…' }).click();
+  await labels.fill('gpu');
+  await dialog.getByRole('button', { name: 'Save options' }).click();
+  await expect.poll(() => previews.at(-1)?.labels).toEqual(['gpu']);
+});
+
+test('a new runner can join a user that already runs others', async ({ page }) => {
+  const previews: unknown[] = [];
+  const copy = (name: string, change = {}) => ({ ...localRunners[1], record: { ...localRunners[1].record, request: { ...localRunners[1].record.request, name, ...change } } });
+  await mockBackend(page, {
+    LocalRunners: () => [...localRunners, copy('ci-1'), copy('ci-2'), copy('ci-3'), copy('open', { user: 'ghr-open', profile: 'standard' })],
+    PreviewRunner: ([request]) => { previews.push(request); return { supported: true, review: [{ title: 'Runner', detail: 'ok' }] }; },
+  });
+  await page.goto('/');
+  const users = page.getByRole('table', { name: 'Users on this computer' });
+  await expect(users.getByRole('row', { name: /^builder/ })).toContainText('ci-1 to ci-3 (3)');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'User and work folder…' }).click();
+  const builder = dialog.getByRole('radio', { name: 'builder' });
+  await expect(builder).toHaveAccessibleDescription('Runs ci-1 to ci-3 (3), shared-runner');
+  await expect(dialog.getByRole('radio', { name: 'ghr-open' })).toBeDisabled();
+  await expect(dialog.getByText('Can’t be shared: it has the Standard profile')).toBeVisible();
+  await dialog.getByText('builder', { exact: true }).click();
+  await expect(builder).toBeChecked();
+  await axe(page, 'user list');
+  await dialog.getByRole('button', { name: 'Save options' }).click();
+  await expect.poll(() => previews.at(-1)).toMatchObject({ user: 'builder', create_user: false });
+});
+
+test('a runner moves to another user after a review, with a way back', async ({ page }) => {
+  const calls: unknown[][] = [];
+  await mockBackend(page, { WhenIdle: ([, method, args]) => { calls.push([method, args]); return { steps: [] }; } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
+  await page.getByRole('region', { name: 'User and files' }).getByRole('button', { name: 'Change user…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change the user of linux-build-01' });
+  await dialog.getByText('builder', { exact: true }).click();
+  await axe(page, 'change user');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByText('Use builder')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByRole('radio', { name: 'builder' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await axe(page, 'change user review');
+  await dialog.getByRole('button', { name: 'Move runner' }).click();
+  await expect(page.getByText('User changed: linux-build-01')).toBeVisible();
+  expect(calls).toEqual([['ChangeRunnerUser', ['linux-build-01', 'builder', false, false]]]);
+});
+
+test('every way to connect an account leads back to the list of them', async ({ app: page }) => {
+  await page.goto('/');
+  await openView(page, 'Accounts');
+  await page.getByRole('button', { name: 'Connect GitHub account' }).click();
+  for (const way of [/Sign in with GitHub in your browser/, /Use a GitHub CLI session/, /Use a personal access token/, /Use a GitHub App/]) {
+    await page.getByRole('button', { name: way }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Connect GitHub account' })).toBeVisible();
+  }
 });

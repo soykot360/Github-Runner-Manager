@@ -109,7 +109,7 @@ impl Backend {
             }
             "WhenIdle" => {
                 let (id, method, args): (String, String, Args) = decode(args)?;
-                if !["ControlRunner", "RepairRunner", "UpdateRunner", "BulkRunners", "ReconfigureRunner", "CleanRunner"].contains(&method.as_str()) {
+                if !["ControlRunner", "RepairRunner", "UpdateRunner", "BulkRunners", "ReconfigureRunner", "CleanRunner", "ChangeRunnerUser"].contains(&method.as_str()) {
                     bail!("this cannot wait for a running job");
                 }
                 when_idle(self.follow(&id), self.call(cancel, &method, args)).await
@@ -332,7 +332,7 @@ impl Backend {
 
 /// Calls that act on one computer only, answered the same way for this window
 /// and for another computer's.
-const SHARED: [&str; 20] = [
+const SHARED: [&str; 22] = [
     "Version",
     "RunnerDefaults",
     "PreviewRunner",
@@ -343,6 +343,8 @@ const SHARED: [&str; 20] = [
     "PlanRunnerScale",
     "PlanRunnerRegister",
     "PlanRunnerClean",
+    "PlanRunnerUser",
+    "ChangeRunnerUser",
     "ControlRunner",
     "RepairRunner",
     "UpdateRunner",

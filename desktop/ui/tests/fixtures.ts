@@ -64,6 +64,13 @@ export const fixtures: Record<string, (args: unknown[]) => unknown> = {
     { title: 'User and access', detail: `ghr-${name} stays, with its folders, Docker access and tools` },
   ],
   RenameRunner: () => ({ steps: [] }),
+  PlanRunnerUser: ([name, user, create]) => [
+    { title: 'Running job', detail: name === 'linux-build-01' ? 'A job is running now' : 'None' },
+    { title: 'Operating-system user', detail: create ? `Create ${user}: not an administrator` : `Use ${user}` },
+    { title: 'Work folder', detail: `/opt/github-runner-manager/work/${name} is deleted and made again, empty, for ${user}` },
+    { title: 'GitHub', detail: 'The registration, labels and settings stay; no token is needed' },
+  ],
+  ChangeRunnerUser: () => ({ steps: [] }),
   PlanRunnerClean: ([name]) => [
     { title: 'Running job', detail: 'None' },
     { title: 'Deleted', detail: `Checkouts, downloaded actions and temporary files in /opt/github-runner-manager/work/${name}`, risk: 'Files a job left there on purpose are deleted too' },

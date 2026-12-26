@@ -71,9 +71,9 @@ impl AuditEntry {
 }
 
 /// The operations that change the computer.
-const AUDITED: [&str; 17] = [
+const AUDITED: [&str; 18] = [
     "toolchain", "toolchain-all", "jit", "reconfigure", "backup", "restore", "access", "install", "repair", "rename", "register", "clean", "remove", "control",
-    "update", "rollback", "deps",
+    "update", "rollback", "deps", "change-user",
 ];
 
 /// Appends what a helper request did. A failure to record is returned so the
@@ -111,6 +111,7 @@ pub(super) fn record_audit(request: &HelperRequest, owner: i64, result: &HelperR
             r.cpu_percent,
             r.memory_mb
         ),
+        ("change-user", Some(r), ..) => format!("to {}{}", if r.create_user { "new user " } else { "" }, r.user),
         ("rename", Some(r), ..) => format!("to {}", r.name),
         (_, _, Some(t), _) => format!("{} {} {} runners={} copy={} purge={}", t.action, t.tool, t.spec, list(&t.runners), t.copy, t.purge),
         ("control", ..) => request.action.clone(),

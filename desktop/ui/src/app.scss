@@ -682,22 +682,6 @@ code {
   gap: carbon.$spacing-03;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: carbon.$spacing-02 carbon.$spacing-05;
-  margin: 0;
-
-  dt {
-    font-weight: 600;
-  }
-
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
 .review-list {
   display: grid;
   gap: carbon.$spacing-03;
@@ -842,4 +826,76 @@ code {
 
 .workspace h2.section-heading + .details-list {
   margin-block-start: carbon.$spacing-05;
+}
+
+// Overviews: titled parts side by side where there is room, under each other where there is not.
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: carbon.$spacing-05;
+  align-items: stretch;
+}
+
+.overview-part {
+  min-inline-size: 0;
+  padding: carbon.$spacing-05;
+  border: 1px solid carbon.$border-subtle;
+  border-radius: var(--radius-surface);
+
+  .section-heading {
+    margin-block: 0;
+  }
+
+  .details-list {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+}
+
+.workspace .overview-part h2.section-heading {
+  margin-block-start: 0;
+}
+
+.name-list {
+  display: grid;
+  gap: carbon.$spacing-02;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.user-cell {
+  overflow-wrap: anywhere;
+}
+
+// What a radio button says about its choice, in line with its text.
+.choice-detailed {
+  flex-wrap: wrap;
+}
+
+.cds--modal-content p.choice-detail, .ops-panel p.choice-detail {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline-start: 1.875rem;
+  color: carbon.$text-secondary;
+  overflow-wrap: anywhere;
+
+  @include carbon.type-style('helper-text-01');
+}
+
+// The wide table has a column for the user; a narrower one names it under the runner.
+.user-note {
+  display: none;
+}
+
+@container (max-width: 68rem) {
+  .workspace .cds--data-table .user-note {
+    display: block;
+  }
+}
+
+.link-button:disabled {
+  color: carbon.$text-disabled;
+  cursor: not-allowed;
+  text-decoration: none;
 }

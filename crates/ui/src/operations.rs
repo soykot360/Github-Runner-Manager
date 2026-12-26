@@ -97,11 +97,13 @@ fn HealthPanel(props: &ProfileProps) -> Html {
         let available = if memory.unavailable.is_empty() { format!("{} of {}", gib(memory.available_bytes), gib(memory.total_bytes)) } else { format!("Not available: {}", memory.unavailable) };
         html! {
             <>
-                <dl class="facts">
+                <div class="overview">
+                    { part("Memory and processor", html! { <>
                     <dt>{ "Memory available" }</dt><dd>{ available }</dd>
                     <dt>{ "Load (1 minute)" }</dt><dd>{ if health.load_1m < 0.0 { "Not reported on this system".to_owned() } else { format!("{:.2} on {} CPUs", health.load_1m, health.cpus) } }</dd>
-                    <>{ for health.disks.iter().map(|disk| html! { <><dt>{ format!("Free at {}", disk.path) }</dt><dd>{ format!("{} of {}", gib(disk.free_bytes), gib(disk.total_bytes)) }</dd></> }) }</>
-                </dl>
+                    </> }) }
+                    { part("Disk space", html! { <>{ for health.disks.iter().map(|disk| html! { <><dt>{ format!("Free at {}", disk.path) }</dt><dd>{ format!("{} of {}", gib(disk.free_bytes), gib(disk.total_bytes)) }</dd></> }) }</> }) }
+                </div>
                 if health.alerts.is_empty() {
                     { notice("success", "No alerts", if props.profile.is_empty() { "Choose an account to include GitHub state." } else { "GitHub state included." }) }
                 } else {

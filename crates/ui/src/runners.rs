@@ -13,6 +13,7 @@ use crate::settings::RunnerSettings;
 use crate::setup::{AddRunner, waiting_text};
 use crate::shared::*;
 use crate::state::*;
+use crate::users::*;
 
 /// Whether version a is newer than b.
 pub fn newer(a: &str, b: &str) -> bool {
@@ -305,8 +306,8 @@ fn JobsView(props: &JobsViewProps) -> Html {
     }
 }
 
-/// What to do with a runner: a verb of dialogs, or labels, register, resume, update, rollback, rename, remove, logs or
-/// jobs. An update can name its version.
+/// What to do with a runner: a verb of dialogs, or labels, register, resume, update, rollback, rename, user, remove, logs
+/// or jobs. An update can name its version.
 type Act = Callback<(&'static str, String)>;
 
 #[derive(Properties, PartialEq)]
@@ -380,15 +381,20 @@ fn RunnerPage(props: &RunnerPageProps) -> Html {
             </>
         }));
         items.push(("Kind", if r.ephemeral == Some(true) { "Ephemeral: takes one job, then unregisters" } else if r.is_jit() { "Just-in-time: serve jobs with ghrunner runner jit" } else { "Persistent" }.into()));
-        let user = format!("{}{}{}", r.user, if record.user_created { " · created by setup" } else { " · existed before setup" },
-            if props.others.is_empty() { String::new() } else { format!(" · shared with {}", props.others.join(", ")) });
         let folder = r.workspace.clone().filter(|folder| !folder.is_empty()).unwrap_or_else(|| "Default".into()) + if record.workspace_created { " · created by setup" } else { "" };
         let folders: Vec<String> = r.folders.iter().flatten().map(|folder| format!("{} ({})", folder.path, if folder.access == "write" { "read and write" } else { "read only" })).collect();
-        let mut access = vec![
-            ("Operating-system user", text(user)),
-            ("Profile", if r.profile.as_deref() == Some("standard") { "Standard" } else { "Restricted: no login, SSH, SFTP or sudo" }.into()),
+        let list = |items: Vec<String>| html! { <ul class="name-list">{ for items.into_iter().map(|item| html! { <li key={item.clone()}>{ item }</li> }) }</ul> };
+        let files = vec![
+            ("Runs as", html! {
+                <><strong>{ r.user.clone() }</strong>{ if record.user_created { " · created by setup " } else { " · existed before setup " } }
+                    <button type="button" class="link-button" disabled={legacy || !record.installed} onclick={act("user")}>{ "Change user…" }</button></>
+            }),
+            ("Other runners of this user", if props.others.is_empty() { "None".into() } else { list(grouped(&props.others)) }),
             ("Work folder", text(folder)),
-            ("Extra folders", text(if folders.is_empty() { "None".into() } else { folders.join(", ") })),
+            ("Extra folders", if folders.is_empty() { "None".into() } else { list(folders) }),
+        ];
+        let mut access = vec![
+            ("Profile", if r.profile.as_deref() == Some("standard") { "Standard" } else { "Restricted: no login, SSH, SFTP or sudo" }.into()),
             ("Docker", match (r.docker == Some(true), r.docker_rootful == Some(true)) {
                 (false, _) => "No access",
                 (true, true) => "Rootful (docker group): administrator-equivalent",
@@ -405,18 +411,18 @@ fn RunnerPage(props: &RunnerPageProps) -> Html {
             access.push(("Limits", text(limits.join(" and "))));
         }
         html! {
-            <>
-                <dl class="details-list">{ facts(items) }</dl>
-                <h2 class="section-heading">{ "Access and security" }</h2>
-                <dl class="details-list">
-                    { facts(access) }
+            <div class="overview">
+                { part("Registration and service", facts(items)) }
+                { part("User and files", facts(files)) }
+                { part("Access and limits", facts(access)) }
+                { part("Security controls", html! { <>
                     <>{ for record.controls.iter().map(|item| html! {
                         <div key={item.name.clone()} class="details-row"><dt>{ item.name.clone() }</dt>
                             <dd><strong class={(item.available && !item.enforced).then_some("risk")}>{ if !item.available { "Not available" } else if item.enforced { "In force" } else { "Not in force" } }</strong>{ format!(" · {}", item.detail) }</dd></div>
                     }) }</>
-                    if record.controls.is_empty() { <dt>{ "Security controls" }</dt><dd>{ "Not checked yet. Repair the runner to check them." }</dd> }
-                </dl>
-            </>
+                    if record.controls.is_empty() { <dt>{ "State" }</dt><dd>{ "Not checked yet. Repair the runner to check them." }</dd> }
+                </> }) }
+            </div>
         }
     };
     let jobs = || {
@@ -453,6 +459,7 @@ fn RunnerPage(props: &RunnerPageProps) -> Html {
                         <Button size="sm" kind="tertiary" disabled={legacy && !record.registered} onclick={act(if record.registered { "repair" } else { "resume" })}>{ if record.registered { "Repair…" } else { "Finish setup…" } }</Button>
                         <Button size="sm" kind="tertiary" disabled={!service.installed && !boot} onclick={act(if boot { "disable" } else { "enable" })}>{ if boot { "Don’t start at boot…" } else { "Start at boot…" } }</Button>
                         <Button size="sm" kind="tertiary" disabled={legacy} onclick={act("rename")}>{ "Rename…" }</Button>
+                        <Button size="sm" kind="tertiary" disabled={legacy || !record.installed} onclick={act("user")}>{ "Change user…" }</Button>
                         <Button size="sm" kind="tertiary" disabled={legacy || !record.registered || r.is_jit()} onclick={act("register")}>{ "Register again…" }</Button>
                         <Button size="sm" kind="tertiary" disabled={!record.workspace_created || !record.installed} onclick={act("clean")}>{ "Clean work folder…" }</Button>
                         <Button size="sm" kind="tertiary" disabled={!record.installed} onclick={act("update")}>{ "Change runner version…" }</Button>
@@ -660,6 +667,7 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
             Entry::Divider,
             item("Edit labels", on("labels")).off(!can_remote),
             item("Rename…", on("rename")).off(legacy || damaged),
+            item("Change user…", on("user")).off(legacy || damaged || !record.installed),
             item(if record.registered { "Repair…" } else { "Finish setup…" }, on(if record.registered { "repair" } else { "resume" })).off(!record.registered && (legacy || damaged)),
             item("Clean work folder…", on("clean")).off(!record.workspace_created || !record.installed),
             item("Change runner version…", on("update")).off(!record.installed),
@@ -670,6 +678,7 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
         menu.extend([Entry::Divider, item("Remove…", on("remove")).danger()]);
         let (of, to, picked, open_page) = (runner.clone(), update.clone(), r.name.clone(), opening());
         let up_to_date = update.is_empty();
+        let sharing = all.iter().filter(|other| other.record.request.user == r.user && other.name() != r.name).count();
         html! {
             <tr key={r.name.clone()}>
                 <td class="cds--table-column-checkbox" aria-live="off">
@@ -678,12 +687,15 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
                 <td>
                     <button type="button" id={format!("runner-{}", r.name)} class="link-button runner-name" onclick={move |_| open_page()}>{ r.name.clone() }</button>
                     <span class="cell-detail cell-detail--clamped" title={r.target.name.clone()}>{ if legacy { format!("{}/{}", r.target.host, r.target.name) } else { r.target.name.clone() } }</span>
+                    <span class="cell-detail user-note">{ format!("Runs as {}", r.user) }</span>
                     if legacy { <button type="button" class="link-button cell-detail" onclick={|_| open(MIGRATION_GUIDE)}>{ "How to migrate this runner" }</button> }
                 </td>
                 <td class="status-cell">{ runner_status(runner) }</td>
                 <td class="short-cell">{ if version.is_empty() { "Unknown".into() } else { version } }if !up_to_date { <span class="cell-detail cell-detail--warning">{ format!("Update available: {update}") }</span> }</td>
                 <td class="labels-cell"><LongText class="cell-detail">{ labels_of(runner) }</LongText></td>
-                <td class="setup-cell">{ r.user.clone() }<span class="cell-detail">{ format!("{} · {}",
+                <td class="setup-cell">{ r.user.clone() }
+                    if sharing > 0 { <span class="cell-detail">{ format!("Shared with {}", count_of(sharing, "other runner")) }</span> }
+                    <span class="cell-detail">{ format!("{} · {}",
                     if r.docker != Some(true) { "No Docker" } else if r.docker_rootful == Some(true) { "Rootful Docker" } else { "Rootless Docker" }, if boot { "starts at boot" } else { "doesn’t start at boot" }) }</span></td>
                 <td class="actions-cell"><div class="toolbar" role="group" aria-label={format!("Actions for {}", r.name)}>
                     if !record.registered && !runner.problem.is_empty() && !legacy && !damaged { <Button size="sm" kind="tertiary" onclick={press("resume")}>{ "Finish setup…" }</Button> }
@@ -775,7 +787,7 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
                         </div>
                     </EmptyState>
                 }
-                if known && !empty { { table() } }
+                if known && !empty { { table() }<UsersTable all={all.clone()} /> }
             </>
         }
     };
@@ -857,7 +869,8 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
             }
             "register" => html! { <RegisterRunner {runner} account={able} onclose={move |(done, changed): (bool, bool)| closed(if done { "Registered again" } else { "" })((done || changed, String::new()))} /> },
             "labels" => html! { <EditLabels {runner} account={profile.clone()} onclose={move |()| action.set(None)} /> },
-            "resume" => html! { <AddRunner profiles={props.profiles.clone()} active={profile.clone()} initial={Some(runner.record.request)} onclose={plain("")} /> },
+            "resume" => html! { <AddRunner profiles={props.profiles.clone()} active={profile.clone()} initial={Some(runner.record.request)} all={all.iter().filter(|other| other.name() != of).cloned().collect::<Vec<_>>()} onclose={plain("")} /> },
+            "user" => html! { <ChangeUser {runner} all={all.clone()} onclose={plain("User changed")} /> },
             "update" => html! { <RunnerVersion key="update" {runner} {target} onclose={plain("Updated")} /> },
             "rollback" => html! { <RunnerVersion key="rollback" {runner} rollback=true onclose={plain("Rolled back")} /> },
             _ => html! { <ControlRunner {runner} verb={kind} onclose={closed(verb(kind).map_or("", |verb| verb.done))} /> },
@@ -866,7 +879,7 @@ pub fn LocalRunners(props: &LocalRunnersProps) -> Html {
     html! {
         <section class="stack" aria-label={if name.is_empty() { format!("Runners on {}", here()) } else { format!("Runner {name}") }}>
             if name.is_empty() { { list() } } else { { messages.clone() }{ page() } }
-            if let Some(token) = adding.get().filter(|_| !unsupported) { <AddRunner profiles={props.profiles.clone()} active={profile.clone()} {token} onclose={move |_| adding.set(None)} /> }
+            if let Some(token) = adding.get().filter(|_| !unsupported) { <AddRunner profiles={props.profiles.clone()} active={profile.clone()} {token} all={all.clone()} onclose={move |_| adding.set(None)} /> }
             { bulk.get().map(bulk_dialog).unwrap_or_default() }
             { action.get().map(dialog).unwrap_or_default() }
         </section>

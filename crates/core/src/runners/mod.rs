@@ -4,6 +4,7 @@ mod adopt;
 mod audit;
 mod backup;
 mod care;
+mod change_user;
 mod fleet;
 mod host;
 mod ipc;
@@ -46,6 +47,7 @@ pub use adopt::{RunnerSettings, adopt_request, read_runner_folder};
 pub use audit::{AuditEntry, AuditReport};
 pub use backup::{MAX_STATE_FILE, RestoreReport, StateBackup, is_legacy_state_backup, open_state_backup, seal_state_backup};
 pub use care::{clean_host, plan_clean, plan_register, register_host, when_idle};
+pub use change_user::{change_user_host, plan_change_user};
 pub use fleet::{FleetChange, apply_fleet, export_fleet, parse_fleet, plan_fleet};
 pub use host::{Account, DockerInfo, Host, ServiceState};
 pub use ipc::{HelperRequest, HelperResult, UNATTENDED, serve, set_helper_command};
@@ -63,7 +65,7 @@ pub use record::{
     list, list_strict, load_record,
 };
 pub use rename::{MAX_JOBS, PreparedRename, ScalePlan, plan_rename, plan_scale, prepare_rename, remove_copy, rename_host, renamed_request};
-pub use request::{FolderGrant, OUTBOUND_WEB, READ_ONLY, READ_WRITE, RESTRICTED, Request, ReviewItem, STANDARD, base, default_user, default_workspace, install_dir, service_name};
+pub use request::{FolderGrant, OUTBOUND_WEB, READ_ONLY, READ_WRITE, RESTRICTED, Request, ReviewItem, STANDARD, base, default_user, default_workspace, install_dir, own_label, service_name};
 pub use service::*;
 pub use setup::{RemoveOptions, grant_problem, redact};
 pub use target::{Target, parse_target};

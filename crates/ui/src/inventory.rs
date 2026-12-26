@@ -410,7 +410,7 @@ fn RunnerInspection(props: &RunnerInspectionProps) -> Html {
                     <dt>{ "Activity" }</dt><dd>{ if details.busy { "Busy" } else if details.status == "online" { "Idle" } else { "Unavailable" } }</dd>
                     if !details.version.is_empty() { <dt>{ "Runner version" }</dt><dd>{ details.version.clone() }</dd> }
                     if let Some(ephemeral) = details.ephemeral { <dt>{ "Ephemeral" }</dt><dd>{ if ephemeral { "Yes" } else { "No" } }</dd> }
-                    <dt>{ "Labels" }</dt><dd>{ or(&labels.join(", "), "None") }</dd>
+                    <dt>{ "Labels" }</dt><dd>if labels.is_empty() { { "None" } } else { <ul class="name-list">{ for labels.iter().map(|label| html! { <li key={label.clone()}>{ label.clone() }</li> }) }</ul> }</dd>
                 </dl>
                 if in_groups && offered.len() > 1 {
                     <div class="form-row">

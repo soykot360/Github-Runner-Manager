@@ -20,6 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 #[cfg(unix)]
 mod care;
+#[cfg(unix)]
+mod change_user;
 #[cfg(target_os = "linux")]
 mod linux;
 mod plain;

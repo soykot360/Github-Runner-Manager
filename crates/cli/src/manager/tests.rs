@@ -5,6 +5,7 @@ use ghrunner_core::runners::{RESTRICTED, Request, STANDARD, Status, Target};
 
 const REVIEW: &str = r#"{"supported":true,"review":[{"title":"Runner","detail":"r1"}]}"#;
 const BUSY: &str = r#"{"supported":true,"review":[{"title":"Running job","detail":"A job is running now","risk":"Applying cancels the job unless you wait; applying now needs --force"}]}"#;
+const LISTED: &str = r#"[{"record":{"request":{"name":"r1","user":"ghr-r1"}}},{"record":{"request":{"name":"r2","user":"ghr-r1"}}}]"#;
 const SETTINGS: &str = r#"{"current":{},"new":{}}"#;
 
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
@@ -56,7 +57,7 @@ async fn a_token_is_asked_for_after_the_review() {
     let answers = ["https://github.com/acme/app", "r1", "", "", "", "", "1", "", "1", "", "1", "", "y", "TOKEN123"];
     let (m, calls, out) = fake(&answers, always("runner add", REVIEW));
     m.add_runner("").await.unwrap();
-    let command = "runner add --url https://github.com/acme/app --name r1 --profile restricted --registration-token-stdin";
+    let command = "runner add --url https://github.com/acme/app --name r1 --labels r1 --profile restricted --registration-token-stdin";
     let want = [(format!("{command} --dry-run"), String::new()), (format!("{command} --yes"), "TOKEN123\n".into())];
     assert_eq!(*calls.lock().unwrap(), want);
     let said = text(&out);
@@ -66,12 +67,20 @@ async fn a_token_is_asked_for_after_the_review() {
 
 #[tokio::test]
 async fn the_work_folder_is_asked_for_outside_the_defaults() {
-    let answers = ["https://github.com/acme/app", "r1", "", "", "", "", "2", "ci", "2", "/srv/ci-work", "", "1", "", "n"];
-    let (m, calls, out) = fake(&answers, always("runner add", REVIEW));
+    let answers = ["https://github.com/acme/app", "r1", "", "", "", "", "2", "2", "ci", "2", "/srv/ci-work", "", "1", "", "n"];
+    let (m, calls, out) = fake(&answers, |line| Ok(if line == "runner list" { LISTED } else { REVIEW }.into()));
     m.add_runner("").await.unwrap();
     let ran = ran(&calls);
-    assert!(ran.len() == 1 && ran[0].contains("--existing-user ci --profile standard --workspace /srv/ci-work"), "{ran:?}");
-    assert!(text(&out).contains("Work folder (empty"));
+    assert!(ran.len() == 2 && ran[1].contains("--existing-user ci --profile standard --workspace /srv/ci-work"), "{ran:?}");
+    let said = text(&out);
+    assert!(said.contains("Work folder (empty") && said.contains("ghr-r1 (runs r1, r2)"), "{said}");
+}
+
+#[tokio::test]
+async fn a_runner_moves_to_a_user_that_runs_others() {
+    let (m, calls, _) = fake(&["1", "1", "y"], |line| Ok(if line == "runner list" { LISTED } else { REVIEW }.into()));
+    m.change_user(&Request { name: "web".into(), user: "ghr-web".into(), ..Request::default() }).await.unwrap();
+    assert_eq!(ran(&calls), ["runner list", "runner change-user web ghr-r1 --dry-run", "runner change-user web ghr-r1 --yes"]);
 }
 
 #[test]

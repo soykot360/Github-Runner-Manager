@@ -168,4 +168,5 @@ pub(super) fn remove_registration(name: &str) {
     for file in REGISTRATION_FILES {
         let _ = std::fs::remove_file(join(&install_dir(name), file));
     }
+    let _ = super::change_user::forget_kept(name);
 }

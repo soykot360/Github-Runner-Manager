@@ -247,6 +247,11 @@ pub fn toggled(list: &[String], name: &str, on: bool) -> Vec<String> {
     if on { rest.chain([name.to_owned()]).collect() } else { rest.collect() }
 }
 
+/// One titled part of an overview.
+pub fn part(title: &'static str, content: Html) -> Html {
+    html! { <section class="overview-part" aria-label={title}><h2 class="section-heading">{ title }</h2><dl class="details-list">{ content }</dl></section> }
+}
+
 /// What a change does, before it runs.
 pub fn plan_list(items: &[ReviewItem], label: impl Into<AttrValue>) -> Html {
     html! {

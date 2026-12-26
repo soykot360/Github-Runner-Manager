@@ -180,6 +180,25 @@ pub fn toolchain(cancel: &CancellationToken, host: &dyn Host, request: &ToolRequ
     (state, result)
 }
 
+/// Puts a runner's toolchains back after its work folder was made again.
+pub(super) fn reattach(cancel: &CancellationToken, host: &dyn Host, record: &Record, owner: i64, progress: Progress) -> Result<()> {
+    let mut state = load_tool_state()?;
+    let own: Vec<_> = state.attached.iter().filter(|t| t.runner == record.request.name).cloned().collect();
+    if own.is_empty() {
+        return Ok(());
+    }
+    let mut results = vec![];
+    for had in own {
+        let stored = state.store.iter().find(|s| (&s.tool, &s.version, &s.arch) == (&had.tool, &had.version, &had.arch)).cloned();
+        results.push((|| {
+            let stored = stored.with_context(|| format!("{} {} is no longer stored", had.tool, had.version))?;
+            Run { cancel, host, tool: Tool::lookup(&had.tool)?, state: &mut state, owner, progress }.attach(record, &stored, had.mode == "copy")
+        })());
+    }
+    results.push(save_state(&mut state));
+    join_errors(results)
+}
+
 fn targets(names: &[String], owner: i64) -> Result<Vec<Record>> {
     if names.is_empty() {
         return Ok(list());

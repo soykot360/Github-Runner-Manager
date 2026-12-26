@@ -348,7 +348,9 @@ pub fn plan_scale(name: &str, jobs: usize) -> Result<ScalePlan> {
     };
     let free = (2..).map(|i| format!("{base}-{i}")).filter(|n| !taken.contains(&n.to_lowercase()));
     for copy in free.take(jobs - 1 - kept) {
-        plan.add.push(clone_request(name, &copy)?);
+        // Copies of one runner run under its user, so together they look like the one runner they stand for.
+        let copied = clone_request(name, &copy)?;
+        plan.add.push(Request { user: record.request.user.clone(), create_user: false, ..copied });
     }
     let numbered_name = format!("{base}-1");
     // A name too long for a number stays.

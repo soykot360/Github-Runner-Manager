@@ -43,7 +43,7 @@ const screens: Record<string, Screen> = {
   'runner-details': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); } },
   'runner-details-access': { open: async (page) => {
     await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
-    await page.getByRole('heading', { name: 'Access and security' }).scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name: 'Security controls' }).scrollIntoViewIfNeeded();
   } },
   'runner-stop': { open: async (page) => { await runnerMenu(page); await page.getByRole('menuitem', { name: 'Stop…' }).click(); } },
   'runner-disable': { open: async (page) => { await page.getByRole('button', { name: 'linux-build-01', exact: true }).click(); await page.getByRole('tab', { name: 'Settings' }).click(); await page.getByRole('button', { name: 'Don’t start at boot…' }).click(); } },
@@ -83,6 +83,11 @@ const screens: Record<string, Screen> = {
     await page.getByRole('button', { name: 'Register again…' }).click();
     await expect(page.getByRole('button', { name: 'Register again', exact: true })).toBeEnabled();
   } },
+  'runner-user': { open: async (page) => {
+    await menu(page, 'Actions for linux-build-01');
+    await page.getByRole('menuitem', { name: 'Change user…' }).click();
+    await page.getByRole('dialog').getByText('builder', { exact: true }).click();
+  } },
   'add-runner-target': { open: async (page) => { await page.getByRole('button', { name: 'Add runner' }).first().click(); } },
   'add-runner-user': { open: async (page) => {
     await page.getByRole('button', { name: 'Add runner' }).first().click();
@@ -114,7 +119,8 @@ const screens: Record<string, Screen> = {
   'accounts-app': { open: async (page) => { await connect(page); await page.getByRole('button', { name: /Use a GitHub App/ }).click(); } },
   'accounts-menu': { open: async (page) => { await accounts(page); await menu(page, 'Actions for octo-operator'); } },
   'github-runners': { open: async (page) => { await openView(page, 'Runners on GitHub'); } },
-  'operations': { open: async (page) => { await openView(page, 'Health and backup'); } },
+  'operations': { overrides: { HostHealth: () => ({ memory: { total_bytes: 16 * 2 ** 30, available_bytes: 9 * 2 ** 30 }, load_1m: 0.42, cpus: 8, alerts: [],
+    disks: [{ path: '/opt/github-runner-manager', free_bytes: 210 * 2 ** 30, total_bytes: 480 * 2 ** 30 }] }) }, open: async (page) => { await openView(page, 'Health and backup'); } },
   'computers': { overrides: { CheckUpdate: () => ({ ...appUpdate, status: 'up_to_date' }), OnComputer: ([address, method, args]) => method === 'Version' ? '0.9.0'
     : method === 'CheckUpdate' ? { ...appUpdate, status: address === 'laptop' ? 'available' : 'up_to_date' }
     : method === 'LocalRunners' ? [localRunners[0]] : fixtures[String(method)]?.(args as unknown[]) ?? null }, open: async (page) => {
