@@ -67,6 +67,15 @@ impl Call {
         if host != "github.com" {
             return Err(removed_host(host));
         }
+        self.signed_in("select an account with --account ID, set a default with ghrunner account default ID, or use a registration token").await
+    }
+
+    /// The same for commands that only an account can run, on github.com.
+    pub async fn github(&self) -> Result<Client> {
+        self.signed_in("select an account with --account ID or set one with ghrunner account default ID").await
+    }
+
+    async fn signed_in(&self, missing: &'static str) -> Result<Client> {
         let account = self.text("account");
         if let Some(token) = environment_token().filter(|_| account.is_empty()) {
             return Client::new(&token);
@@ -74,7 +83,7 @@ impl Call {
         let profiles = Profiles::open().await?;
         let id = if account.is_empty() { profiles.default_id()? } else { account };
         if id.is_empty() {
-            bail!("select an account with --account ID, set a default with ghrunner account default ID, or use a registration token");
+            bail!(missing);
         }
         self.until(profiles.client(&id)).await
     }

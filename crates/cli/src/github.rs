@@ -10,20 +10,20 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub fn list_all(name: &str, short: &str, list: impl AsyncFn(&Client) -> Result<Vec<Value>> + 'static) -> Cmd {
-    cmd(name, short, Args::None, async move |c: &Call| c.io.output(&c.within(30, async { list(&c.client("github.com").await?).await }).await?))
+    cmd(name, short, Args::None, async move |c: &Call| c.io.output(&c.within(30, async { list(&c.github().await?).await }).await?))
 }
 
 pub fn runners() -> Cmd {
     cmd("runners SCOPE TARGET", "List repository or organization runners", Args::Exactly(2), async |c: &Call| {
         let endpoint = runner_endpoint(&c.args[0], &c.args[1])?;
-        c.io.output(&c.within(30, async { c.client("github.com").await?.list(&endpoint, true).await }).await?)
+        c.io.output(&c.within(30, async { c.github().await?.list(&endpoint, true).await }).await?)
     })
 }
 
 /// Runs an action on GitHub alone, with a github.com account.
 pub async fn on_github<T: Serialize>(c: &Call, scope: &str, target: &str, action: impl AsyncFnOnce(Client) -> Result<T>) -> Result<()> {
     runner_endpoint(scope, target).map_err(invalid)?;
-    c.io.output(&c.within(60, async { action(c.client("github.com").await?).await }).await?)
+    c.io.output(&c.within(60, async { action(c.github().await?).await }).await?)
 }
 
 pub fn groups() -> Cmd {
@@ -53,7 +53,7 @@ pub fn groups() -> Cmd {
         "List runner groups and manage their runners and repositories",
         vec![
             cmd("list SCOPE TARGET", "List runner groups in an organization", Args::Exactly(2), async |c: &Call| {
-                c.io.output(&c.within(30, async { c.client("github.com").await?.runner_groups(&c.args[0], &c.args[1]).await }).await?)
+                c.io.output(&c.within(30, async { c.github().await?.runner_groups(&c.args[0], &c.args[1]).await }).await?)
             }),
             member("add-runner SCOPE TARGET GROUP_ID RUNNER_ID", "Move a runner into a runner group", true),
             member("remove-runner SCOPE TARGET GROUP_ID RUNNER_ID", "Return a runner to the default group", false),
@@ -68,7 +68,7 @@ pub fn workflow() -> Cmd {
         cmd(&format!("{name} OWNER/REPO RUN_ID"), short, Args::Exactly(2), async move |c: &Call| {
             let id = number(&c.args[1], "RUN_ID is a number")?;
             c.until(async {
-                let client = c.client("github.com").await?;
+                let client = c.github().await?;
                 match change(c) {
                     Change::Cancel => client.cancel_run(&c.args[0], id).await,
                     Change::Rerun { failed } => client.rerun_run(&c.args[0], id, failed).await,
@@ -83,7 +83,7 @@ pub fn workflow() -> Cmd {
         "List, dispatch, cancel and re-run workflow runs",
         vec![
             cmd("runs OWNER/REPO", "List recent workflow runs", Args::Exactly(1), async |c: &Call| {
-                let runs = async { c.client("github.com").await?.workflow_runs(&c.args[0], &c.text("status"), c.int("limit")).await };
+                let runs = async { c.github().await?.workflow_runs(&c.args[0], &c.text("status"), c.int("limit")).await };
                 c.io.output(&c.until(runs).await?)
             })
             .text("status", "", "queued, in_progress, completed, failure, …")
@@ -109,7 +109,7 @@ async fn dispatch(c: &Call) -> Result<()> {
         inputs.insert(name.to_owned(), value.to_owned());
     }
     let branch = c.text("ref");
-    let id = c.until(async { c.client("github.com").await?.dispatch_workflow(&c.args[0], &c.args[1], &branch, &inputs).await }).await?;
+    let id = c.until(async { c.github().await?.dispatch_workflow(&c.args[0], &c.args[1], &branch, &inputs).await }).await?;
     let mut result = json!({"ref": branch, "repository": c.args[0], "result": "dispatched"});
     if id > 0 {
         result["run_id"] = id.into();

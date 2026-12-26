@@ -9,7 +9,7 @@ use crate::runners::record::load_record;
 use crate::runners::request::install_dir;
 use crate::runners::service::Status;
 use crate::runners::target::Target;
-use crate::runners::toolchains::{Change, ToolRequest, change_cache, tool_cache, tool_store, toolchain};
+use crate::runners::toolchains::{Change, ToolRequest, change_cache, load_tool_state, tool_cache, tool_store, toolchain};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use std::process::Command;
@@ -56,6 +56,10 @@ fn a_toolchain_comes_and_goes() {
     let (state, result) = toolchain(&go(), &host, &ToolRequest { spec: "1.2.0".into(), ..purge }, 0, &quiet);
     result.unwrap();
     assert!(state.attached.is_empty() && state.pins.is_empty() && !exists(&store("1.2.0")), "{state:?}");
+    // An empty list is null, in the file too, and reads back as empty.
+    let shown = serde_json::to_value(&state).unwrap();
+    assert!(shown["pins"].is_null() && shown["history"].is_array(), "{shown}");
+    assert_eq!(load_tool_state().unwrap(), state);
 }
 
 #[test]

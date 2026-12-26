@@ -1,6 +1,6 @@
 # Threat model
 
-This document describes the preview on one computer, and on the other computers
+This document describes the app on one computer, and on the other computers
 it manages over SSH.
 
 ## Trust boundaries
@@ -30,7 +30,7 @@ embedded UI and backend share that authority. GitHub controls remote access
 according to the selected account token. The official runner archive and its
 contents are external input.
 
-| Threat | Preview control | Remaining exposure |
+| Threat | Control | Remaining exposure |
 | --- | --- | --- |
 | Copied local database | SQLCipher authenticates and encrypts its pages. The OS vault holds the key. | A compromised administrator, active user session or running process can access secrets. |
 | Cross-account requests | The app resolves the selected profile to its vault credential and validates identity on token rotation. | Someone using the same unlocked OS account can act as that user. |
@@ -50,12 +50,12 @@ contents are external input.
 | Stolen portable backup | Argon2id derives the backup key. AES-GCM authenticates and encrypts profile metadata. | Weak passphrases remain susceptible to offline guesses. The backup does not include vault credentials. |
 | Installing the app on another computer | Offered only when the computer answers that the app is missing, and done after consent. The DEB of this exact version is verified here against the signed release, sent over SSH and compared with the verified SHA-256 there before APT runs. The program sent is fixed; the checksum is the only value placed in it. | It needs root or `sudo` without a password on that computer. |
 | Reading the SSH configuration | The import reads host names from `~/.ssh/config` only when asked, never keys, and shows them for you to pick. | Aliases in that file are trusted as the user's own. |
-| Substituted manager package | Production CI attaches GitHub build provenance to preview files. The installation guide pins verification to the repository, workflow and source commit. | Native signing trust is limited to the disclosed platform signatures. |
+| Substituted manager package | Production CI attaches GitHub build provenance to its files. The installation guide pins verification to the repository, workflow and source commit. | Native signing trust is limited to the disclosed platform signatures. |
 | Update installation misuse | The installer downloads into a private directory and accepts only bytes matching the signed manifest of a newer release. On Ubuntu the root process repeats the release verification and ignores proxy settings. | A process running as the same user can replace user-writable copies of the app without the updater. |
 
 The privileged helper is described in
-[architecture](architecture.md#privileged-runner-helper). Live
-acceptance on every platform is needed again before a stable release; see the
-[release policy](release-policy.md).
+[architecture](architecture.md#privileged-runner-helper). The
+[roadmap](../ROADMAP.md) names the platforms where the Rust version still has
+to run real jobs.
 
 See [the security policy](../SECURITY.md) for private vulnerability reporting.

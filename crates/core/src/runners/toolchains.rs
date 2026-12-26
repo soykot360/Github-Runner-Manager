@@ -9,7 +9,7 @@ use crate::{json, platform};
 use super::paths::{exists, join, make_dir, remove_all, set_mode};
 use anyhow::{Context, Result, anyhow, bail};
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::io;
 use tokio_util::sync::CancellationToken;
 
@@ -38,10 +38,19 @@ pub struct ToolRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToolState {
+    #[serde(serialize_with = "null_if_empty")]
     pub store: Vec<StoredTool>,
+    #[serde(serialize_with = "null_if_empty")]
     pub attached: Vec<AttachedTool>,
+    #[serde(serialize_with = "null_if_empty")]
     pub pins: Vec<ToolPin>,
+    #[serde(serialize_with = "null_if_empty")]
     pub history: Vec<ToolEvent>,
+}
+
+/// An empty list is null in the file and in the output, as in every version before 1.0.
+fn null_if_empty<T: Serialize, S: Serializer>(list: &[T], to: S) -> Result<S::Ok, S::Error> {
+    Some(list).filter(|l| !l.is_empty()).serialize(to)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

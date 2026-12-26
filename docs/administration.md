@@ -68,5 +68,5 @@ runners there: see the [threat model](threat-model.md).
 
 CI artifacts have a short retention period. Use a successful `production`
 push run and verify its digest, signer workflow, repository and commit as
-described in [installation](installation.md). The preview version identifies a
+described in [installation](installation.md). The development version identifies a
 CI run. Protected release approval is required before publishing release packages. See the [release policy](release-policy.md).

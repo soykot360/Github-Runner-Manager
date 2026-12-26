@@ -4,7 +4,7 @@ GitHub Runner Manager is an independent project under the Apache License 2.0.
 GitHub, Microsoft, Apple, and IBM do not sponsor or endorse it. Product names
 identify the services and software with which it integrates.
 
-Preview builds include a dependency inventory and license texts in
+Builds include a dependency inventory and license texts in
 `third-party-notices.tar.gz`. Ubuntu packages place the archive under
 `/usr/share/doc/ghrunner-cli/` or `/usr/share/doc/ghrunner-desktop/`.
 The Rust inventory (`rust/inventory.csv`) is scoped to the selected native build

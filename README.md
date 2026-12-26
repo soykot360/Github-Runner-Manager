@@ -104,6 +104,5 @@ See the [user guide](docs/guide/README.md), [administrator guide](docs/administr
 [developer guide](docs/development.md), [dependency maintenance](docs/dependency-maintenance.md),
 [threat model](docs/threat-model.md), [troubleshooting](docs/troubleshooting.md),
 [migration](docs/migration.md) (including from versions that managed GitHub Enterprise),
-[Desktop design review](docs/desktop-review.md),
 [privacy policy](PRIVACY.md), and [roadmap](ROADMAP.md). The project is maintained
 by [@soykot360](https://github.com/soykot360) under the [Apache 2.0 license](LICENSE).

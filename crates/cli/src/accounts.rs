@@ -73,10 +73,10 @@ pub fn account() -> Cmd {
                     ["org", organization] => ("org", organization, ""),
                     _ => bail!("use identity, repo OWNER REPOSITORY, or org ORGANIZATION"),
                 };
-                c.io.output(&c.within(45, async { c.client("github.com").await?.validate_access(scope, owner, repository).await }).await?)
+                c.io.output(&c.within(45, async { c.github().await?.validate_access(scope, owner, repository).await }).await?)
             }),
             cmd("verify", "Check that the selected account still works and show who it acts as", Args::None, async |c: &Call| {
-                c.io.output(&c.within(30, async { c.client("github.com").await?.self_user().await }).await?)
+                c.io.output(&c.within(30, async { c.github().await?.self_user().await }).await?)
             }),
         ],
     )

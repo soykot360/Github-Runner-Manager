@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Without an account, `repos`, `orgs` and other commands that need one no longer suggest a
+  registration token, which can't help there.
+- `ghrunner toolchain list` shows an empty list as `null` again, as before 1.0.0.
+
 ## [1.0.0] - 2026-12-26
 
 The first stable release: 1.0.0-beta.2 with updated dependencies. A stable version looks for

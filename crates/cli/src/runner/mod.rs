@@ -118,7 +118,7 @@ pub fn runner() -> Cmd {
         })
         .int("runs", 10, "How many recent workflow runs to scan (at most 50)"),
         cmd("inspect SCOPE TARGET RUNNER_ID", "Read a runner's status and labels from GitHub", Args::Exactly(3), async |c: &Call| {
-            c.io.output(&c.within(30, async { c.client("github.com").await?.inspect_runner(&c.args[0], &c.args[1], &c.args[2]).await }).await?)
+            c.io.output(&c.within(30, async { c.github().await?.inspect_runner(&c.args[0], &c.args[1], &c.args[2]).await }).await?)
         }),
         group("package", "Work with official GitHub Actions runner packages", packages),
     ];
