@@ -19,7 +19,7 @@ jobs:
         include:
           - language: rust
             mode: none
-            category: '.github/workflows/codeql.yml:analyze/rust'
+            category: '.github/workflows/codeql.yml:analyze' # the name production's rules already wait for
           - language: javascript-typescript
             mode: none
             category: '.github/workflows/codeql.yml:analyze/javascript-typescript'
