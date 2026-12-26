@@ -65,7 +65,7 @@ jobs:
           - {os: macos-26, arch: arm64}
           - {os: macos-26-intel, arch: amd64}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90 # the Intel Mac takes 45 to 65 minutes
     permissions:
       contents: read
     steps:
