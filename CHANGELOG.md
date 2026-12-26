@@ -35,6 +35,8 @@ release check refused them.
   to somebody else got stricter checks.
 - `ghrunner toolchain remove` said it was done when no such version was installed; it now names the
   installed ones. Java versions can be installed, repaired and removed by their full name.
+- On Windows a removed runner's service could still be there for a moment, so adding the same
+  runner again at once could fail. Removal now waits until it is gone.
 - A just-in-time runner waited for ever once GitHub stopped accepting its credential.
 - Failures that went unreported: restoring folder access on macOS, reading a runner's variables
   and handing over a new password on Windows, and looking up a user for the outbound limit.
