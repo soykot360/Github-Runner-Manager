@@ -59,6 +59,11 @@ test('large local runner lists paginate and search across pages', async ({ page 
 
   const table = page.getByRole('table', { name: 'Runners on this computer' });
   await expect(table.getByRole('row')).toHaveCount(26);
+  const next = page.locator('.cds--icon-tooltip', { has: page.locator('[aria-label="Next page"]') });
+  await next.getByRole('button').hover();
+  await expect(next).toHaveClass(/cds--popover--open/);
+  await page.keyboard.press('Escape'); // also while the focus is elsewhere
+  await expect(next).not.toHaveClass(/cds--popover--open/);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(table.getByRole('button', { name: 'linux-build-025', exact: true })).toBeVisible();
   await expect(table.getByRole('button', { name: 'linux-build-000', exact: true })).toHaveCount(0);
@@ -216,6 +221,17 @@ test('a job that starts while the bulk dialog is open is named and needs consent
   await expect(consent).not.toBeChecked();
 });
 
+test('an options page without a field to type in gives the focus to its button', async ({ app: page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add runner', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Paste a registration token from GitHub').click();
+  await dialog.getByLabel('Repository or organization URL').fill('https://github.com/octo/app');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Folders, Docker, network and limits…' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save options' })).toBeFocused();
+});
+
 test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   await page.setViewportSize(viewports.minimum);
   await page.goto('/');
@@ -224,6 +240,10 @@ test('the bulk menu fits inside the smallest window', async ({ app: page }) => {
   const menu = page.getByRole('menu');
   await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(0); // positioned after it opens
   await withinViewport(page, '[role=menu]');
+  const items = menu.locator('[role=menuitem]:not([aria-disabled=true])');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
 });
 
 test('runner state refreshes by itself, and a failed refresh keeps the last list', async ({ page }) => {
@@ -904,7 +924,7 @@ test('a cleared or changed target leaves nothing of the earlier one in Add runne
   await expect(url).toHaveValue('');
   await pick();
   await picker.fill('');
-  await url.click();
+  await url.focus(); // the open list covers it
   await expect(picker).toHaveValue('');
   await expect(url).toHaveValue('');
   // Typing a target of one's own over a picked one keeps what was typed.
@@ -927,4 +947,22 @@ test('a cleared or changed target leaves nothing of the earlier one in Add runne
   await dialog.getByRole('button', { name: 'Back' }).click();
   await openRunnerOptions('https://github.com/other');
   await expect(group).toHaveValue('');
+});
+
+test('Escape closes the repository list first, and empties a closed one', async ({ page }) => {
+  await mockBackend(page);
+  await page.goto('/');
+  await openView(page, 'Runners on GitHub');
+  const picker = page.getByRole('combobox', { name: 'Repository' });
+  await picker.click();
+  await page.getByRole('option', { name: /org-0\/service-0000/ }).click();
+  await expect(page.getByRole('button', { name: 'List runners' })).toBeEnabled();
+  await picker.press('ArrowDown');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await picker.press('Escape');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await expect(picker).toHaveValue('org-0/service-0000');
+  await picker.press('Escape');
+  await expect(picker).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'List runners' })).toBeDisabled();
 });

@@ -74,8 +74,8 @@ ghrunner --account ID repos
    homepage, and a valid callback URL under your control for GitHub's form.
    The device flow uses GitHub's verification page and has no callback handler.
 2. Enable **Device Flow** in the app settings. Set the public client ID in
-   `GHRUNNER_OAUTH_CLIENT_ID` for the app process. Distributor builds can use
-   Go linker symbol `github.com/soykot360/Github-Runner-Manager/internal/accounts.publicOAuthClientID`.
+   `GHRUNNER_OAUTH_CLIENT_ID` for the app process. Distributor builds can set
+   `GHRUNNER_PUBLIC_OAUTH_CLIENT_ID` while compiling.
    Device authorization uses only the public client ID.
 3. Run `ghrunner account connect-browser` or use **Sign in with GitHub in your browser** in
    Desktop. The command is hidden from the help until a client ID is set. The CLI prints the device URL and code on standard error and

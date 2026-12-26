@@ -40,6 +40,7 @@ test('health and the preflight on screen follow a change', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Install runner libraries?' }).getByRole('button', { name: 'Install' }).click();
   await expect(page.getByText('All present', { exact: true })).toBeVisible();
   await expect(page.getByText('No alerts')).toBeVisible();
+  await expect(page.locator('.cds--inline-notification--success path').first()).toHaveAttribute('d', /M8\.7,13\.5/); // a check mark, not a warning
   await expect(page.getByText('Installed libicu.')).toBeVisible();
 });
 

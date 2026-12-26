@@ -2,34 +2,27 @@ version: 2
 updates:
   # The default branch is production. Omitting target-branch also applies
   # the security-update grouping and labels to default-branch security PRs.
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     directory: "/"
     schedule:
       interval: cron
       cronjob: "17 3 * * *"
     rebase-strategy: auto
     open-pull-requests-limit: 5
-    labels: [dependencies, go]
+    labels: [dependencies, rust]
     allow:
       - dependency-type: all
     groups:
-      native-security-go:
-        patterns: ["github.com/sigstore/*", "github.com/theupdateframework/*", "github.com/in-toto/*", "github.com/wailsapp/*", "github.com/gofrs/flock", "github.com/*/go-keyring", "github.com/danieljoos/*", "github.com/godbus/*", "github.com/go-ole/*", "github.com/ebitengine/purego", "golang.org/x/crypto", "golang.org/x/sys", "golang.org/x/term"]
+      native-security-rust:
+        patterns: ["sigstore-*", "rusqlite", "*-src", "aws-lc-*", "rustls*", "aes-gcm", "argon2", "pkcs8", "wry", "tao", "tray-icon", "rfd", "windows-sys", "objc2*", "zbus*"]
         update-types: [minor, patch]
-      cli-flags:
-        patterns: ["github.com/spf13/pflag"]
-        update-types: [minor, patch]
-      compatible-go:
+      compatible-rust:
         patterns: ["*"]
         update-types: [minor, patch]
-      go-security-fixes:
+      rust-security-fixes:
         applies-to: security-updates
         patterns: ["*"]
         update-types: [minor, patch]
-    # Coupled with @wailsio/runtime in desktop/ui; toolchain_update.py updates both together.
-    ignore:
-      - dependency-name: "github.com/wailsapp/wails/v3"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     commit-message:
       prefix: fix
       include: scope
@@ -64,23 +57,21 @@ updates:
     labels: [dependencies, javascript]
     groups:
       native-frontend:
-        patterns: ["@wailsio/*", "@ibm/plex-*"]
+        patterns: ["@ibm/plex-*"]
         update-types: [minor, patch]
       compatible-frontend:
         patterns: ["*"]
-        exclude-patterns: ["@playwright/test", "@wailsio/*"]
+        exclude-patterns: ["@playwright/test"]
         update-types: [minor, patch]
       frontend-security-fixes:
         applies-to: security-updates
         patterns: ["*"]
-        exclude-patterns: ["@playwright/test", "@wailsio/*"]
+        exclude-patterns: ["@playwright/test"]
         update-types: [minor, patch]
-    # Coupled with the pinned Playwright container image and Go wails/v3 module; updated atomically by toolchain_update.py.
+    # Coupled with the pinned Playwright container image; updated atomically by toolchain_update.py.
     ignore:
       - dependency-name: "@playwright/test"
         update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-      - dependency-name: "@wailsio/*"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     commit-message:
       prefix: fix
       prefix-development: chore

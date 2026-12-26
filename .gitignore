@@ -225,6 +225,7 @@ go.work.sum
 .env.*
 /desktop/ui/node_modules/
 /desktop/ui/dist/
+/desktop/ui/pkg/
 /desktop/ui/test-results/
 /desktop/ui/gallery/
 /desktop/ui/playwright-report/
@@ -245,3 +246,6 @@ go.work.sum
 
 .DS_Store
 .unslop-anything/
+
+# Rust build output
+/target/

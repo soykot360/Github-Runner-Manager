@@ -26,7 +26,7 @@ PLATFORMS = {
     "fedora-45-amd64": "fedora45_amd64",
     "fedora-45-arm64": "fedora45_arm64",
 }
-COMMON = {"BUILDINFO.txt", "cli.cdx.json", "desktop-go.cdx.json", "desktop-npm.cdx.json", "third-party-notices.tar.gz"}
+COMMON = {"BUILDINFO.txt", "cli.cdx.json", "desktop.cdx.json", "desktop-npm.cdx.json", "third-party-notices.tar.gz"}
 SOURCE = "refs/heads/production"
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 
@@ -145,10 +145,6 @@ def assemble(build, output, version, build_id, codeql_id, sha):
             raise ValueError(f"Source or embedded release version mismatch for {platform}")
         installers = packages(platform, version)
         required = COMMON | installers
-        if platform.startswith("windows"):
-            required |= {"native-windows.cdx.json"}
-        if platform.startswith("macos"):
-            required |= {"native-sqlcipher.cdx.json"}
         if not required <= names:
             raise ValueError(f"Missing release artifacts for {platform}: {sorted(required - names)}")
         for name in sorted(required):

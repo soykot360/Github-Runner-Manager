@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Chromium stands in for Windows WebView2 and WebKit for macOS WKWebView and Linux WebKitGTK.
-// The native smoke tests in CI still launch the real Wails application.
+// The native smoke tests in CI still launch the real application.
 export default defineConfig({
   testDir: 'tests',
   outputDir: 'test-results',

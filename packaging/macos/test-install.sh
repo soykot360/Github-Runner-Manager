@@ -3,7 +3,7 @@ set -euo pipefail
 
 dist=$(cd -- "$1" && pwd)
 version=$2
-arch=$(go env GOARCH)
+arch=$([[ $(uname -m) == arm64 ]] && echo arm64 || echo amd64)
 sandbox=$(mktemp -d)
 app_process=
 mounted=
@@ -52,8 +52,8 @@ test "$("$app/Contents/MacOS/ghrunner-desktop" --version)" = "$version"
 tar -xzf "$dist/ghrunner-cli_${version}_macos_${arch}.tar.gz" -C "$sandbox"
 cli="$sandbox/ghrunner-cli/ghrunner"
 codesign --verify --strict --verbose=2 "$cli"
-test -s "$sandbox/ghrunner-cli/licenses/SQLCipher-LICENSE.md"
-test -s "$app/Contents/Resources/SQLCipher-LICENSE.md"
+test -s "$sandbox/ghrunner-cli/licenses/third-party-notices.tar.gz"
+test -s "$app/Contents/Resources/third-party-notices.tar.gz"
 test "$("$cli" version)" = "$version"
 "$cli" doctor
 for binary in "$cli" "$app/Contents/MacOS/ghrunner-desktop"; do

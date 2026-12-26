@@ -15,11 +15,10 @@ FEDORA_IMAGE=fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e76730
 # The same image as `npm run test:visual`, so pixel baselines render identically.
 PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
-export CGO_ENABLED=1 GOTELEMETRY=off GOTOOLCHAIN=local
+export CARGO_TERM_COLOR=never AWS_LC_SYS_PREBUILT_NASM=1
 os=${RUNNER_OS:-Linux}
 suffix=""
 if [ "$os" = Windows ]; then suffix=".exe"; fi
-version_flag="-X github.com/soykot360/Github-Runner-Manager/internal/buildinfo.Version=${APP_VERSION:-}"
 
 box() {
     local image pass=() name
@@ -45,64 +44,65 @@ apt_install() {
     apt-get -o Acquire::Retries=3 -qq -y install "$@" > /dev/null
 }
 
-# Go in go.mod's version and Node.js in $NODE_VERSION, checked against their publishers' checksums.
+rust_version() { sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml; }
+
+# Rust in Cargo.toml's version, for this machine, the interface and the targets given, and Node.js in $NODE_VERSION, checked against
+# their publishers' checksums.
 toolchain() {
-    local go node file folder
-    case "$(uname -m)" in x86_64) go=amd64 node=x64 ;; aarch64) go=arm64 node=arm64 ;; *) exit 1 ;; esac
+    local arch node file folder version part
+    arch=$(uname -m)
+    case "$arch" in x86_64) node=x64 ;; aarch64) node=arm64 ;; *) exit 1 ;; esac
     folder=$(mktemp -d)
-    file="go$(sed -n 's/^go //p' go.mod).linux-$go.tar.gz"
-    curl -fsSL --retry 3 -o "$folder/$file" "https://dl.google.com/go/$file"
-    printf '%s  %s\n' "$(curl -fsSL --retry 3 "https://dl.google.com/go/$file.sha256")" "$folder/$file" | sha256sum --check --strict
-    tar -C /usr/local -xzf "$folder/$file"
-    ln -s /usr/local/go/bin/* /usr/local/bin/
+    version=$(rust_version)
+    for part in "rust-$version-$arch-unknown-linux-gnu" "${@/#/rust-std-$version-}" "rust-std-$version-wasm32-unknown-unknown"; do
+        curl -fsSL --retry 3 -o "$folder/$part.tar.xz" "https://static.rust-lang.org/dist/$part.tar.xz"
+        curl -fsSL --retry 3 "https://static.rust-lang.org/dist/$part.tar.xz.sha256" | (cd "$folder" && sha256sum --check --strict)
+        tar -C "$folder" --no-same-owner -xJf "$folder/$part.tar.xz"
+        "$folder/$part/install.sh" --prefix=/usr/local --disable-ldconfig --without=rust-docs > /dev/null
+    done
     file="node-v$NODE_VERSION-linux-$node.tar.gz"
     curl -fsSL --retry 3 -o "$folder/$file" "https://nodejs.org/dist/v$NODE_VERSION/$file"
     curl -fsSL --retry 3 "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt" | grep "  $file\$" | (cd "$folder" && sha256sum --check --strict)
     tar -C /usr/local --strip-components=1 --no-same-owner -xzf "$folder/$file"
     rm -rf -- "$folder"
-    test "$(go env GOHOSTARCH)" = "$go"
+    test "$(rustc --version | cut -d" " -f2)" = "$version"
     test "$(node --version)" = "v$NODE_VERSION"
 }
 
-formatting() {
-    local unformatted
-    unformatted="$(gofmt -l cmd desktop internal)"
-    if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
-}
+lints() { cargo clippy --workspace --all-targets --locked -- -D warnings; }
+
+tests() { cargo test --workspace --locked; }
 
 frontend() {
     npm --prefix desktop/ui ci --ignore-scripts
-    npm --prefix desktop/ui run typecheck
+    npm --prefix desktop/ui run wasm
     npm --prefix desktop/ui run build
 }
 
 desktop() {
-    local linker_flags="$version_flag" smoke_linker_flags=""
     mkdir -p dist
-    if [ "$os" = macOS ]; then
-        smoke_linker_flags="-extldflags=-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-        linker_flags="$linker_flags $smoke_linker_flags"
-    fi
-    # A console program would open a console window beside the app, and closing that ends it.
-    if [ "$os" = Windows ]; then linker_flags="$linker_flags -H=windowsgui"; fi
-    go vet -tags desktop,production ./desktop
-    go build -tags desktop,production -trimpath -ldflags "$linker_flags" -o "dist/ghrunner-desktop$suffix" ./desktop
-    go build -tags desktop,production,desktopsmoke -trimpath -ldflags "$smoke_linker_flags" -o "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix" ./desktop
-    test "$(./dist/ghrunner-desktop"$suffix" --version)" = "$APP_VERSION"
+    cargo build --release --locked --package ghrunner-desktop --features smoke
+    cp "target/release/ghrunner-desktop$suffix" "$RUNNER_TEMP/ghrunner-desktop-smoke$suffix"
+    GHRUNNER_VERSION=$APP_VERSION cargo build --release --locked --package ghrunner-desktop
+    cp "target/release/ghrunner-desktop$suffix" dist/
+    test "$("./dist/ghrunner-desktop$suffix" --version)" = "$APP_VERSION"
 }
 
 cli() {
     local plan out
     mkdir -p dist
-    go build -trimpath -ldflags "$version_flag" -o "dist/ghrunner$suffix" ./cmd/ghrunner
-    test "$(./dist/ghrunner"$suffix" version)" = "$APP_VERSION"
+    GHRUNNER_VERSION=$APP_VERSION cargo build --release --locked --package ghrunner
+    cp "target/release/ghrunner$suffix" dist/
+    test "$("./dist/ghrunner$suffix" version)" = "$APP_VERSION"
     "./dist/ghrunner$suffix" doctor
     # Runner setup: a dry run plans without a token or changes. The privileged helper
     # refuses to run unelevated; Windows CI is already elevated, so there it refuses
     # anything but its own private pipe.
     plan="$("./dist/ghrunner$suffix" runner add --url https://github.com/octo/app --name ci-dry-run --dry-run </dev/null)"
+    echo "$plan"
     grep -q '"Operating-system user"' <<<"$plan"
     if out="$("./dist/ghrunner$suffix" helper --socket /nonexistent/s 2>&1)"; then exit 1; fi
+    echo "$out"
     if [ "$os" = Windows ]; then
         grep -q 'invalid helper pipe name' <<<"$out"
     else
@@ -134,32 +134,22 @@ JS
 }
 
 notices() (
-    export GOFLAGS=-tags=desktop,production
     notices="$(mktemp -d)"
     trap 'rm -rf -- "$notices"' EXIT
     cp LICENSE THIRD_PARTY_NOTICES.md "$notices/"
-    cp "$(go env GOROOT)/LICENSE" "$notices/Go-LICENSE"
-    cp "$(go env GOROOT)/PATENTS" "$notices/Go-PATENTS"
-    python3 -B .github/scripts/reviewed-go-licenses.py "$notices/reviewed" > "$notices/reviewed-go-inventory.csv"
-    reviewed=$(cut -d, -f1 "$notices/reviewed-go-inventory.csv" | paste -sd, -)
-    test -n "$reviewed"
-    go run github.com/google/go-licenses/v2@v2.0.1 check --ignore "$reviewed" ./cmd/ghrunner ./desktop --allowed_licenses Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC,MIT
-    go run github.com/google/go-licenses/v2@v2.0.1 report --ignore "$reviewed" ./cmd/ghrunner ./desktop > "$notices/go-inventory.csv"
-    go run github.com/google/go-licenses/v2@v2.0.1 save --ignore "$reviewed" ./cmd/ghrunner ./desktop --save_path "$notices/go"
-    wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
-    wails_dir="$(go list -m -f '{{.Dir}}' github.com/wailsapp/wails/v3)"
-    node .github/scripts/collect-npm-licenses.mjs desktop/ui "$notices/npm" "$wails_version" "$wails_dir/LICENSE"
+    python3 -B .github/scripts/rust_inventory.py notices "$notices/rust"
+    node .github/scripts/collect-npm-licenses.mjs desktop/ui "$notices/npm"
     tar -C "$notices" -czf dist/third-party-notices.tar.gz .
 )
 
 sbom() {
-    go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/cli.cdx.json "dist/ghrunner$suffix"
-    go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0 bin -json -std -output dist/desktop-go.cdx.json "dist/ghrunner-desktop$suffix"
+    python3 -B .github/scripts/rust_inventory.py sbom ghrunner dist/cli.cdx.json "$APP_VERSION"
+    python3 -B .github/scripts/rust_inventory.py sbom ghrunner-desktop dist/desktop.cdx.json "$APP_VERSION"
     npm --prefix desktop/ui sbom --sbom-format cyclonedx --omit=dev --package-lock-only > dist/desktop-npm.cdx.json
     {
         printf 'Commit %s\nVersion %s\n' "$(git rev-parse HEAD)" "$APP_VERSION"
-        go version
-        sqlcipher :memory: 'PRAGMA cipher_version;'
+        rustc --version
+        grep -o -m 1 'sqlcipher-src@[^"]*' dist/cli.cdx.json
         if [ "${1:-}" = fedora ]; then grep -E '^(NAME|VERSION_ID)=' /etc/os-release; fi
     } > dist/BUILDINFO.txt
     # The RPMs hold the programs; the release has no separate Fedora archives.
@@ -175,25 +165,27 @@ writeFileSync('dist/SHA256SUMS', hashes.join('\n') + '\n');
 JS
 }
 
+# An ordinary account, as on a computer: root would hide permission mistakes and get around the sandbox rules.
+as_ci() {
+    setpriv --reuid ci --regid ci --init-groups env HOME=/home/ci USER=ci LOGNAME=ci "$@"
+}
+
 ubuntu() {
-    apt_install ca-certificates curl git sudo build-essential python3 procps apparmor \
-        libsqlcipher-dev sqlcipher pkg-config sqlite3 gnome-keyring dbus libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth \
+    apt_install ca-certificates curl git sudo build-essential perl xz-utils python3 procps apparmor \
+        pkg-config gnome-keyring dbus libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xauth \
         dpkg-dev desktop-file-utils xdotool
     toolchain
-    # An ordinary account with sudo, as on a computer: root would hide permission mistakes and get around the sandbox rules.
     useradd --create-home --groups adm,sudo ci
     echo 'ci ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ci
     chown -R ci: /work
-    setpriv --reuid ci --regid ci --init-groups env HOME=/home/ci USER=ci LOGNAME=ci bash .github/scripts/ci.sh ubuntu-tests
+    as_ci bash .github/scripts/ci.sh ubuntu-tests
 }
 
 ubuntu_tests() {
     RUNNER_TEMP=$(mktemp -d)
     export RUNNER_TEMP
-    formatting
-    go vet ./...
-    go test -count=1 -cover ./...
     frontend
+    tests
     desktop
     if grep -qx 'VERSION_ID="24.04"' /etc/os-release; then
         # Ubuntu 24.04 blocks WebKit's sandbox without an AppArmor profile: give the smoke binary,
@@ -208,10 +200,10 @@ ubuntu_tests() {
         export XDG_DATA_HOME="$RUNNER_TEMP/secret-service"
         mkdir -m 700 "$XDG_DATA_HOME"
         printf "%s" ci-test-password | gnome-keyring-daemon --unlock --components=secrets
-        GHRUNNER_TEST_NATIVE_VAULT=1 go test -count=1 -run "^TestNativeVaultRoundTrip$" ./internal/accounts
+        gdbus wait --session --timeout 20 org.freedesktop.secrets # else the first question starts a second one
+        GHRUNNER_TEST_NATIVE_VAULT=1 cargo test --locked --package ghrunner-core native_vault
         xvfb-run -a "$RUNNER_TEMP/ghrunner-desktop-smoke"
 SCRIPT
-    go test -race -count=1 ./...
     cli
     official_runner
     notices
@@ -221,13 +213,15 @@ SCRIPT
 }
 
 fedora() {
-    dnf -y -q install git tar gcc pkgconf-pkg-config sqlcipher sqlcipher-devel gtk4-devel webkitgtk6.0-devel rpm-build desktop-file-utils gnome-keyring dbus-daemon xorg-x11-server-Xvfb xdotool util-linux
+    dnf -y -q install git tar gcc gcc-c++ make perl xz pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel rpm-build desktop-file-utils gnome-keyring dbus-daemon xorg-x11-server-Xvfb xdotool util-linux
     toolchain
     frontend
-    go build -trimpath -ldflags "$version_flag" -o dist/ghrunner ./cmd/ghrunner
-    go build -tags desktop,production -trimpath -ldflags "$version_flag" -o dist/ghrunner-desktop ./desktop
+    export GHRUNNER_VERSION=$APP_VERSION
+    cargo build --release --locked --package ghrunner --package ghrunner-desktop
+    cp target/release/ghrunner target/release/ghrunner-desktop dist/
     test "$(./dist/ghrunner version)" = "$APP_VERSION"
-    go test -count=1 ./internal/state ./internal/accounts
+    useradd --create-home ci
+    as_ci CARGO_TARGET_DIR=/home/ci/target cargo test --locked --package ghrunner-core -- state:: accounts::
     # The dependency notices the Ubuntu build of the same commit collected.
     mv dist/ubuntu/third-party-notices.tar.gz dist/
     rm -r dist/ubuntu
@@ -237,27 +231,58 @@ fedora() {
 }
 
 security() {
-    apt_install --no-install-recommends ca-certificates curl git gcc libc6-dev python3 shellcheck \
-        libsqlcipher-dev pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+    local tool
+    apt_install --no-install-recommends ca-certificates curl git gcc libc6-dev python3 xz-utils perl make \
+        pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
     toolchain
-    go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+    PATH="$(mktemp -d):$PATH"
+    for tool in shellcheck actionlint gitleaks osv-scanner; do ln -s "$(scripts/get-tool.sh "$tool")" "${PATH%%:*}/$tool"; done
+    actionlint
     python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
     python3 .github/scripts/check-tracked-files.py
     # Committed history, for secrets
-    go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --log-opts=--all .
-    npm --prefix desktop/ui ci --ignore-scripts
-    npm --prefix desktop/ui audit --audit-level=high
-    npm --prefix desktop/ui run build
-    go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags desktop,production ./...
+    gitleaks git --redact --log-opts=--all .
+    npm --prefix desktop/ui audit --package-lock-only --audit-level=high
+    osv-scanner scan source --lockfile Cargo.lock
+    lints
+}
+
+# Lints the Windows and macOS code on Linux: mistakes show long before the jobs on those systems end. Lints need no
+# machine code, so the C libraries are "compiled" to empty files. Building, testing and signing need the real systems.
+cross() {
+    local tools target name failed=0
+    apt_install --no-install-recommends ca-certificates curl gcc libc6-dev clang perl make xz-utils
+    toolchain x86_64-pc-windows-gnu aarch64-apple-darwin
+    tools=$(mktemp -d)
+    cat > "$tools/cc" <<'EOF'
+#!/usr/bin/env bash
+out="" previous="" compile=""
+for argument in "$@"; do
+    if [ "$previous" = -o ]; then out=$argument; fi
+    if [ "$argument" = -c ]; then compile=1; fi
+    previous=$argument
+done
+if [ -n "$compile" ] && [ -n "$out" ]; then : > "$out"; else exec clang "$@"; fi
+EOF
+    chmod +x "$tools/cc"
+    for target in x86_64-pc-windows-gnu aarch64-apple-darwin; do
+        name=${target//-/_}
+        export "CC_$name=$tools/cc" "CXX_$name=$tools/cc" "AR_$name=ar" "RANLIB_$name=true"
+        cargo clippy --workspace --exclude ghrunner-ui --all-targets --locked --target "$target" -- -D warnings || failed=1
+    done
+    return "$failed" # after both, to show the mistakes of both
 }
 
 # Screenshots and, after a failure, the report go to stdout as a tar archive: the sandbox hands files back only when all passed.
 ui() {
     exec 3>&1 1>&2
+    apt_install --no-install-recommends ca-certificates curl xz-utils gcc libc6-dev
+    toolchain
+    cargo run --locked --package ghrunner-ui-build
+    cargo test --locked --package ghrunner-ui
     cd desktop/ui
     trap 'mkdir -p gallery playwright-report test-results && tar -cf - gallery playwright-report test-results >&3' EXIT
     npm ci --ignore-scripts --no-audit --no-fund
-    npm run typecheck
     npm run build
     # Every screen and state, light and dark, for design review of this exact commit.
     CI=true PLAYWRIGHT_VISUAL=1 GALLERY_DIR=gallery npx playwright test
@@ -275,6 +300,6 @@ toolchain_update() {
 case "${1:-}" in
     summary) shift; "$@" | tee -a "$GITHUB_STEP_SUMMARY" ;;
     box) [ $# = 3 ] || exit 2; box "$2" "$3" ;;
-    formatting|frontend|desktop|cli|official-runner|notices|sbom|ubuntu|ubuntu-tests|fedora|security|ui|toolchain-update) "${1//-/_}" ;;
+    lints|tests|frontend|desktop|cli|official-runner|notices|sbom|ubuntu|ubuntu-tests|fedora|security|cross|ui|toolchain-update) "${1//-/_}" ;;
     *) echo "usage: ci.sh box HOST STEP | summary COMMAND | STEP" >&2; exit 2 ;;
 esac

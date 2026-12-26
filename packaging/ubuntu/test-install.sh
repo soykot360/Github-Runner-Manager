@@ -65,6 +65,7 @@ export XDG_DATA_HOME="$state/data"
 mkdir -m 700 "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
 dbus-run-session -- bash -e -s -- "$version" <<'SCRIPT'
     printf '%s' ci-test-password | gnome-keyring-daemon --unlock --components=secrets
+    gdbus wait --session --timeout 20 org.freedesktop.secrets # else the first question starts a second one
     test "$(/usr/bin/ghrunner version)" = "$1"
     /usr/bin/ghrunner doctor
     /usr/bin/ghrunner database check | grep -E '"integrity"[[:space:]]*:[[:space:]]*"ok"'

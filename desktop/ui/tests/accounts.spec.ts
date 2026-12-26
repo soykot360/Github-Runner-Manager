@@ -112,7 +112,13 @@ test('all sign-ins are checked at once, and a failed one is renewed from its row
   await page.setViewportSize(viewports.minimum);
   expect(await layoutProblems(page, 'light')).toEqual([]);
   await failed.getByRole('button', { name: 'Sign in again…' }).click();
-  await expect(page.getByRole('dialog', { name: 'Replace token' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Replace token' });
+  await expect(dialog).toBeVisible();
+  // The result was about the old credential.
+  await dialog.getByLabel('Personal access token', { exact: true }).fill('github_pat_new');
+  await dialog.getByRole('button', { name: 'Replace token' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(failed).not.toContainText('Sign-in failed');
 });
 
 test('Connect account checks and saves a token in one step, and keeps the dialog open when GitHub rejects it', async ({ page }) => {

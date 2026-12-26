@@ -8,7 +8,7 @@ it manages over SSH.
 ```mermaid
 flowchart LR
     Human["Regular OS user"] --> CLI["CLI"]
-    Human --> WebView["Wails WebView"]
+    Human --> WebView["Desktop interface in the system WebView"]
     WebView --> Backend["Local Desktop backend"]
     CLI --> AccountService["Shared account operations"]
     Backend --> AccountService

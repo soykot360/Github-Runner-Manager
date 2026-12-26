@@ -1,4 +1,4 @@
-@use '@carbon/react' as carbon with ($css--font-face: false);
+@use '@carbon/styles' as carbon with ($css--font-face: false);
 
 // Themes live on <html>, not on a wrapper, so <body>, the native window gaps and overlays that
 // Carbon portals into <body> all share the active theme. Carbon already emits the white theme on

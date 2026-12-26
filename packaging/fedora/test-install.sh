@@ -12,7 +12,6 @@ desktop="$output/ghrunner-desktop_${version}_fedora${release}_${architecture}.rp
 
 for package in "$cli" "$desktop"; do
     test "$(rpm -qp --qf '%{VERSION}' "$package")" = "${version/-/\~}"
-    rpm -qp --requires "$package" | grep -q sqlcipher
     grep -qx libicu <<<"$(rpm -qp --recommends "$package")"
 done
 # A headless server must not get a keyring and its desktop stack with the CLI.
@@ -52,6 +51,7 @@ mkdir -m 700 "$config" "$data"
 session() {
     as_user env XDG_CONFIG_HOME="$config" XDG_DATA_HOME="$data" dbus-run-session -- bash -e -s -- "$version" "$1" <<'SCRIPT'
     printf '%s' ci-test-password | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+    gdbus wait --session --timeout 20 org.freedesktop.secrets # else the first question starts a second one
     test "$(/usr/bin/ghrunner version)" = "$1"
     /usr/bin/ghrunner database check | grep -E '"integrity"[[:space:]]*:[[:space:]]*"ok"'
     [[ "$2" = full ]] || exit 0

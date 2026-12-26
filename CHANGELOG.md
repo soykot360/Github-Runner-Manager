@@ -2,8 +2,39 @@
 
 ## [Unreleased]
 
+## [1.0.0-beta.1] - 2026-12-26
+
+### Changed
+
+- The whole application is rewritten in Rust: the command line, the Desktop and its
+  interface. It looks and works the same, with the same commands, files, accounts and
+  services, and takes over from an installed version as an ordinary update.
+- The packages bring their own SQLCipher and OpenSSL. The CLI needs no extra library any
+  more, and the Desktop on Linux uses GTK 3 and WebKitGTK 4.1.
+
 ### Fixed
 
+- Links to the runner settings of an organization led to pages that don't exist.
+- The terminal manager's review said "No change" when a list, such as labels or folders,
+  became empty.
+- A token pasted right when the terminal asked for it could be shown.
+- After an account was removed, the keyboard focus could get lost.
+- Changed settings, such as variables, folders or limits, reached a running runner on Linux and
+  Windows only after its next restart. Saving or repairing now restarts it.
+- Turning off **Start at boot** in a runner's settings had no effect on Linux. Changed from the
+  runner's menu or with `ghrunner runner enable` and `disable`, it was not saved, so a later
+  repair or update could undo it.
+- `ghrunner fleet apply` took a runner whose setup had stopped partway for finished.
+- A removed runner no longer keeps shared toolchains in use or passes them on to a new runner
+  of the same name, and a toolchain rollback that failed can be tried again.
+- People with a role other than `admin` ask an administrator to add runners, to share more folders
+  and to give a runner the computer's Docker. Steps with administrator rights in folders that belong
+  to somebody else got stricter checks.
+- `ghrunner toolchain remove` said it was done when no such version was installed; it now names the
+  installed ones. Java versions can be installed, repaired and removed by their full name.
+- A just-in-time runner waited for ever once GitHub stopped accepting its credential.
+- Failures that went unreported: restoring folder access on macOS, reading a runner's variables
+  and handing over a new password on Windows, and looking up a user for the outbound limit.
 - An error in a long Desktop dialog, such as **Removal didn’t finish**, is now scrolled into
   view. Before, it could sit below the visible part of the dialog.
 
@@ -296,6 +327,7 @@ See the [GitHub releases](https://github.com/soykot360/Github-Runner-Manager/rel
 [0.1.1-beta.6]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.5...v0.1.1-beta.6
 [0.1.1-beta.7]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.6...v0.1.1-beta.7
 [0.1.1-beta.8]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.7...v0.1.1-beta.8
+[1.0.0-beta.1]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.12...v1.0.0-beta.1
 [0.1.1-beta.12]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.11...v0.1.1-beta.12
 [0.1.1-beta.11]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.9...v0.1.1-beta.11
 [0.1.1-beta.9]: https://github.com/soykot360/Github-Runner-Manager/compare/v0.1.1-beta.8...v0.1.1-beta.9

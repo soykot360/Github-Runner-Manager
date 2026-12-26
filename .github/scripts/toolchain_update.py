@@ -1,20 +1,17 @@
 """Propose verified updates for pinned toolchains, containers, and coupled packages."""
 
 import argparse
-import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import tarfile
 from urllib.error import HTTPError, URLError
 
 from dependency_maintenance import (
     BASE_IMAGES,
-    GO_TOOLS,
     REPO,
+    RUNNER_FILE,
     SHA,
     VERSION,
     api,
@@ -29,18 +26,9 @@ from dependency_maintenance import (
     hub_digest,
     oci_index_digest,
     repo_api,
+    stable_rust,
     verify_upstream,
 )
-
-
-def latest_github_tag(repo):
-    tags = api(f"repos/{repo}/tags?per_page=100")
-    stable = [
-        (tuple(map(int, tag["name"][1:].split("."))), tag["name"][1:])
-        for tag in tags
-        if re.fullmatch("v" + VERSION, tag["name"])
-    ]
-    return max(stable, key=lambda item: item[0])[1]
 
 
 def latest_github_release(repo):
@@ -50,25 +38,17 @@ def latest_github_release(repo):
     return rel
 
 
-def update_go_toolchain(root, summary):
-    gomod = root / "go.mod"
-    text = gomod.read_text()
-    cur = re.search(rf"^go ({VERSION})$", text, re.M)[1]
-    releases, _ = fetch_json("https://go.dev/dl/?mode=json")
-    candidates = [
-        r["version"].removeprefix("go")
-        for r in releases
-        if r.get("stable") and re.fullmatch("go" + VERSION, r.get("version", ""))
-    ]
-    compat = [v for v in candidates if compatible(cur, v)]
-    if not compat:
+def update_rust_toolchain(root, summary):
+    manifest = root / "Cargo.toml"
+    text = manifest.read_text()
+    cur, new = re.search(rf'^rust-version = "({VERSION})"$', text, re.M)[1], stable_rust()
+    if not compatible(cur, new):
         return
-    new = max(compat, key=lambda v: tuple(map(int, v.split("."))))
-    gomod.write_text(re.sub(rf"^go {re.escape(cur)}$", f"go {new}", text, count=1, flags=re.M))
+    manifest.write_text(text.replace(f'rust-version = "{cur}"', f'rust-version = "{new}"', 1))
     for doc_name in ("README.md", "docs/dependency-maintenance.md"):
         doc = root / doc_name
-        doc.write_text(doc.read_text().replace(f"Go {cur}", f"Go {new}"))
-    summary.append(f"Go toolchain `{cur}` -> `{new}`")
+        doc.write_text(doc.read_text().replace(f"Rust {cur}", f"Rust {new}"))
+    summary.append(f"Rust toolchain `{cur}` -> `{new}`")
 
 
 def update_node_lts(root, summary):
@@ -86,7 +66,7 @@ def update_node_lts(root, summary):
     new = lts["version"][1:]
     new_npm = lts.get("npm", "")
     ci_path.write_text(ci_text.replace(f"NODE_VERSION: '{cur}'", f"NODE_VERSION: '{new}'"))
-    for wf in (".github/workflows/codeql.yml", ".github/workflows/toolchain-report.yml"):
+    for wf in (".github/workflows/toolchain-report.yml",):
         path = root / wf
         if path.is_file():
             path.write_text(re.sub(rf"((?:node-version|NODE_VERSION):\s*'){VERSION}(')", rf"\g<1>{new}\g<2>", path.read_text()))
@@ -134,46 +114,10 @@ def update_playwright(root, summary):
     summary.append(f"Playwright `{cur}` -> `{new}` (`mcr.microsoft.com/playwright@sha256:{digest[:12]}…`)")
 
 
-def update_wails(root, summary):
-    gomod_path = root / "go.mod"
-    pkg_path = root / "desktop/ui/package.json"
-    m = re.search(rf"github\.com/wailsapp/wails/v3 v({VERSION})", gomod_path.read_text())
-    if not m:
-        return
-    cur = m[1]
-    releases = api("repos/wailsapp/wails/releases?per_page=30")
-    candidates = [
-        r["tag_name"][1:]
-        for r in releases
-        if not r.get("draft") and not r.get("prerelease")
-        and re.fullmatch("v" + VERSION, r.get("tag_name", ""))
-        and compatible(cur, r["tag_name"][1:])
-    ]
-    if not candidates:
-        return
-    new = max(candidates, key=lambda v: tuple(map(int, v.split("."))))
-    try:
-        fetch_json(f"https://registry.npmjs.org/@wailsio/runtime/{new}")
-    except (HTTPError, URLError):
-        return
-    subprocess.run(["go", "get", f"github.com/wailsapp/wails/v3@v{new}"], cwd=root, check=True, timeout=180)
-    subprocess.run(["go", "mod", "tidy"], cwd=root, check=True, timeout=180)
-    pkg = json.loads(pkg_path.read_text())
-    pkg["dependencies"]["@wailsio/runtime"] = new
-    pkg_path.write_text(json.dumps(pkg, indent=2) + "\n")
-    subprocess.run(
-        ["npm", "--prefix", str(root / "desktop/ui"), "install", "--package-lock-only",
-         "--ignore-scripts", "--no-audit", "--no-fund"],
-        check=True,
-        timeout=120,
-    )
-    summary.append(f"Wails `v{cur}` -> `v{new}` (Go + `@wailsio/runtime`)")
-
-
 def update_official_runner(root, summary):
-    dl_path = root / "internal/runnerpkg/download.go"
+    dl_path = root / RUNNER_FILE
     dl_text = dl_path.read_text()
-    cur = re.search(rf'const Version = "({VERSION})"', dl_text)[1]
+    cur = re.search(rf'const VERSION: &str = "({VERSION})"', dl_text)[1]
     rel = latest_github_release("actions/runner")
     if not rel or not re.fullmatch("v" + VERSION, rel.get("tag_name", "")):
         return
@@ -193,11 +137,11 @@ def update_official_runner(root, summary):
         if plat in body_shas and body_shas[plat] != sha:
             return
         resolved[plat] = (asset["size"], sha)
-    updated = dl_text.replace(f'const Version = "{cur}"', f'const Version = "{new}"', 1)
+    updated = dl_text.replace(f'const VERSION: &str = "{cur}"', f'const VERSION: &str = "{new}"', 1)
     updated = updated.replace(f"actions/runner v{cur} release.", f"actions/runner v{new} release.", 1)
     for plat, (size, sha) in resolved.items():
         updated = re.sub(
-            rf'(\{{"{re.escape(plat)}",\s+)[1-9][0-9]*(,\s+")[0-9a-f]{{64}}("\}},)',
+            rf'("{re.escape(plat)}", )[1-9][0-9]*(, ")[0-9a-f]{{64}}("\),)',
             rf"\g<1>{size}\g<2>{sha}\g<3>",
             updated,
             count=1,
@@ -206,101 +150,9 @@ def update_official_runner(root, summary):
     summary.append(f"Official GitHub Actions runner `{cur}` -> `{new}`")
 
 
-def update_sqlcipher(root, summary):
-    mac_path = root / "packaging/macos/build-sqlcipher.sh"
-    mac_text = mac_path.read_text()
-    cur_mac = re.search(rf"^version=({VERSION})$", mac_text, re.M)[1]
-    rel = latest_github_release("sqlcipher/sqlcipher")
-    if rel and re.fullmatch("v" + VERSION, rel.get("tag_name", "")):
-        new_mac = rel["tag_name"][1:]
-        if compatible(cur_mac, new_mac):
-            raw, _ = fetch_bytes(f"https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v{new_mac}.tar.gz")
-            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
-                names = set(tf.getnames())
-            required = {
-                f"sqlcipher-{new_mac}/configure",
-                f"sqlcipher-{new_mac}/LICENSE.md",
-                f"sqlcipher-{new_mac}/SQLITE_LICENSE.md",
-            }
-            if required <= names:
-                sha = hashlib.sha256(raw).hexdigest()
-                updated = re.sub(rf"^version={re.escape(cur_mac)}$", f"version={new_mac}", mac_text, count=1, flags=re.M)
-                updated = re.sub(r"^archive_sha=[0-9a-f]{64}$", f"archive_sha={sha}", updated, count=1, flags=re.M)
-                mac_path.write_text(updated)
-                summary.append(f"SQLCipher (macOS source) `{cur_mac}` -> `{new_mac}`")
-
-    win_path = root / "packaging/windows/install-sqlcipher.sh"
-    win_text = win_path.read_text()
-    cur_win = re.search(rf"^version=({VERSION}-[1-9][0-9]*)$", win_text, re.M)[1]
-    msys, _ = fetch_json("https://packages.msys2.org/api/search?query=sqlcipher")
-    item = next(
-        (entry for entry in [msys["results"]["exact"], *msys["results"]["other"]]
-         if entry.get("name") == "mingw-w64-sqlcipher"),
-        None,
-    )
-    if item and {"ucrt64", "clangarm64"} <= set(item.get("repos", [])):
-        cand = item.get("version", "")
-        m_cur = re.fullmatch(rf"({VERSION})-([1-9][0-9]*)", cur_win)
-        m_cand = re.fullmatch(rf"({VERSION})-([1-9][0-9]*)", cand)
-        advance = m_cand and (
-            (m_cand[1] == m_cur[1] and int(m_cand[2]) > int(m_cur[2]))
-            or compatible(m_cur[1], m_cand[1])
-        )
-        if advance:
-            try:
-                ucrt, _ = fetch_bytes(f"https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-sqlcipher-{cand}-any.pkg.tar.zst")
-                fetch_bytes(f"https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-sqlcipher-{cand}-any.pkg.tar.zst.sig")
-                arm, _ = fetch_bytes(f"https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-sqlcipher-{cand}-any.pkg.tar.zst")
-                fetch_bytes(f"https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-sqlcipher-{cand}-any.pkg.tar.zst.sig")
-            except (HTTPError, URLError):
-                return
-            u_sha, a_sha = hashlib.sha256(ucrt).hexdigest(), hashlib.sha256(arm).hexdigest()
-            lines = win_text.splitlines()
-            digests = iter((u_sha, a_sha))
-            out_lines = []
-            for line in lines:
-                if line.startswith("version="):
-                    out_lines.append(f"version={cand}")
-                elif re.fullmatch(r"\s+digest=[0-9a-f]{64}", line):
-                    prefix = line.split("=", 1)[0]
-                    out_lines.append(f"{prefix}={next(digests)}")
-                else:
-                    out_lines.append(line)
-            win_path.write_text("\n".join(out_lines) + "\n")
-            maint = root / "docs/dependency-maintenance.md"
-            maint.write_text(maint.read_text().replace(f"SQLCipher {cur_win}", f"SQLCipher {cand}"))
-            summary.append(f"SQLCipher (Windows MSYS2) `{cur_win}` -> `{cand}`")
-
-
 def update_tools_and_containers(root, summary):
     ci_path = root / ".github/scripts/ci.sh"
     ci_text = ci_path.read_text()
-    for tool_path, gh_repo in sorted(GO_TOOLS.items()):
-        m = re.search(re.escape(tool_path) + rf"@v({VERSION})", ci_text)
-        if not m:
-            continue
-        cur = m[1]
-        if gh_repo == "golang/vuln":
-            new = latest_github_tag(gh_repo)
-        else:
-            rel = latest_github_release(gh_repo)
-            if not rel or not re.fullmatch("v" + VERSION, rel.get("tag_name", "")):
-                continue
-            new = rel["tag_name"][1:]
-        if not compatible(cur, new):
-            continue
-        ci_text = ci_text.replace(f"{tool_path}@v{cur}", f"{tool_path}@v{new}")
-        if gh_repo == "golang/vuln":
-            env_path = root / "scripts/tool-versions.env"
-            env_path.write_text(re.sub(
-                rf"^GOVULNCHECK_VERSION={re.escape(cur)}$",
-                f"GOVULNCHECK_VERSION={new}",
-                env_path.read_text(),
-                count=1,
-                flags=re.M,
-            ))
-        summary.append(f"`{gh_repo}` `v{cur}` -> `v{new}`")
-
     for name, tag in BASE_IMAGES:
         image = f"{name}:{tag}"
         new = hub_digest(name, tag)
@@ -351,19 +203,14 @@ def tracked_originals(root):
     candidates = (
         ".github/scripts/ci.sh",
         ".github/workflows/ci.yml",
-        ".github/workflows/codeql.yml",
         ".github/workflows/release.yml",
         ".github/workflows/toolchain-report.yml",
+        "Cargo.toml",
         "README.md",
+        RUNNER_FILE,
         "desktop/ui/package-lock.json",
         "desktop/ui/package.json",
         "docs/dependency-maintenance.md",
-        "go.mod",
-        "go.sum",
-        "internal/runnerpkg/download.go",
-        "packaging/macos/build-sqlcipher.sh",
-        "packaging/windows/install-sqlcipher.sh",
-        "scripts/tool-versions.env",
     )
     return {p: (root / p).read_text() for p in candidates if (root / p).is_file()}
 
@@ -371,12 +218,10 @@ def tracked_originals(root):
 def run_updates(root):
     originals = tracked_originals(root)
     summary = []
-    update_go_toolchain(root, summary)
+    update_rust_toolchain(root, summary)
     update_node_lts(root, summary)
     update_playwright(root, summary)
-    update_wails(root, summary)
     update_official_runner(root, summary)
-    update_sqlcipher(root, summary)
     update_tools_and_containers(root, summary)
     changes = collect_changes(root, originals)
     if not changes:
@@ -401,8 +246,7 @@ def publish_pull_request(base, changes, summary):
         print(f"Automated toolchain PR on {branch} is already open for {base[:12]}.")
         return
 
-    runtime_touch = bool(set(changes) & {"go.mod", "internal/runnerpkg/download.go", "packaging/macos/build-sqlcipher.sh",
-                                         "packaging/windows/install-sqlcipher.sh"})
+    runtime_touch = bool(set(changes) & {"Cargo.toml", RUNNER_FILE})
     prefix = "fix(deps)" if runtime_touch else "ci(deps)"
     title = f"{prefix}: automated verified toolchain and container updates"
     bullets = "\n".join(f"- {item}" for item in summary)
