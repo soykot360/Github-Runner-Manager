@@ -41,7 +41,9 @@
   border-radius: var(--radius-surface);
 }
 
+// A menu longer than the window scrolls, so every item can be reached.
 .cds--menu {
+  max-block-size: 100vh;
   overflow-y: auto;
 }
 

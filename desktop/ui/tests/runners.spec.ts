@@ -1056,3 +1056,16 @@ test('every way to connect an account leads back to the list of them', async ({ 
     await expect(page.getByRole('dialog', { name: 'Connect GitHub account' })).toBeVisible();
   }
 });
+
+test('every action of a runner can be reached in the smallest and in a very low window', async ({ app: page }) => {
+  for (const size of [viewports.minimum, { width: 760, height: 320 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await page.getByRole('group', { name: 'Actions for linux-build-01' }).getByRole('button', { name: 'Actions' }).click();
+    await withinViewport(page, '.cds--menu');
+    await page.getByRole('menuitem', { name: 'Remove…' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('menuitem', { name: 'Remove…' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'linux-build-01' })).toBeVisible();
+  }
+});

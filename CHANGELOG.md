@@ -25,6 +25,7 @@
 
 - **Labels and startup**, **User and work folder** and **Folders, Docker, network and limits**
   in **Add runner**, and every way to connect an account, had no way back.
+- In a low window, the first or last actions of a long menu were outside the window.
 
 ## [1.0.1] - 2026-12-26
 

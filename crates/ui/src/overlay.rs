@@ -457,7 +457,10 @@ pub fn MenuButton(props: &MenuButtonProps) -> Html {
                     let (anchor, size) = (anchor.get_bounding_client_rect(), menu.get_bounding_client_rect());
                     let left = if align.ends_with("end") { anchor.right() - size.width() } else { anchor.left() };
                     let _ = menu.style().set_property("left", &format!("{left}px"));
-                    let _ = menu.style().set_property("top", &format!("{}px", vertical(&anchor, size.height(), align.starts_with("top"))));
+                    // A long menu in a low window covers its button instead of leaving the screen.
+                    let room = window().inner_height().ok().and_then(|height| height.as_f64()).unwrap_or_default();
+                    let top = vertical(&anchor, size.height(), align.starts_with("top")).min(room - size.height()).max(0.0);
+                    let _ = menu.style().set_property("top", &format!("{top}px"));
                 });
                 focus(&menu); // when every item is disabled
                 if let Some(first) = menu.cast::<Element>().and_then(|menu| all(&menu, ITEMS).into_iter().next()) {
