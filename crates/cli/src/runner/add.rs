@@ -136,6 +136,9 @@ impl UserSettings {
         if new {
             self.create = ask("New user name", &or(self.create.clone(), default_user(name))).await?;
         } else {
+            for (user, runners) in blocking(|| Ok(runners::users_of(runners::inventory()))).await? {
+                c.io.say(&format!("  {user} runs {}", runners.join(", ")));
+            }
             self.existing = ask("Existing user name", &self.existing).await?;
         }
         if let Some(note) = default_workspace(new, profile, &self.workspace, name) {

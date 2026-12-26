@@ -46,7 +46,7 @@ pub(super) fn waiting() -> Option<Follower> {
 
 /// The operations that can wait for a job. The others carry tokens that
 /// expire after an hour, or never disturb a job.
-pub(super) const WAITABLE: [&str; 6] = ["control", "repair", "update", "rollback", "reconfigure", "clean"];
+pub(super) const WAITABLE: [&str; 7] = ["control", "repair", "update", "rollback", "reconfigure", "clean", "change-user"];
 
 /// Returns once the runner runs no job.
 pub(super) fn wait_idle(cancel: &CancellationToken, host: &dyn Host, name: &str, owner: i64, progress: Progress) -> Result<()> {
@@ -200,7 +200,7 @@ fn delete_job_files(cancel: &CancellationToken, workspace: &str, account: &Accou
 }
 
 /// The work folder, if everything in it came from this runner's jobs.
-fn cleanable(record: &Record) -> Result<String> {
+pub(super) fn cleanable(record: &Record) -> Result<String> {
     let folder = |r: &Record| first_set(&r.workspace, &r.request.workspace_for()).to_owned();
     let workspace = folder(record);
     if !record.workspace_created {

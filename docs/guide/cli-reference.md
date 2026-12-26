@@ -75,6 +75,7 @@ Every `ghrunner` command with its arguments, flags and examples, exactly as
   - [`ghrunner runner add`](#ghrunner-runner-add): Set up a runner on this computer: dedicated user, workspace, service and GitHub registration
   - [`ghrunner runner adopt`](#ghrunner-runner-adopt): Take over a runner set up by hand with config.sh
   - [`ghrunner runner bulk`](#ghrunner-runner-bulk): Start, stop, restart, enable, disable, repair, update, clean or remove several runners under one authorization
+  - [`ghrunner runner change-user`](#ghrunner-runner-change-user): Run a runner as another operating-system user
   - [`ghrunner runner clean`](#ghrunner-runner-clean): Delete what jobs left in a runner's work folder to free disk space
   - [`ghrunner runner clone`](#ghrunner-runner-clone): Set up a new runner with the settings of a managed one
   - [`ghrunner runner delete-remote`](#ghrunner-runner-delete-remote): Remove a runner from GitHub, e.g. when its computer is gone
@@ -922,6 +923,41 @@ Flags:
   -y, --yes[=true|false]                clean, remove: without asking
 ```
 
+## ghrunner runner change-user
+
+Run a runner as another operating-system user
+
+```text
+Moves a runner to USER, such as the user another runner already has. Runners
+that share a user share its folder access, Docker access and login and outbound
+policies, so their profile, outbound limit and rootful Docker must match.
+The registration, labels and settings stay and GitHub needs no token. The work
+folder is deleted and made again, empty, and a user that setup created and no
+other runner uses is deleted with its home folder. A work folder that existed
+before setup is never deleted, so such a runner cannot move.
+```
+
+```text
+ghrunner runner change-user NAME USER [flags]
+```
+
+Examples:
+
+```sh
+ghrunner runner change-user web ghr-build --dry-run
+ghrunner runner change-user web ghr-web --create --yes
+```
+
+Flags:
+
+```text
+      --create[=true|false]    Create USER as a new dedicated user instead of using an existing one
+      --dry-run[=true|false]   Show what would change, without changing anything
+      --force[=true|false]     Move even if a job is running or its state is unknown; a running job is cancelled
+      --wait[=true|false]      If a job is running, wait until it finishes and then go ahead; Ctrl-C stops waiting
+  -y, --yes[=true|false]       Move without asking
+```
+
 ## ghrunner runner clean
 
 Delete what jobs left in a runner's work folder to free disk space
@@ -1146,8 +1182,8 @@ Only the flags given change. --read and --write replace the folder list;
 --no-folders removes them all. --env replaces the variables; --no-env removes
 them all. Access and Docker the runner no longer asks for
 are undone as removal would undo them. Labels and group are changed on GitHub
-with an account. The user, workspace, profile and registration settings need
-a new runner: use clone.
+with an account. Use change-user for another user; the workspace, profile and
+registration settings need a new runner: use clone.
 ```
 
 ```text
@@ -1324,7 +1360,7 @@ Set how many jobs a runner takes at the same time, by adding or removing copies
 
 ```text
 A GitHub runner takes one job at a time, so more jobs need more runners. This
-adds copies of NAME with the same settings, each with its own work folder, or
+adds copies of NAME with the same settings and user, each with its own work folder, or
 removes the highest-numbered copies with their work folders and the users
 setup created for them. The copies are NAME-2, NAME-3 and so on, and NAME
 itself becomes NAME-1; --keep-name leaves it as it is. A copy that is running a

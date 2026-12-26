@@ -105,6 +105,7 @@ fn roles_scope_helper_operations() {
     let settings = |op: &str, request: Request| HelperRequest { request: Some(request), ..HelperRequest::new(op, "") };
     let own = Request { name: "own-01".into(), user: "ghr-own-01".into(), ..request.clone() };
     check(ask(settings("install", own.clone())), "ask an administrator of this computer to add the runner");
+    check(ask(settings("change-user", request.clone())), "ask an administrator of this computer to move it to another user");
     let docker = Request { docker: true, docker_rootful: true, ..request.clone() };
     check(ask(settings("reconfigure", docker)), "to give it the computer's Docker");
     let folders = vec![FolderGrant { path: scratch("more"), access: READ_ONLY.into() }];

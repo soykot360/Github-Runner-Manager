@@ -18,7 +18,7 @@ pub(super) fn role_operations(role: &str) -> Option<&'static [&'static str]> {
     Some(match role {
         // Every operation, and access management.
         "admin" => &[
-            "install", "repair", "rename", "register", "clean", "reconfigure", "jit", "toolchain", "toolchain-all", "remove", "control", "update", "rollback", "logs",
+            "install", "repair", "rename", "change-user", "register", "clean", "reconfigure", "jit", "toolchain", "toolchain-all", "remove", "control", "update", "rollback", "logs",
             "deps", "audit", "access", "backup", "restore",
         ],
         "operator" => &["repair", "clean", "reconfigure", "jit", "toolchain", "control", "update", "rollback", "logs", "deps"],
@@ -116,6 +116,7 @@ fn needs_administrator(request: &HelperRequest) -> Result<()> {
     const ASK: &str = "your role does not allow this; ask an administrator of this computer to";
     match (request.op.as_str(), &request.request) {
         ("install", _) => bail!("{ASK} add the runner"),
+        ("change-user", _) => bail!("{ASK} move it to another user"),
         ("reconfigure", Some(want)) => {
             let have = load_record(&want.name)?.request;
             let rootful = |r: &Request| r.docker && r.docker_rootful;

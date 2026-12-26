@@ -83,6 +83,7 @@ calls! {
     github set_runner_group(account: &str, scope: &str, target: &str, group: i64, runner: i64, member: bool) -> Value = "SetRunnerGroup";
     call runner_jobs(account: &str, repository: &str, runner: &str) -> Vec<Job> = "RunnerJobs";
     host plan_runner_rename(name: &str, to: &str) -> Vec<ReviewItem> = "PlanRunnerRename";
+    host plan_runner_user(name: &str, user: &str, create: bool) -> Vec<ReviewItem> = "PlanRunnerUser";
     /// An account requests both tokens; without one they are pasted from GitHub.
     host rename_runner(name: &str, to: &str, account: &str, registration: &str, removal: &str, force: bool) -> RunnerRecord = "RenameRunner";
     host plan_runner_scale(name: &str, jobs: i64) -> RunnerScale = "PlanRunnerScale";
@@ -99,6 +100,11 @@ calls! {
     /// The window's own background, so resizing never shows the other theme's colour.
     call dark_window(dark: bool) -> Value = "DarkWindow";
     call quit() -> Value = "Quit";
+}
+
+/// Moves a runner to another user, which is created first with create.
+pub fn change_runner_user(name: &str, user: &str, create: bool, force: bool, wait: &str) -> Call<RunnerRecord> {
+    change(wait, "ChangeRunnerUser", json!([name, user, create, force]))
 }
 
 pub fn control_runner(name: &str, action: &str, force: bool, wait: &str) -> Call<Value> {

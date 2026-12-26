@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Change user…** (`ghrunner runner change-user`) moves a runner to another user: one that
+  already runs other runners with the same profile, outbound limit and rootful Docker, any
+  other existing user, or a new one. The registration, labels and settings stay, and it needs
+  no token from GitHub.
+- **Runners** shows every user and the runners under it, with numbered copies as one entry.
+- **Add runner**, **Clone** and **Adopt** list the users that already run runners, so another
+  runner can join one of them. A user with a different setup can't be chosen, and says why.
+
+### Changed
+
+- A runner added in the Desktop or in `ghrunner manager` starts with its own name as an extra
+  label, which you can change or remove.
+- The copies of a runner that takes several jobs at the same time always run as the user of
+  that runner. Copies set up earlier keep their own users; **Change user…** moves them.
+- The page of a runner is arranged in parts: registration and service, user and files, access
+  and limits, and security controls.
+
+### Fixed
+
+- **Labels and startup**, **User and work folder** and **Folders, Docker, network and limits**
+  in **Add runner**, and every way to connect an account, had no way back.
+- In a low window, the first or last actions of a long menu were outside the window.
+
 ## [1.0.1] - 2026-12-26
 
 ### Fixed

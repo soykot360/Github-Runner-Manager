@@ -121,7 +121,7 @@ test('clone without an account asks for a one-time registration token and the CL
   await page.getByRole('button', { name: 'linux-build-01', exact: true }).click();
   await page.getByRole('tab', { name: 'Settings' }).click();
   await page.getByRole('textbox', { name: 'New runner name' }).fill('linux-build-02');
-  await page.getByRole('textbox', { name: 'Run the clone as this user (optional)' }).fill('builder');
+  await page.getByRole('group', { name: 'Run the clone’s jobs as' }).getByText('builder', { exact: true }).click();
   await page.getByRole('button', { name: 'Review clone' }).click();
   const dialog = page.getByRole('dialog', { name: 'Clone linux-build-01 as linux-build-02' });
   await expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
@@ -129,7 +129,7 @@ test('clone without an account asks for a one-time registration token and the CL
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => added.length).toBe(1);
   const [request, account, token] = added[0] as [Record<string, unknown>, string, string];
-  expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder', create_user: source.create_user });
+  expect(request).toMatchObject({ name: 'linux-build-02', user: 'builder', create_user: false });
   expect([account, token]).toEqual(['', 'AAAATESTTOKEN']);
 });
 
@@ -238,8 +238,11 @@ test('adopting a busy runner needs consent and sends the chosen user, profile an
   await openView(page, 'Health and backup');
   await page.getByRole('tab', { name: 'Adopt a runner' }).click();
   await page.getByRole('textbox', { name: 'Runner folder (absolute path)' }).fill('/opt/actions-runner');
-  await page.getByRole('textbox', { name: 'Run it as this existing user (optional)' }).fill('builder');
   await page.getByRole('combobox', { name: 'Profile' }).selectOption('standard');
+  // Runners of builder have the Restricted profile, so it can only be typed; the check refuses it if it doesn't match.
+  await expect(page.getByRole('radio', { name: 'builder' })).toBeDisabled();
+  await page.getByText(/^An existing user not listed here/).click();
+  await page.getByRole('textbox', { name: 'Existing user name' }).fill('builder');
   await page.getByText('Let jobs use rootless Docker', { exact: true }).click();
   await page.getByRole('button', { name: 'Review adoption' }).click();
   const dialog = page.getByRole('dialog', { name: 'Adopt hand-made' });

@@ -81,6 +81,7 @@ pub fn runner() -> Cmd {
             .flag("dry-run", "Show what would be reapplied without changing anything"),
         ),
         reconfigure(),
+        change_user(),
         clean(),
         jit(),
         update(),
@@ -243,8 +244,8 @@ fn reconfigure() -> Cmd {
 --no-folders removes them all. --env replaces the variables; --no-env removes
 them all. Access and Docker the runner no longer asks for
 are undone as removal would undo them. Labels and group are changed on GitHub
-with an account. The user, workspace, profile and registration settings need
-a new runner: use clone.",
+with an account. Use change-user for another user; the workspace, profile and
+registration settings need a new runner: use clone.",
     )
     .text("labels", "", "Extra labels, comma separated (replaces the current ones)")
     .text("group", "", "Runner group (organization runners only)")
@@ -265,6 +266,34 @@ a new runner: use clone.",
 fn outbound(c: &Call) -> String {
     let limit = c.text("outbound");
     limit.strip_prefix("any").unwrap_or(&limit).to_owned()
+}
+
+fn change_user() -> Cmd {
+    let command = cmd("change-user NAME USER", "Run a runner as another operating-system user", Args::Exactly(2), async |c: &Call| {
+        let (name, user, create) = (c.args[0].clone(), c.args[1].clone(), c.on("create"));
+        let planned = (name.clone(), user.clone());
+        let plan = blocking(move || runners::plan_change_user(&planned.0, &planned.1, create)).await.map_err(invalid)?;
+        if c.on("dry-run") {
+            return c.review(Ok(plan));
+        }
+        c.agreed(&format!("Move {name} to {user}?")).await?;
+        c.io.output(&runners::change_user_host(&c.cancel, &name, &user, create, c.on("force"), &c.steps()).await.map_err(incomplete)?)
+    })
+    .long(
+        "Moves a runner to USER, such as the user another runner already has. Runners
+that share a user share its folder access, Docker access and login and outbound
+policies, so their profile, outbound limit and rootful Docker must match.
+The registration, labels and settings stay and GitHub needs no token. The work
+folder is deleted and made again, empty, and a user that setup created and no
+other runner uses is deleted with its home folder. A work folder that existed
+before setup is never deleted, so such a runner cannot move.",
+    )
+    .example("ghrunner runner change-user web ghr-build --dry-run\nghrunner runner change-user web ghr-web --create --yes")
+    .flag("create", "Create USER as a new dedicated user instead of using an existing one")
+    .flag("force", "Move even if a job is running or its state is unknown; a running job is cancelled")
+    .flag("dry-run", "Show what would change, without changing anything")
+    .yes("Move without asking");
+    can_wait(command)
 }
 
 fn clean() -> Cmd {

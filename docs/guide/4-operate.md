@@ -16,6 +16,10 @@ manage only the runners they set up, unless an administrator gives them a
 | **Service** | **Running**, **Running a job**, **Stopped** or **Not installed**, and whether it starts at boot |
 | **GitHub** | **Online**, **Busy** (running a job), **Offline** or **Not registered**, as GitHub reports it. Without a chosen account it says **Choose an account** |
 
+**Users** below the list shows every operating-system user that runs jobs here and the
+runners under it. Numbered copies of one runner are one entry, such as
+`build-1 to build-4 (4)`.
+
 The list refreshes by itself: after every change, and otherwise at least every 30
 seconds with a few runners and less often with many. **Refresh** reads it at once.
 
@@ -121,10 +125,10 @@ Select a runner's name (Desktop) to open its page. **Stop…** (or **Start…**)
 
 | Tab | Shows |
 | --- | --- |
-| **Overview** | Target, service, GitHub status and ID, labels, runner version; under **Access and security** the runner user, folders it may use, Docker, the outbound limit, and each security control checked on its computer |
+| **Overview** | **Registration and service**: target, service, GitHub status and ID, labels, runner version. **User and files**: the runner's user, the other runners of that user, its folders. **Access and limits**: profile, Docker, the outbound limit, variables and limits. **Security controls**: each control as checked on its computer |
 | **Jobs** | Jobs it ran recently in its repository (repository runners only) |
 | **Logs** | Recent service and runner logs, secrets removed; reading them needs administrator approval |
-| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels, access, variables and limits](#change-settings-in-place), clone; **Maintenance**: start at boot, [rename](#rename-a-runner), [register again](#register-again), [clean work folder](#free-disk-space), repair, runner version and the last setup step by step; removal |
+| **Settings** | [Jobs at the same time](#run-several-jobs-at-the-same-time), [labels, access, variables and limits](#change-settings-in-place), clone; **Maintenance**: start at boot, [rename](#rename-a-runner), [change user](#change-the-user-of-a-runner), [register again](#register-again), [clean work folder](#free-disk-space), repair, runner version and the last setup step by step; removal |
 
 ![Runner details: overview](images/runner-details.png)
 
@@ -212,7 +216,8 @@ the service, so while a job runs you choose whether to wait for it or cancel it.
 - **Limits** are for the runner and its jobs together, on Linux. A job that needs
   more memory is ended. Docker containers run outside the service and aren't limited.
 
-The runner user, work folder, profile and registration can't change in place.
+The user has [its own command](#change-the-user-of-a-runner). The work folder, profile and
+registration can't change in place.
 Make a new runner with them instead, then remove the old one:
 
 ```sh
@@ -239,6 +244,33 @@ ghrunner runner rename NAME NEW --yes
   token and a removal token.
 - The runner's user keeps its name, for example `ghr-NAME`.
 - Workflows choose runners by label, so they don't notice a new name.
+
+## Change the user of a runner
+
+A runner can move to another operating-system user, for example so that several runners
+work under one. Its registration, labels, settings and toolchains stay, and GitHub needs no
+token.
+
+Desktop: **Change user…** in the runner's **Actions** menu, or on its page. Choose a user
+that already runs other runners, a new one, or any other existing user, then **Next** to see
+what changes, and **Move runner**.
+
+![Change user: users that already run runners, or a new one](images/runner-user.png)
+
+```sh
+ghrunner runner change-user NAME USER --dry-run
+ghrunner runner change-user NAME USER --yes            # an existing user
+ghrunner runner change-user NAME USER --create --yes   # a new dedicated user
+```
+
+- Runners of one user share its folder access, Docker access and login and outbound rules. So
+  the profile, the outbound limit and rootful Docker must be the same; otherwise the move is
+  refused before anything changes.
+- The work folder is made again, empty. A runner whose work folder existed before setup can't
+  move.
+- A user that setup created is deleted with its home folder when its last runner leaves.
+- The service restarts, so a running job is protected: wait for it, or cancel it with `--force`.
+- If the move stops halfway, **Repair…** (`ghrunner runner repair NAME`) finishes it.
 
 ## Register again
 
@@ -282,12 +314,11 @@ number from 1 to 16 and choose **Review change**. The app adds copies named
 `NAME-2`, `NAME-3` and so on, each with its own work folder, and
 [renames](#rename-a-runner) the runner itself to `NAME-1`. Clear that choice to
 keep its name. A lower number removes the highest-numbered copies, with their work
-folders and dedicated users, and unregisters them. A copy that is running a job is not
+folders, and unregisters them. A copy that is running a job is not
 removed unless you choose **Force**, which cancels the job and goes on if a step fails.
 
-- If you gave the runner's user a name of your own, or chose an existing user,
-  the copies run as that same user and can read each other's files. A user the
-  app named after the runner is not shared: each copy gets its own.
+- The copies run as the same user as the runner, so they can read each other's
+  files. To separate one, [change its user](#change-the-user-of-a-runner).
 - The copies share the computer's processor, memory and disk, so raise the
   number in small steps.
 - Without a saved account, adding asks for a registration token, removing for a

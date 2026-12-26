@@ -217,6 +217,14 @@ impl Backend {
                 let (name,): (String,) = decode(args)?;
                 plan(move || core::plan_clean(&name)).await
             }
+            "PlanRunnerUser" => {
+                let (name, user, create): (String, String, bool) = decode(args)?;
+                plan(move || core::plan_change_user(&name, &user, create)).await
+            }
+            "ChangeRunnerUser" => {
+                let (name, user, create, force): (String, String, bool, bool) = decode(args)?;
+                reply(core::change_user_host(cancel, &name, &user, create, force, &self.steps(&name)).await?)
+            }
             "ControlRunner" => {
                 let (name, action, force): (String, String, bool) = decode(args)?;
                 core::control_runner(cancel, &name, &action, force).await?;

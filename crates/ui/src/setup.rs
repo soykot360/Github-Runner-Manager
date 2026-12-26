@@ -10,6 +10,7 @@ use crate::overlay::*;
 use crate::settings::label_list;
 use crate::shared::*;
 use crate::state::*;
+use crate::users::*;
 
 /// Another computer never asks: it needs root or sudo without a password.
 pub fn waiting_text() -> String {
@@ -26,6 +27,14 @@ enum Page {
     Access,
     Review,
     Progress,
+}
+
+/// The labels every runner has; GitHub refuses them as extra ones. Matches BUILTIN_LABELS in core.
+const BUILTIN_LABELS: [&str; 7] = ["self-hosted", "linux", "macos", "windows", "x64", "arm64", "arm"];
+
+/// The label a new runner starts with: its own name, so a workflow can ask for exactly this runner.
+fn own_label(name: &str) -> String {
+    if BUILTIN_LABELS.contains(&name.to_lowercase().as_str()) { String::new() } else { name.into() }
 }
 
 const OPTIONS: [Page; 3] = [Page::Runner, Page::User, Page::Access];
@@ -49,6 +58,8 @@ struct Form {
     url: String,
     name: String,
     labels: String,
+    /// Until they are typed, the labels follow the name.
+    labels_given: bool,
     group: String,
     ephemeral: bool,
     disable_update: bool,
@@ -79,6 +90,7 @@ impl Form {
             url: if initial.target.legacy() { String::new() } else { format!("https://github.com/{}", initial.target.name) },
             name: initial.name.clone(),
             labels: initial.labels().join(", "),
+            labels_given: true,
             group: initial.group.clone().unwrap_or_default(),
             ephemeral: initial.ephemeral.unwrap_or_default(),
             disable_update: initial.disable_update.unwrap_or_default(),
@@ -134,6 +146,8 @@ pub struct AddRunnerProps {
     /// Resumes an unfinished setup with its saved settings; a retry needs the same settings.
     #[prop_or_default]
     pub initial: Option<RunnerRequest>,
+    /// The runners already here, to show who runs what.
+    pub all: Vec<LocalRunner>,
     /// Whether something changed.
     pub onclose: Callback<bool>,
 }
@@ -161,6 +175,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
     let by_token = use_s(|| props.token || props.profiles.is_empty());
     let chosen = use_s(|| props.active.to_string());
     let form = use_s(|| Form::of(props.initial.as_ref()));
+    let before = use_d::<Form>(); // what an option page started with; Back returns to it
     let info = use_d::<Option<TargetInfo>>();
     let checked = use_d::<usize>(); // how often; the same target again reads its groups again
     let choices = use_d::<Vec<Resource>>();
@@ -245,6 +260,9 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
                         if info.get().is_some_and(|info| info.url != parsed.url) {
                             form.change(|form| form.group.clear()); // groups belong to one organization
                         }
+                        if !now.labels_given {
+                            form.change(|form| form.labels = own_label(&name));
+                        }
                         checked.quiet(checked.get() + 1);
                         info.set(Some(parsed));
                     }
@@ -310,9 +328,9 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
     };
     let secondary = match shown {
         Page::Progress if !busy => "Close",
-        Page::Review => "Back",
+        Page::Progress => "",
         Page::Target => "Cancel",
-        _ => "",
+        _ => "Back",
     };
     let submit = {
         let (next, onclose) = (next.clone(), props.onclose.clone());
@@ -332,6 +350,11 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
             Page::Review => {
                 error.quiet(String::new());
                 page.set(Page::Target);
+            }
+            _ if option => {
+                error.quiet(String::new());
+                form.quiet(before.get());
+                page.set(Page::Review);
             }
             _ => onclose.emit(false),
         }
@@ -374,7 +397,11 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
     let runner = |info: &TargetInfo| html! {
         <>
             <TextInput id="runner-labels" first=true label="Extra labels (optional)" value={now.labels.clone()} placeholder="gpu, build"
-                helper="Comma separated. The built-in labels self-hosted, operating system and architecture are always kept." onchange={typed(|form, text| form.labels = text)} />
+                helper="Comma separated. Starts with the runner’s name, so a workflow can ask for exactly this runner. The built-in labels self-hosted, operating system and architecture are always kept."
+                onchange={typed(|form, text| {
+                    form.labels = text;
+                    form.labels_given = true;
+                })} />
             if info.target.scope != "repo" {
                 if let Some(groups) = groups.get() {
                     <Select id="runner-group" label="Runner group" value={now.group.clone()} onchange={typed(|form, text| form.group = text)}
@@ -410,16 +437,9 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
                 <p class="helper">{ if now.standard { "Inbound logins as the runner user follow the computer’s normal rules." } else {
                     "Inbound: the runner user can’t sign in, and SSH and SFTP logins as it are refused. This is separate from the optional outbound port limit under Folders, Docker, network and limits." } }
                     if host.os == "darwin" { { " On macOS the service runs as the user without a separate sandbox." } }</p>
-                <RadioGroup legend="Run jobs as" name="runner-user" value={if now.existing { "existing" } else { "new" }}
-                    items={vec![("runner-user-new".into(), choice("new", "A new dedicated user (recommended)")),
-                        ("runner-user-existing".into(), choice("existing", "An existing user: checked first for administrator rights, a login shell, a password and sudo rules"))]}
-                    onchange={typed(|form, value| {
-                        form.existing = value == "existing";
-                        form.user.clear();
-                    })} />
-                if now.existing { <p class="description">{ "Runners that share a user share its folder access, Docker access and login and outbound policies. Removing one of them keeps the user and that access until the last runner using it is removed. Use separate users for different policies, and separate virtual machines for jobs that must be isolated from each other." }</p> }
-                <TextInput id="runner-user-name" label={if now.existing { "Existing user name" } else { "New user name" }} value={now.user.clone()} placeholder={if now.existing { String::new() } else { info.default_user.clone() }}
-                    onchange={typed(|form, text| form.user = text)} />
+                <UserPicker id="runner-user" legend="Run jobs as" all={props.all.clone()} value={UserChoice { existing: now.existing, user: now.user.clone() }} placeholder={info.default_user.clone()}
+                    policies={Policies { standard: now.standard, web: now.outbound, rootful: now.docker == "rootful" }}
+                    onchange={move |UserChoice { existing, user }| form.change(|form| (form.existing, form.user) = (existing, user))} />
                 if !now.existing && !now.standard && !now.folder_given {
                     <p class="helper" id="runner-workspace-default">{ format!("Work folder: {folder} (the default for a new dedicated user with the Restricted profile; choose Standard or an existing user to pick another).") }</p>
                 } else {
@@ -481,7 +501,7 @@ pub fn AddRunner(props: &AddRunnerProps) -> Html {
             <>
                 <p>{ "This is what setup will do. The recommended settings are filled in; change them only if your jobs need it." }</p>
                 <div class="toolbar" role="group" aria-label="Options">
-                    { for OPTIONS.iter().map(|option| html! { <Button key={option.title()} size="sm" kind="tertiary" disabled={busy} onclick={move |_| { error.quiet(String::new()); page.set(*option); }}>{ option.title() }{ "…" }</Button> }) }
+                    { for OPTIONS.iter().map(|option| html! { <Button key={option.title()} size="sm" kind="tertiary" disabled={busy} onclick={move |_| { error.quiet(String::new()); before.quiet(form.get()); page.set(*option); }}>{ option.title() }{ "…" }</Button> }) }
                     if plan.is_none() && !busy { <Button size="sm" onclick={move |_| again()}>{ "Check again" }</Button> }
                 </div>
                 if let Some(plan) = plan {
@@ -546,6 +566,11 @@ mod tests {
         assert_eq!(request.labels(), ["gpu", "build"]);
         assert_eq!(Form::of(Some(&request)).request(&info, "a", false), request);
         assert!(form.request(&info, "a", true).ephemeral == Some(false) && !form.request(&info, "a", true).start_at_boot);
+    }
+
+    #[test]
+    fn a_name_is_a_label_unless_it_is_built_in() {
+        assert_eq!((own_label("build-1").as_str(), own_label("Linux").as_str()), ("build-1", ""));
     }
 
     #[test]

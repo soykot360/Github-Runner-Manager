@@ -10,6 +10,7 @@ use crate::care::*;
 use crate::overlay::*;
 use crate::shared::*;
 use crate::state::*;
+use crate::users::*;
 
 pub fn label_list(text: &str) -> Vec<String> {
     text.split(',').map(str::trim).filter(|label| !label.is_empty()).map(Into::into).collect()
@@ -313,7 +314,7 @@ fn ConcurrentJobs(props: &RunnerSettingsProps) -> Html {
                 <p>{ "A just-in-time runner takes one job at a time. Clone it to serve more." }</p>
             } else {
                 <NumberInput id="life-jobs" label="Jobs at the same time" min={1} max={MAX_JOBS} value={typed.get()} disabled={op.is_busy()} invalid={if valid { String::new() } else { format!("Enter a number from 1 to {MAX_JOBS}.") }}
-                    helper="A GitHub runner takes one job at a time, so the app adds numbered copies of this runner with the same settings. They share this computer’s processor, memory and disk." onchange={move |value| typed.set(value)} />
+                    helper="A GitHub runner takes one job at a time, so the app adds numbered copies of this runner with the same settings, under the same user. They share this computer’s processor, memory and disk." onchange={move |value| typed.set(value)} />
                 if !copies.is_empty() { <p class="helper">{ format!("Copies: {}. Later changes to this runner’s settings don’t reach them; one with other labels no longer counts here.", copies.join(", ")) }</p> }
                 <Button size="sm" disabled={!valid || jobs == now || op.is_busy()} onclick={prepare}>{ "Review change" }</Button>
             }
@@ -387,7 +388,7 @@ pub fn RunnerSettings(props: &RunnerSettingsProps) -> Html {
     let policy = use_s(|| "wait".to_owned());
     let waiting = use_waiting();
     let clone_name = use_d::<String>();
-    let clone_user = use_d::<String>();
+    let clone_user = use_s(|| if current.create_user { UserChoice::default() } else { UserChoice { existing: true, user: current.user.clone() } });
     // Consent to cancel covers the job it was given for, not a later one.
     use_effect_with(props.runner.service.busy, move |_| policy.set("wait".into()));
     // Follows the saved settings, not each refresh of the list: that would discard what is being typed. In a memo, so the
@@ -429,16 +430,14 @@ pub fn RunnerSettings(props: &RunnerSettingsProps) -> Html {
         }
     };
     let clone = {
-        let (setup, account, name, create_user) = (setup.clone(), props.profile.clone(), name.clone(), current.create_user);
+        let (setup, account, name) = (setup.clone(), props.profile.clone(), name.clone());
         move |_| {
             let (setup, account, name) = (setup.clone(), account.clone(), name.clone());
-            let (to, user) = (clone_name.get(), clone_user.get().trim().to_owned());
+            let (to, UserChoice { existing, user }) = (clone_name.get(), clone_user.get());
             op.run("Copying settings…", async move {
                 let mut request = clone_runner_request(&name, &to).await?;
-                if !user.is_empty() && user != request.user {
-                    request.user = user;
-                    request.create_user = create_user;
-                }
+                request.user = if user.trim().is_empty() { suggested(&to) } else { user.trim().into() };
+                request.create_user = !existing;
                 let offline = account.is_empty();
                 if request.is_jit() && offline {
                     return Err("A just-in-time runner registers through an account for each job: choose an account in the top bar.".into());
@@ -474,8 +473,8 @@ pub fn RunnerSettings(props: &RunnerSettingsProps) -> Html {
             <h2 class="section-heading">{ "Clone" }</h2>
             <p>{ "Sets up another runner with these settings under a name of your choice." }</p>
             <TextInput id="life-clone" label="New runner name" value={clone_name.get()} onchange={move |value: String| clone_name.set(value.trim().into())} />
-            <TextInput id="life-clone-user" label="Run the clone as this user (optional)" helper="Leave empty to follow the source runner’s user choice." value={clone_user.get()} onchange={move |value| clone_user.set(value)} />
-            <Button size="sm" kind="secondary" disabled={clone_name.get().is_empty() || busy} onclick={clone}>{ "Review clone" }</Button>
+            <UserPicker id="life-clone-user" legend="Run the clone’s jobs as" all={props.all.clone()} value={clone_user.get()} policies={Policies::of(&current)} placeholder={if clone_name.get().is_empty() { String::new() } else { suggested(&clone_name.get()) }} onchange={move |value| clone_user.set(value)} />
+            <Button size="sm" kind="secondary" disabled={clone_name.get().is_empty() || clone_user.get().unnamed() || busy} onclick={clone}>{ "Review clone" }</Button>
             if props.profile.is_empty() { <p class="helper">{ "Without an account, the review asks for a registration token copied from GitHub." }</p> }
             { setup.outcome() }
         </section>
@@ -492,9 +491,19 @@ pub fn AdoptRunner(props: &AdoptRunnerProps) -> Html {
     let op = use_operation();
     let setup = use_setup_review(props.profile.clone(), "", op);
     let folder = use_d::<String>();
-    let user = use_d::<String>();
+    let user = use_d::<UserChoice>();
+    let all = use_d::<Vec<LocalRunner>>();
     let profile = use_s(|| "restricted".to_owned());
     let docker = use_d::<bool>();
+    use_effect_with((), move |()| {
+        let asked = local_runners("");
+        go(async move {
+            // Without the list, a user can still be typed.
+            if let Ok(read) = asked.await {
+                all.set(read);
+            }
+        });
+    });
     // Same choices as ghrunner runner adopt --user, --profile and --docker; without an account it runs as --offline.
     let adopt = {
         let (setup, account) = (setup.clone(), props.profile.clone());
@@ -506,10 +515,10 @@ pub fn AdoptRunner(props: &AdoptRunnerProps) -> Html {
                 request.profile = Some(profile.get());
                 request.docker = Some(docker.get());
                 request.docker_rootful = Some(false);
-                let user = user.get();
+                let UserChoice { existing, user } = user.get();
                 if !user.trim().is_empty() {
                     request.user = user.trim().into();
-                    request.create_user = false;
+                    request.create_user = !existing;
                 }
                 let warning = if found.busy {
                     "This runner is running a job; adopting it now cancels the job."
@@ -527,10 +536,10 @@ pub fn AdoptRunner(props: &AdoptRunnerProps) -> Html {
             <h2 id="adopt-heading" class="section-heading">{ "Adopt a runner set up by hand" }</h2>
             <p>{ "To reconfigure or clone a runner, open it in Runners and choose Settings." }</p>
             <TextInput id="life-adopt" label="Runner folder (absolute path)" value={folder.get()} onchange={move |value| folder.set(value)} />
-            <TextInput id="life-adopt-user" label="Run it as this existing user (optional)" helper="Leave empty to create a dedicated non-admin user." value={user.get()} onchange={move |value| user.set(value)} />
             <Select id="life-adopt-profile" label="Profile" value={profile.get()} items={vec![choice("restricted", "Restricted (no login, SSH or sudo)"), choice("standard", "Standard")]} onchange={move |value| profile.set(value)} />
+            <UserPicker id="life-adopt-user" legend="Run its jobs as" all={all.get()} value={user.get()} policies={Policies { standard: profile.get() == "standard", ..Policies::default() }} placeholder="ghr- and the runner’s name" onchange={move |value| user.set(value)} />
             <Checkbox id="life-adopt-docker" label="Let jobs use rootless Docker" checked={docker.get()} onchange={move |on| docker.set(on)} />
-            <Button size="sm" kind="secondary" disabled={folder.get().trim().is_empty() || op.is_busy()} onclick={adopt}>{ "Review adoption" }</Button>
+            <Button size="sm" kind="secondary" disabled={folder.get().trim().is_empty() || user.get().unnamed() || op.is_busy()} onclick={adopt}>{ "Review adoption" }</Button>
             { setup.outcome() }
         </section>
     }

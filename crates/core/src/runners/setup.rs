@@ -1,4 +1,5 @@
 use super::care::{limits_supported, use_proxy, write_env};
+use super::change_user::{forget_kept, place_kept};
 use super::host::{Account, Host, ServiceState};
 use super::native;
 use super::adopt::read_runner_folder;
@@ -248,6 +249,7 @@ fn install_step(cancel: &CancellationToken, host: &dyn Host, record: &mut Record
         ISOLATION => apply_isolation(cancel, host, record),
         REGISTER => {
             if record.registered {
+                place_kept(record, &account)?;
                 return Ok(Done("Already registered".into()));
             }
             if !request.adopt.is_empty() {
@@ -302,7 +304,7 @@ fn config_args(request: &Request) -> Vec<String> {
     args
 }
 
-fn prepare_user(host: &dyn Host, record: &mut Record, account: Option<Account>) -> Result<String> {
+pub(super) fn prepare_user(host: &dyn Host, record: &mut Record, account: Option<Account>) -> Result<String> {
     let request = &record.request;
     let user = &request.user;
     let account = match account {
@@ -696,7 +698,7 @@ fn remove_damaged(cancel: &CancellationToken, host: &dyn Host, name: &str, owner
     })
 }
 
-fn remove_step(cancel: &CancellationToken, host: &dyn Host, record: &mut Record, account: Option<&Account>, step: &str, options: &RemoveOptions) -> Result<Outcome> {
+pub(super) fn remove_step(cancel: &CancellationToken, host: &dyn Host, record: &mut Record, account: Option<&Account>, step: &str, options: &RemoveOptions) -> Result<Outcome> {
     let request = record.request.clone();
     let install = install_dir(&request.name);
     match step.trim_start_matches("remove: ") {
@@ -728,6 +730,7 @@ fn remove_step(cancel: &CancellationToken, host: &dyn Host, record: &mut Record,
         },
         "runner files" => {
             remove_all(&install)?;
+            forget_kept(&request.name)?;
             let mut detail = format!("Deleted {install}");
             if host.shares_packages()
                 && let Err(e) = share::prune_shared_files(cancel)

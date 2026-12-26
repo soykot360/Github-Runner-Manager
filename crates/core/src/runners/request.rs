@@ -89,6 +89,12 @@ pub struct Request {
 /// Labels the runner adds itself, so they cannot be custom ones.
 const BUILTIN_LABELS: [&str; 7] = ["self-hosted", "linux", "macos", "windows", "x64", "arm64", "arm"];
 
+/// The label a new runner starts with: its own name, so a workflow can ask for exactly this runner. Built-in labels
+/// are not given twice.
+pub fn own_label(name: &str) -> &str {
+    if BUILTIN_LABELS.contains(&name.to_lowercase().as_str()) { "" } else { name }
+}
+
 pub(super) fn valid_name(name: &str) -> bool {
     static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$").unwrap());
     NAME.is_match(name)

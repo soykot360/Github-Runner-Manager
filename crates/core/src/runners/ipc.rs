@@ -7,7 +7,7 @@ use super::record::{Incomplete, Record, Step};
 use super::request::{Request, first_set, is_false, is_zero};
 use super::setup::{JobRunning, RemoveOptions, control, install, logs, redact, remove, repair};
 use super::toolchains::{ToolRequest, toolchain};
-use super::{Progress, care, jit, lifecycle, native, note, rename};
+use super::{Progress, care, change_user, jit, lifecycle, native, note, rename};
 use crate::json;
 use crate::task::Cancelled;
 use anyhow::{Context, Result, anyhow, bail};
@@ -125,7 +125,7 @@ pub(super) struct Message {
 }
 
 /// Changes whenever HelperRequest or the helper's checks change.
-pub(super) const PROTOCOL: i64 = 9;
+pub(super) const PROTOCOL: i64 = 10;
 
 /// Bounds a helper request. Most are a few kilobytes; a runner state restore
 /// carries the whole backup.
@@ -346,6 +346,7 @@ fn perform(cancel: &CancellationToken, host: &dyn Host, request: &HelperRequest,
         "remove" => remove(cancel, host, name, request.remove.as_ref().context("missing removal options")?, owner, progress)?,
         "update" => lifecycle::update_runner(cancel, host, name, &request.runner_version, owner, force, progress)?,
         "reconfigure" => lifecycle::reconfigure(cancel, host, settings()?, owner, force, progress)?,
+        "change-user" => change_user::change_user(cancel, host, name, settings()?, owner, force, progress)?,
         "rollback" => lifecycle::rollback_runner(host, name, owner, force, progress)?,
         "jit" => jit::supervise(cancel, host, name, &request.token, request.lines, owner, force, progress)?,
         "rename" => {

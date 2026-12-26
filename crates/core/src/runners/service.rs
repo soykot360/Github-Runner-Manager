@@ -19,6 +19,7 @@ use crate::{json, platform, task};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use tokio_util::sync::CancellationToken;
 use url::form_urlencoded::byte_serialize;
@@ -265,6 +266,15 @@ pub struct Status {
 /// no privileges and no GitHub access. It may block.
 pub fn inventory() -> Vec<Status> {
     inventory_on(native::host())
+}
+
+/// The users in a list of runners, by name, each with its runners.
+pub fn users_of(found: Vec<Status>) -> BTreeMap<String, Vec<String>> {
+    let mut users = BTreeMap::<String, Vec<String>>::new();
+    for request in found.into_iter().map(|status| status.record.request).filter(|request| !request.user.is_empty()) {
+        users.entry(request.user).or_default().push(request.name);
+    }
+    users
 }
 
 /// The record with start at boot as its service has it, for showing and

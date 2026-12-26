@@ -56,6 +56,9 @@ fn legacy(target: &Target) -> bool {
 fn describe(s: &Status) -> String {
     let (r, target) = (&s.record, &s.record.request.target);
     let mut state = vec![format!("{} {}", target.scope, target.name).trim().to_owned()];
+    if !r.request.user.is_empty() {
+        state.push(format!("as {}", r.request.user));
+    }
     state.push(if !r.installed { "setup unfinished" } else if s.service.running { "running" } else { "stopped" }.into());
     state.push(if s.service.start_at_boot { "starts at boot" } else { "not at boot" }.into());
     if let Some(github) = &s.github {
@@ -252,6 +255,7 @@ impl Manager {
                 .detail(format!("to {}", or(&r.previous_version, "the version the last update replaced")))
                 .why(when(r.previous_version.is_empty(), "no earlier version is kept")),
             item("Reconfigure", act!([s] self.reconfigure(&s.record.request).await)).detail("labels, group, boot, Docker, outbound, folders, variables, limits"),
+            item("Change user", act!([s] self.change_user(&s.record.request).await)).detail(format!("now {}; move it to another user", req.user)),
             item("Clone", act!([s] self.clone_runner(&s.record.request).await)).detail("new runner with these settings"),
             item("Rename", act!([s] self.rename(&s).await)).detail("here and on GitHub; it registers again").why(elsewhere.as_str()),
             item("Jobs at the same time", act!([s] self.scale(&s.record.request).await))
@@ -447,7 +451,10 @@ impl Manager {
     async fn ask_name(&self, new: &mut New) -> Result<()> {
         let r = &mut new.request;
         r.name = self.ask("Runner name (empty: this computer's name)", &r.name).await?;
-        r.labels = split_list(&self.ask("Extra labels, comma-separated", &r.labels.join(",")).await?);
+        // Its own name as a label lets a workflow ask for exactly this runner.
+        let own = or(&r.name, &default_name()).to_owned();
+        let labels = self.ask("Extra labels, comma-separated (- for none)", or(&r.labels.join(","), runners::own_label(&own))).await?;
+        r.labels = if labels == "-" { vec![] } else { split_list(&labels) };
         r.group = if parse_target(&new.url)?.scope == "org" { self.ask("Runner group (empty: Default)", &r.group).await? } else { String::new() };
         Ok(())
     }
@@ -473,13 +480,35 @@ impl Manager {
             r.user.clear();
         }
         r.create_user = create;
-        r.user = if create { self.ask("New user name (empty: ghr-RUNNERNAME)", &r.user).await? } else { self.required("Existing user name", &r.user).await? };
+        r.user = if create { self.ask("New user name (empty: ghr-RUNNERNAME)", &r.user).await? } else { self.existing_user(&r.user).await? };
         r.profile = [RESTRICTED, STANDARD][self.pick("Profile", &PROFILES).await?].into();
         match default_workspace(create, &r.profile, &r.workspace, or(&r.name, &default_name())) {
             Some(note) => self.say(&format!("  {note}")),
             None => r.workspace = self.ask("Work folder (empty: the default under the manager's folder)", &r.workspace).await?,
         }
         Ok(())
+    }
+
+    /// Lists the users that already run runners here, with those runners.
+    async fn existing_user(&self, now: &str) -> Result<String> {
+        let users = runners::users_of(self.local().await.unwrap_or_default());
+        let mut options: Vec<_> = users.iter().map(|(user, runners)| format!("{user} (runs {})", runners.join(", "))).collect();
+        options.push("Another existing user".into());
+        let picked = if users.is_empty() { 0 } else { self.pick("Existing user", &options).await? };
+        match users.into_keys().nth(picked) {
+            Some(user) => Ok(user),
+            None => self.required("Existing user name", now).await,
+        }
+    }
+
+    pub(super) async fn change_user(&self, r: &Request) -> Result<()> {
+        let create = self.pick(&format!("Run {} (now {}) as", r.name, r.user), &["An existing non-admin user", "A new dedicated non-admin user"]).await? == 1;
+        let user = if create { self.required("New user name", "").await? } else { self.existing_user("").await? };
+        let mut args = vec![r.name.as_str(), &user];
+        if create {
+            args.push("--create");
+        }
+        self.apply("runner change-user", &args, Change { can_skip: true, ask: format!("Move {} to {user}?", r.name), ..Change::default() }).await
     }
 
     async fn ask_access(&self, r: &mut Request) -> Result<()> {
