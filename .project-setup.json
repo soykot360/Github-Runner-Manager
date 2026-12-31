@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "3.18.1",
+  "kit": "3.19.0",
   "profile": "standard",
   "branch": "production",
   "repo": "soykot360/Github-Runner-Manager",
@@ -22,8 +22,8 @@
     },
     ".github/workflows/privacy.yml": {
       "from": "github/workflows/privacy.yml",
-      "base": "fb66b1a2084447739626a8cf939cc4ca234c25c1",
-      "sha": "f450b749153931a139349d3a0446e8493a59fe22"
+      "base": "55254d157751064b7abc1a3ba1f0c87965818c71",
+      "sha": "f9896206e64923843d3fefe9724937052b746830"
     },
     "scripts/ci-dind.sh": {
       "from": "scripts/ci-dind.sh",
@@ -72,8 +72,8 @@
     },
     "scripts/privacy-check.sh": {
       "from": "scripts/privacy-check.sh",
-      "base": "b8066944c764d3429826ec1a7184840cc0237a49",
-      "sha": "b8066944c764d3429826ec1a7184840cc0237a49"
+      "base": "9d6213fe5cbdd1dfa3925f9bf0f858e8c6812388",
+      "sha": "9d6213fe5cbdd1dfa3925f9bf0f858e8c6812388"
     },
     "scripts/project-checks.py": {
       "from": "scripts/project-checks.py",
