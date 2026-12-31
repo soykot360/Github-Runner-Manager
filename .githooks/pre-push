@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Before anything leaves this clone:
+#   1. the default branch can't be deleted or force-pushed (rewritten);
+#   2. no outgoing commit may contain AI-tool or Graphify files.
+# Checks (secrets, audits, Semgrep, tests, image builds) run on GitHub after the push, not
+# here: CI's "CI passed" gates merges. scripts/local-ci.sh is still there to run by hand.
+set -euo pipefail
+
+default="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
+protected="^refs/heads/${default#origin/}$"
+zero=0000000000000000000000000000000000000000
+
+refs="$(cat)"
+printf '%s\n' "$refs" | "$(git rev-parse --show-toplevel)/scripts/privacy-check.sh" outgoing "${1:-origin}" || exit 1
+
+while read -r _local_ref local_sha remote_ref remote_sha; do
+  [[ "$remote_ref" =~ $protected ]] || continue
+  branch="${remote_ref#refs/heads/}"
+  if [ "$local_sha" = "$zero" ]; then
+    echo "✗ Push blocked: '$branch' is protected and can't be deleted." >&2
+    exit 1
+  fi
+  # A new branch on the remote, or a fast-forward: allowed.
+  [ "$remote_sha" = "$zero" ] && continue
+  if ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    echo "✗ Push blocked: '$branch' on the remote has commits you don't have. Run 'git pull --rebase' first." >&2
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    echo "✗ Push blocked: that would rewrite '$branch' (force push). Protected branches only move forward." >&2
+    exit 1
+  fi
+done <<< "$refs"
+
+# The project's own hook in .git/hooks (Git LFS uploads its objects there, lefthook, pre-commit …) runs too, with the
+# same refs on its input. Once only: a hook there that calls this one back doesn't loop.
+own="$(git rev-parse --git-common-dir)/hooks/pre-push"
+if [ -z "${PS_HOOK_CHAIN:-}" ] && [ -f "$own" ] && [ -x "$own" ]; then printf '%s\n' "$refs" | PS_HOOK_CHAIN=1 exec "$own" "$@"; fi

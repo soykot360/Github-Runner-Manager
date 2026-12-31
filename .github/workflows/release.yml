@@ -1,0 +1,111 @@
+name: Package release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version embedded in the tested packages, without v
+        required: true
+        type: string
+      build_run:
+        description: Successful versioned production CI run ID
+        required: true
+        type: string
+      codeql_run:
+        description: Successful CodeQL run ID for the same production commit
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: protected-package-release
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+  BUILD_RUN: ${{ inputs.build_run }}
+  CODEQL_RUN: ${{ inputs.codeql_run }}
+jobs:
+  prepare:
+    if: github.repository == 'soykot360/Github-Runner-Manager' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: native-build
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Verify native artifacts and generate release manifest
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          CI_DIND_OUT: release-assets
+          GH_TOKEN: ${{ github.token }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN python3 -B .github/scripts/release.py assemble "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
+      - name: Sign and verify the release manifest with Cosign
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          CI_DIND_OUT: release-assets
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Cosign asks GitHub for the job's identity itself, so it needs the two token variables.
+          exec scripts/ci-dind.sh -e GH_TOKEN -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -euo pipefail -s <<'SCRIPT'
+          tool="$(mktemp -d)/cosign-linux-amd64"
+          gh release download v3.1.7 --repo sigstore/cosign --pattern cosign-linux-amd64 --output "$tool"
+          printf '51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  %s\n' "$tool" | sha256sum --check --strict
+          chmod 755 "$tool"
+          "$tool" sign-blob --yes --bundle release-assets/manifest.cosign.bundle.json release-assets/release-manifest.json
+          "$tool" verify-blob --bundle release-assets/manifest.cosign.bundle.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/production" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com release-assets/release-manifest.json
+          SCRIPT
+      - id: sign
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/*
+      - name: Save keyless signatures and publish the verification summary
+        env:
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          install -m644 "$BUNDLE" release-assets/release-signatures.sigstore.json
+          printf 'Verified native build %s and CodeQL run %s for version %s at %s.\n' "$BUILD_RUN" "$CODEQL_RUN" "$VERSION" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release-assets
+          path: release-assets/
+          if-no-files-found: error
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup
+  publish:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release-assets
+          path: release-assets
+      - name: Upload to an immutable GitHub Release and verify each asset
+        shell: bash
+        env:
+          CI_DIND_APK: github-cli
+          GH_TOKEN: ${{ github.token }}
+        run: exec scripts/ci-dind.sh -e GH_TOKEN python3 -B .github/scripts/release.py publish "$VERSION" --build-run "$BUILD_RUN" --codeql-run "$CODEQL_RUN"
+      - name: Remove the sandbox, its volume and the workspace
+        if: ${{ always() && hashFiles('scripts/ci-dind.sh') != '' }}
+        run: scripts/ci-dind.sh --cleanup

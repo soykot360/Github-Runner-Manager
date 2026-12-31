@@ -1,0 +1,12 @@
+# Reviewed notices about packages that are no longer maintained. None is a vulnerability and none has a
+# fixed version. They fail CI again after the date: look for a Yew release without them first.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+effectiveUntil = 2027-03-31
+reason = "bincode: unmaintained, no vulnerability. Comes with Yew (gloo-worker), which the interface doesn't use"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+effectiveUntil = 2027-03-31
+reason = "proc-macro-error: unmaintained, no vulnerability. Yew's macros use it while compiling only"

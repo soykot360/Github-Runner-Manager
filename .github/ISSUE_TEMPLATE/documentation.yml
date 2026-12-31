@@ -1,0 +1,13 @@
+name: Documentation issue
+description: Report an error or gap in the documentation.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private reporting link for vulnerabilities. Omit credentials and sensitive logs.
+  - type: textarea
+    id: details
+    attributes:
+      label: Affected page and correction
+      description: Link to the page and explain the discrepancy or missing information.
+    validations:
+      required: true

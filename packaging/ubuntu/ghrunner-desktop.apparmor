@@ -1,0 +1,15 @@
+# Ubuntu 24.04 restricts unprivileged user namespaces to programs with an AppArmor profile
+# that allows them. WebKit's sandbox (bubblewrap) needs one, so without this profile the
+# desktop app aborts at launch ("bwrap: setting up uid map: Permission denied").
+# This profile allows everything and only grants that, like the ones Ubuntu ships for
+# Chrome, Epiphany and other browser engines. Ubuntu 26.04 needs none.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ghrunner-desktop /usr/bin/ghrunner-desktop flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/ghrunner-desktop>
+}

@@ -1,0 +1,15 @@
+[package]
+name = "ghrunner-ui-build"
+description = "Builds the Desktop window's interface for desktop/ui; not shipped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Must be the same version as wasm-bindgen; Cargo.lock keeps both.
+wasm-bindgen-cli-support = "0.2.131"

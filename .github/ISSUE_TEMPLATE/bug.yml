@@ -1,0 +1,13 @@
+name: Bug report
+description: Report a reproducible application error.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private reporting link for vulnerabilities. Omit credentials and sensitive logs.
+  - type: textarea
+    id: details
+    attributes:
+      label: Steps to reproduce
+      description: List the steps, expected result, and actual result.
+    validations:
+      required: true

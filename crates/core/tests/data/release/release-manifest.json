@@ -1,0 +1,606 @@
+{
+  "schema": 1,
+  "repository": "soykot360/Github-Runner-Manager",
+  "source_ref": "refs/heads/production",
+  "source_commit": "c5ed1ddb8ae49b59f7ca57f2f3a625b8b6bf3c13",
+  "tag": "v0.1.1-beta.12",
+  "version": "0.1.1-beta.12",
+  "channel": "preview",
+  "build_run": 51773580002,
+  "codeql_run": 51773567637,
+  "assets": [
+    {
+      "name": "build-provenance.sigstore.json",
+      "sha256": "832f45ecba8463b3546d790a89b16cd6196416ece98dcb5c044d35632fbb6b37",
+      "size": 28402
+    },
+    {
+      "name": "fedora45_amd64-BUILDINFO.txt",
+      "platform": "fedora45_amd64",
+      "size": 152,
+      "sha256": "0cdd91c1407572ff42c5b28434720dc40668f8051cf5187d4b0705a2715d5b64",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "fedora45_amd64-cli.cdx.json",
+      "platform": "fedora45_amd64",
+      "size": 67058,
+      "sha256": "294a5c7a5670fd8e08ada883d8bca816fc815630b4fe0ea7a7938cca4df8830b",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "fedora45_amd64-desktop-go.cdx.json",
+      "platform": "fedora45_amd64",
+      "size": 67296,
+      "sha256": "122bcd0caa8073710cafe103e43da3865de916cc2fb4c283f55998d010ad28db",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "fedora45_amd64-desktop-npm.cdx.json",
+      "platform": "fedora45_amd64",
+      "size": 58526,
+      "sha256": "53b25824d83b83c01e15fe003ed2255e5966737d0e35429821c2b3c4a63c6df8",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "fedora45_amd64-third-party-notices.tar.gz",
+      "platform": "fedora45_amd64",
+      "size": 65107,
+      "sha256": "ceea78b05487f473ec013cf069c31f186b52933ef0ec1a223ef824ecca10b697",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "fedora45_arm64-BUILDINFO.txt",
+      "platform": "fedora45_arm64",
+      "size": 152,
+      "sha256": "0fbcc49627f6354bad3e1a907bd1d24df5c3df83275f972046b5ab7da5ed59db",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "fedora45_arm64-cli.cdx.json",
+      "platform": "fedora45_arm64",
+      "size": 67058,
+      "sha256": "e959ecc2910ce35e4e6261eae4a0efeb6bd3de08a4d0dd020d497c5e4b1559d0",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "fedora45_arm64-desktop-go.cdx.json",
+      "platform": "fedora45_arm64",
+      "size": 67296,
+      "sha256": "c248ff9d5cd6644fa4c0b21f35e434e7efe3d96a252ee95ce580ac53a0464cb9",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "fedora45_arm64-desktop-npm.cdx.json",
+      "platform": "fedora45_arm64",
+      "size": 58526,
+      "sha256": "a75d7af0f1f78c2667f6237853ba4f6de7463fc0e242b725778845ef3344951f",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "fedora45_arm64-third-party-notices.tar.gz",
+      "platform": "fedora45_arm64",
+      "size": 65026,
+      "sha256": "345429e9aa6bdf67ab6c867fab478a36f94adb3bb52500c236efcc30f25223a9",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_amd64.deb",
+      "platform": "linux_amd64",
+      "size": 15575108,
+      "sha256": "fdf605dfc584f81de1563653118b33a1b6eb6f3c8a8d4a307bb34840fe873784",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_amd64.deb"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_amd64.tar.gz",
+      "platform": "linux_amd64",
+      "size": 17439026,
+      "sha256": "3dc7f6f78fceb289d7594009edb16e8620e421324f9d51950368c785b816d366",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_amd64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_arm64.deb",
+      "platform": "linux_arm64",
+      "size": 14087594,
+      "sha256": "60051d84f41b774356edcc8ddc1f70ea5dd699a57b975290b73335a878a61542",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_arm64.deb"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_arm64.tar.gz",
+      "platform": "linux_arm64",
+      "size": 15832528,
+      "sha256": "647f8a84e7c248d4d9b2e24beee390e7f994cef7bf0f4734297e75a72388a4fa",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_arm64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_fedora45_amd64.rpm",
+      "platform": "fedora45_amd64",
+      "size": 8115220,
+      "sha256": "de2d8af50a700d71749f35280646d8547805e9207d99cf2713bc4c9373808d62",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_fedora45_amd64.rpm"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_fedora45_arm64.rpm",
+      "platform": "fedora45_arm64",
+      "size": 7236348,
+      "sha256": "d58088616dfe899f03ddef9302537a8f30af172e695d39e02920e3787e209b13",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_fedora45_arm64.rpm"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_macos_amd64.tar.gz",
+      "platform": "macos_amd64",
+      "size": 20403750,
+      "sha256": "3e546497d4705dbfab66d18c4457084fbff0a94b68cbd994f85f47bbce61a4c8",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_macos_amd64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_macos_arm64.tar.gz",
+      "platform": "macos_arm64",
+      "size": 18342452,
+      "sha256": "f3206293850e8d8402159189f996e080b079cfbbd14589591a910485588294c8",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_macos_arm64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_amd64.deb",
+      "platform": "ubuntu2404_amd64",
+      "size": 15587892,
+      "sha256": "c3f631a6e3874262c5f80699b907c7199ea38258758edd4dd633538a338012ad",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_amd64.deb"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_amd64.tar.gz",
+      "platform": "ubuntu2404_amd64",
+      "size": 17437956,
+      "sha256": "e3c2f7b92d20f1a630d2b5a50ddc9a3c895f2906dab994bc3d29e292afaab34b",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_amd64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_arm64.deb",
+      "platform": "ubuntu2404_arm64",
+      "size": 14085000,
+      "sha256": "f6b8c4ccdd96ac9f30245594aa80cc87aad1209bcfc6c4e5ce44f5eff2460a3a",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_arm64.deb"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_arm64.tar.gz",
+      "platform": "ubuntu2404_arm64",
+      "size": 15831372,
+      "sha256": "b9e3a4fecb8a73d59419d0f262073fa5004ce0b31565040ce430f8b2feee22e3",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_ubuntu2404_arm64.tar.gz"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_windows_amd64.zip",
+      "platform": "windows_amd64",
+      "size": 20961739,
+      "sha256": "3bb2b51f454d0e4cb965c25b4bb727a338519bc86db96bf07a869326e91f4be9",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_windows_amd64.zip"
+    },
+    {
+      "name": "ghrunner-cli_0.1.1-beta.12_windows_arm64.zip",
+      "platform": "windows_arm64",
+      "size": 19670518,
+      "sha256": "cd0857d50ac2e1a356e43b66f87727e8c63a4dd6f4c129e59e0c73cefc6d8911",
+      "build_subject": "ghrunner-cli_0.1.1-beta.12_windows_arm64.zip"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_amd64.deb",
+      "platform": "linux_amd64",
+      "size": 18110754,
+      "sha256": "332e6581518310a44cce20d9402d4db4956eea8dc88d4a5116ce3e18d7f1491d",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_amd64.deb"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_amd64.tar.gz",
+      "platform": "linux_amd64",
+      "size": 20181626,
+      "sha256": "de9e8eda597372ac4dc068e096d58f4c2b10125aed1753365551e060061a6621",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_amd64.tar.gz"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_arm64.deb",
+      "platform": "linux_arm64",
+      "size": 16570918,
+      "sha256": "77b7cc72b2d46633650715bf71c32035771bb67c2e1a7c29819b6808200d315d",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_arm64.deb"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_arm64.tar.gz",
+      "platform": "linux_arm64",
+      "size": 18520297,
+      "sha256": "bb17663ceb94ca97a8d96f9b079d6e410788f8ec29e30f012d24050b969583ea",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_arm64.tar.gz"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_fedora45_amd64.rpm",
+      "platform": "fedora45_amd64",
+      "size": 10204545,
+      "sha256": "56a08eaa1670335404f7b931cef66b4a8639221619973203dacd4c34e8f931db",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_fedora45_amd64.rpm"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_fedora45_arm64.rpm",
+      "platform": "fedora45_arm64",
+      "size": 9296580,
+      "sha256": "98434951e82484e040d0df1587efa6c6ca37c60e4cdd9f2d52a82d9ff379054a",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_fedora45_arm64.rpm"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_macos_amd64.dmg",
+      "platform": "macos_amd64",
+      "size": 25824476,
+      "sha256": "c721c7844415ecaeee7a824b66df38cb55a9a910fac080f6af7d87e78dd2c6a8",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_macos_amd64.dmg"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_macos_arm64.dmg",
+      "platform": "macos_arm64",
+      "size": 23411498,
+      "sha256": "0b824d5fe107c7763a89ce276a8ad2c9db48b0322d324fe16f4a92e23127b214",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_macos_arm64.dmg"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_amd64.deb",
+      "platform": "ubuntu2404_amd64",
+      "size": 18153004,
+      "sha256": "7a4a8b406b408981b4d24273c4c1c898e4a5cc109d372cd32eeb737be12dae1d",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_amd64.deb"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_amd64.tar.gz",
+      "platform": "ubuntu2404_amd64",
+      "size": 20186898,
+      "sha256": "d18be942a24435bed09ee1098aed21cf5351cbfc68bed0fb7bf54bf3bd49c693",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_amd64.tar.gz"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_arm64.deb",
+      "platform": "ubuntu2404_arm64",
+      "size": 16589016,
+      "sha256": "058220f86b76556716aaf026d3628c6e1486b9ff5da743f6ae10b47f57a81ae7",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_arm64.deb"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_arm64.tar.gz",
+      "platform": "ubuntu2404_arm64",
+      "size": 18522623,
+      "sha256": "0ced6bf10ba8fe47f149f7233887be74e6447d959a68091bb41f8937825a99fe",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_ubuntu2404_arm64.tar.gz"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_windows_amd64.exe",
+      "platform": "windows_amd64",
+      "size": 31175052,
+      "sha256": "93c30080e6dea39d9f072f336bae6ebadd0aead2c0d82a5fb536299a7d240163",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_windows_amd64.exe"
+    },
+    {
+      "name": "ghrunner-desktop_0.1.1-beta.12_windows_arm64.exe",
+      "platform": "windows_arm64",
+      "size": 28074764,
+      "sha256": "812b781fd05cad6439b514c5ead28377a21efa6a2c08f973fcb7af535b78a42b",
+      "build_subject": "ghrunner-desktop_0.1.1-beta.12_windows_arm64.exe"
+    },
+    {
+      "name": "ghrunner-portable_0.1.1-beta.12_windows_amd64.zip",
+      "platform": "windows_amd64",
+      "size": 41555695,
+      "sha256": "383cfa47eb692c00353bf30e9710565f6ad47791512a2b4ccf9a96959838022f",
+      "build_subject": "ghrunner-portable_0.1.1-beta.12_windows_amd64.zip"
+    },
+    {
+      "name": "ghrunner-portable_0.1.1-beta.12_windows_arm64.zip",
+      "platform": "windows_arm64",
+      "size": 38549457,
+      "sha256": "efc61c89cca556c6deea122c96ee891c24f8e3e08fdf507b7410f5b92d8efe9b",
+      "build_subject": "ghrunner-portable_0.1.1-beta.12_windows_arm64.zip"
+    },
+    {
+      "name": "linux_amd64-BUILDINFO.txt",
+      "platform": "linux_amd64",
+      "size": 119,
+      "sha256": "be8e9072454fb4819e0f8d1744a91454286a0bdea5bfd10c7e570a09421122ad",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "linux_amd64-cli.cdx.json",
+      "platform": "linux_amd64",
+      "size": 67058,
+      "sha256": "de974b3d869ec2e857b223c28c38963588854e4ed7008336a21c8cc5ce7837db",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "linux_amd64-desktop-go.cdx.json",
+      "platform": "linux_amd64",
+      "size": 67296,
+      "sha256": "e92e177942f5ae7055b567ea65ccad7c5e75d25fafb3b7ca88b2d532ba07fcf6",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "linux_amd64-desktop-npm.cdx.json",
+      "platform": "linux_amd64",
+      "size": 58526,
+      "sha256": "fff1b56616882a8a2f75153c56304efdb9b54a4a046a2c5a2134272bef4d9720",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "linux_amd64-third-party-notices.tar.gz",
+      "platform": "linux_amd64",
+      "size": 65107,
+      "sha256": "ceea78b05487f473ec013cf069c31f186b52933ef0ec1a223ef824ecca10b697",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "linux_arm64-BUILDINFO.txt",
+      "platform": "linux_arm64",
+      "size": 119,
+      "sha256": "4b1625d3893f2984809a2bcceb555de6f2dc7ae787d0b117f2e7c71db56d25d8",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "linux_arm64-cli.cdx.json",
+      "platform": "linux_arm64",
+      "size": 67058,
+      "sha256": "6aa437b566b0fa94472c52c224c2d18b26e1f56144f0de12ef206da5512bb9f7",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "linux_arm64-desktop-go.cdx.json",
+      "platform": "linux_arm64",
+      "size": 67296,
+      "sha256": "a34b1a26f6905e71e11b19c111a06d15192b9b9e2b70dcd32c21782d6db2c719",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "linux_arm64-desktop-npm.cdx.json",
+      "platform": "linux_arm64",
+      "size": 58526,
+      "sha256": "c10b386fa0a4bc535e916bac6fae86411b88ff071978faeec9a950b83ce91fa0",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "linux_arm64-third-party-notices.tar.gz",
+      "platform": "linux_arm64",
+      "size": 65026,
+      "sha256": "345429e9aa6bdf67ab6c867fab478a36f94adb3bb52500c236efcc30f25223a9",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "macos_amd64-BUILDINFO.txt",
+      "platform": "macos_amd64",
+      "size": 120,
+      "sha256": "69e473299a3968a257d746f8d1a982fceb5448c6e01cc703e3c4bb2c5f3f15f2",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "macos_amd64-cli.cdx.json",
+      "platform": "macos_amd64",
+      "size": 66301,
+      "sha256": "f10afea201aa428ef3debd80625f8f0e39755dfcdd735d868e0e61205d7607e3",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "macos_amd64-desktop-go.cdx.json",
+      "platform": "macos_amd64",
+      "size": 66539,
+      "sha256": "ad884b62f9ca4aaf7c2698b4d7aa5290939a251e6ac1d90f42563c0f57201d19",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "macos_amd64-desktop-npm.cdx.json",
+      "platform": "macos_amd64",
+      "size": 58526,
+      "sha256": "7839c32ec4809ccd1e5df25baa1718f1f38dc2ffba81b8d2dde1ea8c4353f9be",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "macos_amd64-native-sqlcipher.cdx.json",
+      "platform": "macos_amd64",
+      "size": 648,
+      "sha256": "1644c20453e9232e5a7767aee8825ff488f9368ee8be5c7fe0a253f3c02a94ed",
+      "build_subject": "native-sqlcipher.cdx.json"
+    },
+    {
+      "name": "macos_amd64-third-party-notices.tar.gz",
+      "platform": "macos_amd64",
+      "size": 73630,
+      "sha256": "8383345d5e658a8a130dd51a071532ce6c816ec10240f5d0d9f9c403fdb1855d",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "macos_arm64-BUILDINFO.txt",
+      "platform": "macos_arm64",
+      "size": 120,
+      "sha256": "de97df4c3cdcb74cdf89ecb87df7dfcc5d003562d2030cdc2e99e83e0977a82b",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "macos_arm64-cli.cdx.json",
+      "platform": "macos_arm64",
+      "size": 66301,
+      "sha256": "16069e05de89393838917e671deda8e436e41ef9be8d1babc2c8b90e3c9debf7",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "macos_arm64-desktop-go.cdx.json",
+      "platform": "macos_arm64",
+      "size": 66539,
+      "sha256": "588dbd159657e6269c0dbc21275e6eb90abd8e001c3c8912c7fa2efad249e914",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "macos_arm64-desktop-npm.cdx.json",
+      "platform": "macos_arm64",
+      "size": 58526,
+      "sha256": "1a307da6ac68ec3318ab83ad5b13c51669e19183e91d12c0cb0946f62b5921b3",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "macos_arm64-native-sqlcipher.cdx.json",
+      "platform": "macos_arm64",
+      "size": 648,
+      "sha256": "1644c20453e9232e5a7767aee8825ff488f9368ee8be5c7fe0a253f3c02a94ed",
+      "build_subject": "native-sqlcipher.cdx.json"
+    },
+    {
+      "name": "macos_arm64-third-party-notices.tar.gz",
+      "platform": "macos_arm64",
+      "size": 73645,
+      "sha256": "7bbcb9db9bd0c1bf0a90df25f8d5c05b645d9cc709d1e8b59ac6f4f1730e70fd",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "ubuntu2404_amd64-BUILDINFO.txt",
+      "platform": "ubuntu2404_amd64",
+      "size": 118,
+      "sha256": "28da9bca8d5d349614dd45c7411217c9d50578f2a308f4369cf3857104035dd4",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "ubuntu2404_amd64-cli.cdx.json",
+      "platform": "ubuntu2404_amd64",
+      "size": 67058,
+      "sha256": "94ec9352ed04b03f402830bbdff3b087c60c03894cd474f7f83503b36dfbd499",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_amd64-desktop-go.cdx.json",
+      "platform": "ubuntu2404_amd64",
+      "size": 67296,
+      "sha256": "b28ffa038b5c897ec3cc40ba57387e57e2c11a35c334a0be150436883682bac1",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_amd64-desktop-npm.cdx.json",
+      "platform": "ubuntu2404_amd64",
+      "size": 58526,
+      "sha256": "dc8bd02ff6a5f0df44cfd9e028a071ea7e55796bd8cef6b789e2a294bf3b1c32",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_amd64-third-party-notices.tar.gz",
+      "platform": "ubuntu2404_amd64",
+      "size": 65322,
+      "sha256": "d47b6359bc91e73cc061ab4c497027c6b75979c77856806dcdfcb4708d98e02c",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "ubuntu2404_arm64-BUILDINFO.txt",
+      "platform": "ubuntu2404_arm64",
+      "size": 118,
+      "sha256": "6624d8cf9bf3dfc6cbec90adf28f905b362d95ac906a12a66455cc8fc567fb2f",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "ubuntu2404_arm64-cli.cdx.json",
+      "platform": "ubuntu2404_arm64",
+      "size": 67058,
+      "sha256": "45046daa3c4bd60da314c7a051dd896869d803aeb0bae77dc93372ec3c6de5dd",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_arm64-desktop-go.cdx.json",
+      "platform": "ubuntu2404_arm64",
+      "size": 67296,
+      "sha256": "0d535d6de1f8f229c63738664282731275b18e328d44c270cbe6b0e6463c9df5",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_arm64-desktop-npm.cdx.json",
+      "platform": "ubuntu2404_arm64",
+      "size": 58526,
+      "sha256": "09ebd8b3e7882b2a63ea719afc398b566afc87a76d09e7f5da3799758afc602b",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "ubuntu2404_arm64-third-party-notices.tar.gz",
+      "platform": "ubuntu2404_arm64",
+      "size": 62534,
+      "sha256": "f9e1e0d052cd87838a21f175cd1aaaafe2b1dfd1fab87d26041018829154f7cf",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "windows_amd64-BUILDINFO.txt",
+      "platform": "windows_amd64",
+      "size": 122,
+      "sha256": "587e9f069a7a69c0add90777d7dc0ca1be6eb0ecd69cb9e199d8ebb6991a06d5",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "windows_amd64-cli.cdx.json",
+      "platform": "windows_amd64",
+      "size": 68188,
+      "sha256": "4490d159136c9f85a1d623287964a6b747adcc920c5f630fd34a85027daa0e6a",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "windows_amd64-desktop-go.cdx.json",
+      "platform": "windows_amd64",
+      "size": 67478,
+      "sha256": "949b8261dbd89c9354bea8f3346bd3e23f2b15a3eee1af8e85358f789e979b81",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "windows_amd64-desktop-npm.cdx.json",
+      "platform": "windows_amd64",
+      "size": 58526,
+      "sha256": "d5d256f036d73491a27947e2e52a7434d9e878b4fc20b4eec4b077e82af81333",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "windows_amd64-native-windows.cdx.json",
+      "platform": "windows_amd64",
+      "size": 1060,
+      "sha256": "33a110eaf1e6be0e805ba0d425ec4e46b8e142157d176f44e2824e53a2f3060f",
+      "build_subject": "native-windows.cdx.json"
+    },
+    {
+      "name": "windows_amd64-third-party-notices.tar.gz",
+      "platform": "windows_amd64",
+      "size": 64138,
+      "sha256": "787692643e5f30da8e2ccf2fb6b0cae940bc1feb05cf504e5195440058bbfbb9",
+      "build_subject": "third-party-notices.tar.gz"
+    },
+    {
+      "name": "windows_arm64-BUILDINFO.txt",
+      "platform": "windows_arm64",
+      "size": 122,
+      "sha256": "3312e8c92e967ac195765d8d014b356c5c46cf59824fb1237a4d2fc3d9c23aa5",
+      "build_subject": "BUILDINFO.txt"
+    },
+    {
+      "name": "windows_arm64-cli.cdx.json",
+      "platform": "windows_arm64",
+      "size": 68193,
+      "sha256": "2387e23ca682a6b1b4a754fdcdc33dfcea5937ef08758cba2b928894ba34338f",
+      "build_subject": "cli.cdx.json"
+    },
+    {
+      "name": "windows_arm64-desktop-go.cdx.json",
+      "platform": "windows_arm64",
+      "size": 67483,
+      "sha256": "650877f360bd964e5c1357cfd9b803d9ff3eacc48fa3327e4f76218ef8374ed3",
+      "build_subject": "desktop-go.cdx.json"
+    },
+    {
+      "name": "windows_arm64-desktop-npm.cdx.json",
+      "platform": "windows_arm64",
+      "size": 58526,
+      "sha256": "1261684fa7824200fd3f5d4f6a92a9e4199affbf07293d69fb11adee743332ed",
+      "build_subject": "desktop-npm.cdx.json"
+    },
+    {
+      "name": "windows_arm64-native-windows.cdx.json",
+      "platform": "windows_arm64",
+      "size": 1068,
+      "sha256": "4f1de88d766644a5e77cccbe7eb1f6fb9ff167b94590ee23901cb05833711583",
+      "build_subject": "native-windows.cdx.json"
+    },
+    {
+      "name": "windows_arm64-third-party-notices.tar.gz",
+      "platform": "windows_arm64",
+      "size": 64188,
+      "sha256": "523822d7de419ea21ec32188a919caa85e65072901249e82b32ed016bd40cac7",
+      "build_subject": "third-party-notices.tar.gz"
+    }
+  ]
+}
