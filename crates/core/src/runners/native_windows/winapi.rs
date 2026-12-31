@@ -249,7 +249,7 @@ pub fn remove_rights(sid: &Sid, rights: Option<&[&str]>) -> io::Result<()> {
     let policy = policy()?;
     // SAFETY: the policy, SID and strings outlive the call.
     let result = with_rights(rights.unwrap_or_default(), |r| unsafe {
-        LsaRemoveAccountRights(policy.0, sid.raw(), rights.is_none(), if rights.is_some() { r.as_ptr() } else { null() }, r.len() as u32)
+        LsaRemoveAccountRights(policy.0, sid.raw(), rights.is_none().into(), if rights.is_some() { r.as_ptr() } else { null() }, r.len() as u32)
     });
     if result == STATUS_OBJECT_NAME_NOT_FOUND { Ok(()) } else { status(result) }
 }
