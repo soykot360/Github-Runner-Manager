@@ -490,7 +490,7 @@ for k in ("lint", "typecheck", "check", "test", "build"):
 }
 
 images() {
-  local f tag ign cid ctx SKIP="$UNTOUCHED"
+  local f tag ign cid ctx out SKIP="$UNTOUCHED"
   while IFS= read -r -d '' f; do
     [ -n "$(dirname "$f" | touched)" ] || continue
     tag="local-ci/$(printf '%s' "$f" | tr -c 'a-zA-Z0-9' '-' | tr 'A-Z' 'a-z'):ci-$(printf '%s' "$LABEL" | cksum | cut -d' ' -f1)"
@@ -498,7 +498,7 @@ images() {
     MADE=1
     # The Dockerfile's own folder, unless a comment in it says "Build context: the repository root"
     ctx="$(dirname "$f")"; ! grep -q '^#.*Build context: the repository root' "$f" || ctx=.
-    docker build -q --label "$LABEL" -f "$f" -t "$tag" "$ctx" >/dev/null
+    out="$(docker build --progress=plain --label "$LABEL" -f "$f" -t "$tag" "$ctx" 2>&1)" || { tail -n 60 <<< "$out"; exit 1; }   # -q hides what the failed command said
     # A .trivyignore next to the Dockerfile (each entry with its reason) applies to that image only
     ign="$(mktemp "$TMP_DIR/XXXXXX")"; trivy_ignores "$(dirname "$f")" "$f" > "$ign"
     pull "$TRIVY_IMAGE"

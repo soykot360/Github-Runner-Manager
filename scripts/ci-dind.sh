@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || usage
 # What scripts ask a runner: "am I in CI" decides whether a missing tool fails a check
-for v in CI GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_SERVER_URL GITHUB_API_URL GITHUB_SHA GITHUB_REF GITHUB_REF_NAME GITHUB_EVENT_NAME GITHUB_RUN_ID; do pass+=(-e "$v"); done
+for v in CI RUNNER_ENVIRONMENT GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_SERVER_URL GITHUB_API_URL GITHUB_SHA GITHUB_REF GITHUB_REF_NAME GITHUB_EVENT_NAME GITHUB_RUN_ID; do pass+=(-e "$v"); done
 
 remove_sandboxes
 trap 'remove_sandboxes || true' EXIT
