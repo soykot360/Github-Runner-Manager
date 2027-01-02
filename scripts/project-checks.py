@@ -191,7 +191,7 @@ def scoped_registries(folder: str) -> dict:
 
 
 # --- containers (Compose) ------------------------------------------------------------------------------------------
-SENSITIVE = r"(/|/etc|/root|/home|/var/run|/run|/proc|/sys|/dev|/boot|/var/lib/docker|~|\$HOME)(/[^:]*)?"
+SENSITIVE = r"(/|/etc|/root|/home|/var/run|/run|/proc|/sys|/dev|/boot|/var/lib/docker|~|\$HOME)(/[^:\n'\"]*)?"
 DATABASES = r"postgres|mysql|mariadb|mongo|redis|elasticsearch|opensearch|memcached|rabbitmq|cassandra"
 
 
@@ -203,6 +203,8 @@ def services(t: str) -> dict[str, str]:
     out, name, buf = {}, None, []
     indent = None
     for ln in m.group(1).splitlines():
+        if ln.lstrip().startswith("#"):   # a comment that names the Docker socket mounts nothing
+            continue
         k = re.match(r"^( +)([\w.-]+):\s*$", ln)
         if k and (indent is None or len(k.group(1)) == indent):
             indent = len(k.group(1))

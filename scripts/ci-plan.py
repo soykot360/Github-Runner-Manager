@@ -159,7 +159,11 @@ def is_doc(path, projects):
 
 
 def plan(base):
-    every = {"quality": "true", "images": "true", "skip_dirs": [], "reason": ""}
+    try:
+        images = str(any(re.match(r"^Dockerfile(\..*)?$", os.path.basename(f)) for f in git("ls-files", "-z").split("\0"))).lower()
+    except (RuntimeError, OSError):
+        images = "true"
+    every = {"quality": "true", "images": images, "skip_dirs": [], "reason": ""}   # no Dockerfile: no job for nothing
     if not base:
         return {**every, "reason": "not a pull request: everything"}
     try:

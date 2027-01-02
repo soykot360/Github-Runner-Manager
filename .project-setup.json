@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit": "3.19.1",
+  "kit": "3.20.0",
   "profile": "standard",
   "branch": "production",
   "repo": "soykot360/Github-Runner-Manager",
@@ -27,13 +27,13 @@
     },
     "scripts/ci-dind.sh": {
       "from": "scripts/ci-dind.sh",
-      "base": "61e1dd45f4d6c4474ea8487393bb28fdd9da8e8e",
-      "sha": "61e1dd45f4d6c4474ea8487393bb28fdd9da8e8e"
+      "base": "c676af44218d6fa3e515c8d77233d15b381fb080",
+      "sha": "c676af44218d6fa3e515c8d77233d15b381fb080"
     },
     "scripts/ci-plan.py": {
       "from": "scripts/ci-plan.py",
-      "base": "e488b11b502ccd648ff35c00e262ec74b68f190d",
-      "sha": "e488b11b502ccd648ff35c00e262ec74b68f190d"
+      "base": "c587dd52b650ad3a12d175a27068c298e7bdf387",
+      "sha": "c587dd52b650ad3a12d175a27068c298e7bdf387"
     },
     "scripts/contracts.py": {
       "from": "scripts/contracts.py",
@@ -67,8 +67,8 @@
     },
     "scripts/local-ci.sh": {
       "from": "scripts/local-ci.sh",
-      "base": "ae587f9b37a435a49bbd78575422a34ad2b1e643",
-      "sha": "2d749d6fd1674e13a743956d81cf6fcd6bc41011"
+      "base": "9371fb5b07a39734da56db263568ee7714a49ff7",
+      "sha": "7d0c26431e96f5923179625a5c7833c29d680673"
     },
     "scripts/privacy-check.sh": {
       "from": "scripts/privacy-check.sh",
@@ -77,8 +77,8 @@
     },
     "scripts/project-checks.py": {
       "from": "scripts/project-checks.py",
-      "base": "7388c17bd0a051e535f02cef37e2db0ce671ee8f",
-      "sha": "7388c17bd0a051e535f02cef37e2db0ce671ee8f"
+      "base": "cd5548debb27926d5d6dd4b58b5b95a22d7f2199",
+      "sha": "cd5548debb27926d5d6dd4b58b5b95a22d7f2199"
     },
     "scripts/quality.py": {
       "from": "scripts/quality.py",
@@ -97,8 +97,8 @@
     },
     "scripts/tool-versions.env": {
       "from": "scripts/tool-versions.env",
-      "base": "025550471c8d1dfa68ab074a049175fec849da92",
-      "sha": "025550471c8d1dfa68ab074a049175fec849da92"
+      "base": "66ff7b33203c1de2135bfce3e9e5f7f4d1043e47",
+      "sha": "66ff7b33203c1de2135bfce3e9e5f7f4d1043e47"
     }
   },
   "blocks": {
