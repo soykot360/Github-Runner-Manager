@@ -9,6 +9,7 @@
 #   -e VAR        pass this variable on (by name, so secrets stay off the command line)
 #   CI_DIND_APK   extra Alpine packages the command needs (e.g. "github-cli")
 #   CI_DIND_OUT   a folder of the workspace copied back to the runner when COMMAND passed
+#   CI_BUILD_CACHE   a folder of the runner with earlier build results, for COMMAND; copied back when CI_BUILD_SAVE=true
 #
 # stdin and stdout are COMMAND's own; what this script says goes to stderr. What COMMAND writes to $GITHUB_OUTPUT and
 # $GITHUB_STEP_SUMMARY is handed back to the job. In a workflow step call it with `exec`: a cancel signals only the
@@ -63,7 +64,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || usage
 # What scripts ask a runner: "am I in CI" decides whether a missing tool fails a check
-for v in CI GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_SERVER_URL GITHUB_API_URL GITHUB_SHA GITHUB_REF GITHUB_REF_NAME GITHUB_EVENT_NAME GITHUB_RUN_ID; do pass+=(-e "$v"); done
+for v in CI RUNNER_ENVIRONMENT GITHUB_ACTIONS GITHUB_REPOSITORY GITHUB_SERVER_URL GITHUB_API_URL GITHUB_SHA GITHUB_REF GITHUB_REF_NAME GITHUB_EVENT_NAME GITHUB_RUN_ID; do pass+=(-e "$v"); done
 
 remove_sandboxes
 trap 'remove_sandboxes || true' EXIT
@@ -77,12 +78,25 @@ trap 'exit 143' TERM
   mem="$(awk '/^MemAvailable:/ { print int($2 * 3 / 4) "k" }' /proc/meminfo)"
   # Every sandbox starts without images, which would soon hit Docker Hub's anonymous pull limit: Hub images come through
   # Google's public mirror (Docker falls back to Hub by itself; images pinned by digest are the same bytes either way)
-  box="$(docker run -d --rm --init --privileged --memory "$mem" --memory-swap "$mem" --label "$LABEL" -e DOCKER_TLS_CERTDIR= --entrypoint timeout "$DIND_IMAGE" \
+  # The same bytes (pinned by digest) from the mirror when Hub fails, and both again: a busy registry fails no job
+  image="$DIND_IMAGE"
+  for i in 1 2 3; do
+    for image in "$DIND_IMAGE" "mirror.gcr.io/library/${DIND_IMAGE/:*@/@}"; do
+      if docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image"; then break 2; fi
+    done
+    sleep $((i * 5))
+  done
+  box="$(docker run -d --rm --init --privileged --memory "$mem" --memory-swap "$mem" --label "$LABEL" -e DOCKER_TLS_CERTDIR= --entrypoint timeout "$image" \
     "$MAX_SECONDS" dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock --registry-mirror=https://mirror.gcr.io)"
   # shellcheck disable=SC2086 # lists of packages
   docker exec "$box" sh -c 'for i in 1 2 3; do apk add -q --no-cache "$@" && exit; sleep 5; done; exit 1' sh $PACKAGES ${CI_DIND_APK:-}
   docker exec "$box" mkdir /ci /work
   tar -C "$ROOT" -cf - . | docker exec -i "$box" tar -C /work -xof -
+  if [ -n "${CI_BUILD_CACHE:-}" ]; then
+    mkdir -p "$CI_BUILD_CACHE"; docker exec "$box" mkdir /ci/build
+    tar -C "$CI_BUILD_CACHE" -cf - . | docker exec -i "$box" tar -C /ci/build -xof -
+    pass+=(-e CI_BUILD_CACHE=/ci/build -e CI_BUILD_SAVE)
+  fi
   if [ "$tools" = yes ]; then
     docker exec -i -w /work -e COREPACK_VERSION="$COREPACK_VERSION" "$box" bash -euo pipefail -s <<'BOX'
 has() { local f; for f in "$@"; do [ -z "$(git ls-files -- "$f" "*/$f" | grep -vE '(^|/)(node_modules|vendor)/' | head -1)" ] || return 0; done; return 1; }
@@ -138,5 +152,9 @@ for f in output:GITHUB_OUTPUT summary:GITHUB_STEP_SUMMARY; do
 done
 if [ "$rc" = 0 ] && [ -n "${CI_DIND_OUT:-}" ]; then
   docker exec "$box" tar -C /work -cf - "$CI_DIND_OUT" | tar -C "$ROOT" -xof -
+fi
+if [ "$rc" = 0 ] && [ -n "${CI_BUILD_CACHE:-}" ] && [ "${CI_BUILD_SAVE:-}" = true ]; then
+  find "$CI_BUILD_CACHE" -mindepth 1 -delete
+  docker exec "$box" tar -C /ci/build -cf - . | tar -C "$CI_BUILD_CACHE" -xof -
 fi
 exit "$rc"

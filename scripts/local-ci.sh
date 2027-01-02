@@ -399,10 +399,13 @@ quality() {
     step "Go — vet + tests — $d"
     if have go; then (cd "$d" && go vet ./... && go test ./...); else missing go; fi
   done
+  # Libraries compiled by an earlier run (see ci.yml); Cargo decides by version and time what still counts
+  # For these two commands only: the project's own may look for target/
+  local cargo=(cargo); [ -z "${CI_BUILD_CACHE:-}" ] || cargo=(env "CARGO_TARGET_DIR=$CI_BUILD_CACHE/cargo" CARGO_INCREMENTAL=0 cargo)
   for d in $(dirs_with Cargo.toml); do
     [ -f "$d/Cargo.lock" ] || continue
     step "Rust — clippy + tests — $d"
-    if have cargo; then (cd "$d" && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked); else missing cargo; fi
+    if have cargo; then (cd "$d" && "${cargo[@]}" clippy --all-targets --locked -- -D warnings && "${cargo[@]}" test --locked); else missing cargo; fi
   done
   # What the tests and tools above wrote (coverage, JUnit, perf-results.json), plus locale files, templates, fixtures
   step "Quality — coverage, test results, performance, i18n, accessibility, fixtures"
@@ -490,7 +493,11 @@ for k in ("lint", "typecheck", "check", "test", "build"):
 }
 
 images() {
-  local f tag ign cid ctx SKIP="$UNTOUCHED"
+  local f tag ign cid ctx out kept="" cache SKIP="$UNTOUCHED"
+  # Layers of an earlier run (see ci.yml). Only Docker's containerd image store can write them
+  if [ -n "${CI_BUILD_CACHE:-}" ]; then
+    if grep -q containerd <<< "$(docker info -f '{{.DriverStatus}}')"; then kept="$CI_BUILD_CACHE/images"; mkdir -p "$kept"; else skip "no layer cache: Docker here has no containerd image store"; fi
+  fi
   while IFS= read -r -d '' f; do
     [ -n "$(dirname "$f" | touched)" ] || continue
     tag="local-ci/$(printf '%s' "$f" | tr -c 'a-zA-Z0-9' '-' | tr 'A-Z' 'a-z'):ci-$(printf '%s' "$LABEL" | cksum | cut -d' ' -f1)"
@@ -498,7 +505,14 @@ images() {
     MADE=1
     # The Dockerfile's own folder, unless a comment in it says "Build context: the repository root"
     ctx="$(dirname "$f")"; ! grep -q '^#.*Build context: the repository root' "$f" || ctx=.
-    docker build -q --label "$LABEL" -f "$f" -t "$tag" "$ctx" >/dev/null
+    cache=()
+    if [ -n "$kept" ]; then
+      kept="$CI_BUILD_CACHE/images/$(basename "${tag%:*}")"
+      [ ! -f "$kept/index.json" ] || cache+=(--cache-from "type=local,src=$kept")
+      [ "${CI_BUILD_SAVE:-}" != true ] || cache+=(--cache-to "type=local,dest=$kept.new,mode=max")
+    fi
+    out="$(docker build ${cache[@]+"${cache[@]}"} --progress=plain --label "$LABEL" -f "$f" -t "$tag" "$ctx" 2>&1)" || { tail -n 60 <<< "$out"; exit 1; }   # -q hides what the failed command said
+    if [ -n "$kept" ] && [ -d "$kept.new" ]; then rm -rf "$kept"; mv "$kept.new" "$kept"; fi   # a new folder: the old one would only grow
     # A .trivyignore next to the Dockerfile (each entry with its reason) applies to that image only
     ign="$(mktemp "$TMP_DIR/XXXXXX")"; trivy_ignores "$(dirname "$f")" "$f" > "$ign"
     pull "$TRIVY_IMAGE"
